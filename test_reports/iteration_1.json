@@ -1,0 +1,50 @@
+{
+  "summary": "First full E2E test of OpenCAD Pro. Backend: 24/24 pytest pass (build box/cyl/extrude path+arc+circle-hole/revolve/boolean union+subtract/fillet all+|Z/hole volumes exact; STEP/STL/IGES export; empty->400; STEP/IGES/BREP import round-trip; DXF import; projects CRUD with real Clerk session tokens + cross-user isolation 404; native files/zip). Ad-hoc API checks: shell/pattern/chamfer OK; feature without 'id' -> 500; STEP export with two bodies of the same name -> 400. Frontend: command line (REC, C, L with @50<30, empty Enter repeats, Esc cancels, status counts), mouse picking (TRIM between intersections, window select, ERASE, OFFSET, COPY, MOVE, FILLET R10 on two lines, DIMLINEAR), menus, ribbon tabs, status toggles + F8, layer manager (add/on-off/color), Ctrl+A + EXT 15 (volume 125150 = correct), BOX defaults, UNI by clicking tree items, FILLETEDGE, HOLE (exact volume), REVOLVE (exact volume), editing feature-param-h rebuilds, VSWIRE/VSSHADED, VIEWTOP, DXF export download, STEP header button download (.step, 'ISO-10303-21'), import STL + STEP via Dosya > İçe Aktar, /native page tree/code/ZIP, Projelerim signed-out message, signed-in (Clerk ticket) save/update/list/open/delete. Found 2 real bugs (STEP export breaks on duplicate body names; ViewCube faces not clickable with a real mouse, which I fixed) plus some minor issues.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/cad/export/step", "issue": "Returns 400 'Unique name is required. Kutu2 is already in the assembly' when two features/bodies have the same name. cq.Assembly needs unique names. Easy to hit in the UI: create Kutu1 and Kutu2, delete Kutu1, add a box -> it is named Kutu2 again (addFeature names by count+1). Importing the same file twice also gives two 'test_part' bodies. Fix: make names unique in cad_engine.export (e.g. append _2, _3 or the body id), and make frontend addFeature pick the max existing index + 1 instead of count+1.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/cad/build and /api/cad/export/*", "issue": "A feature without 'id' raises KeyError -> 500 (build_shapes error handler and names dict use f['id']). Validate the features with a Pydantic model (id: str, type: str, params: dict) so it returns 422."},
+      {"endpoint": "POST /api/cad/import, /api/dxf/import", "issue": "No upload size limit, and the whole file is read into memory. Consider capping the size."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "ViewCube", "issue": "FIXED BY TESTER: with a real mouse the faces could not be clicked. The preserve-3d wrapper div 'relative h-full w-full' sits in front of the faces (the cube is moved back with translateZ(-40px)) and caught 61/64 hit points, so clicks did nothing. Fix: pointer-events-none on the 3 wrapper divs and pointer-events-auto on the face buttons. Checked afterwards: the front/top/left faces get hits and clicking ÖN switches to the front view.", "selector": "[data-testid=viewcube-front]", "priority": "HIGH"}
+    ],
+    "integration_issues": [
+      {"flow": "STEP export from the UI with duplicate body names", "issue": "The header STEP button logs 'Dışa aktarma hatası: Unique name is required...' and nothing downloads (see the backend issue).", "affected_selectors": ["[data-testid=export-step-btn]"]}
+    ],
+    "design_issues": [
+      {"screen": "Menus / ribbon language", "issues": ["The UI should be in Turkish, but the Çiz menu items (Line, Construction Line, Polyline, Circle, Arc...) and the Giriş ribbon buttons (Line, Polyline, Circle, Rectang, Move, Copy, Trim, Offset, Erase...) are in English, while the 3B Modelleme tab is Turkish (Kutu, Silindir). This is inconsistent."]},
+      {"screen": "ViewCube", "issues": ["The cube is small (60px) and the face labels (ÜST/SOL/ÖN) are barely readable in iso view."]},
+      {"screen": "3D viewport", "issues": ["The ground grid shows through the part of a solid that is below z=0 (a hatched look on the lower half of the revolved ring)."]},
+      {"screen": "/native", "issues": ["The file tree header shows 'KAYNAK DOSYALAR (0)' with no loading indicator while files load."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_opencad_api.py", "/app/backend/tests/clerk_helper.py", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [
+    "Make STEP assembly names unique in cad_engine.export, and fix duplicate feature naming in commands3d.addFeature (use max index + 1).",
+    "Add Pydantic validation for the features list (id/type/params) so malformed input returns 422, not 500.",
+    "Translate the Çiz menu items and Giriş ribbon labels to Turkish for consistency (or decide on bilingual labels on purpose).",
+    "Optional: the bare 'SWISO' command is unknown (only ISO / -VIEWSWISO work); AutoCAD users may type SWISO/SEISO directly.",
+    "Optional: after MOVE/COPY with click-picked objects, a line sometimes stays selected (dashed with grips); clear the selection after transform commands.",
+    "Review the ViewCube pointer-events fix the tester applied."
+  ],
+  "critical_code_review_comments": [
+    "cad_engine.export: cq.Assembly.add(name=...) needs unique names; duplicates are not handled.",
+    "commands3d.addFeature: the name index is the count of features of that type + 1, so names repeat after a delete.",
+    "server.py FeaturesIn.features is List[dict] with no schema; KeyError on a missing id becomes a 500.",
+    "server.py /native/files returns the full content of every file in one response; fine at 19 files, but lazy loading would scale better.",
+    "clerk_auth.require_user and verify_session_token are fine; the project queries always filter by user_id (isolation verified)."
+  ],
+  "updated_files": ["/app/frontend/src/components/cad/ViewCube.jsx (pointer-events fix)", "/app/backend/tests/test_opencad_api.py (new)", "/app/backend/tests/clerk_helper.py (new)"],
+  "success_rate": {"backend": "100% of the pytest suite (24/24); 2 extra edge-case defects found ad hoc", "frontend": "~93% (ViewCube was broken and is fixed; STEP export fails with duplicate names)"},
+  "test_credentials": "/app/memory/test_credentials.md is EMPTY. Tests create temporary Clerk users with /app/backend/tests/clerk_helper.py (CLERK_SECRET_KEY from backend/.env): create_user(), session_token(uid) for API Bearer tokens, sign_in_ticket(uid) for the UI. UI sign-in: window.Clerk.client.signIn.create({strategy:'ticket', ticket}) then Clerk.setActive({session: si.createdSessionId}). All temporary users and their TEST_ projects were deleted.",
+  "seed_data_creation": "None kept. TEST_proj, TEST_UIProj and the Clerk test users were created and deleted by id.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_opencad_api.py. Commands are typed into [data-testid=cmd-input] + Enter; menu item testids use English slugs (menu-item-circle). 2D world-to-screen mapping: hover and read [data-testid=status-coords]. Feature param inputs commit on Enter/blur. Toggle state is in the data-active attribute (the class does not change). A pre-selection is used automatically by the next select prompt (do not send an extra Enter). STL imports become a 'mesh' feature rendered client-side, so they do not count in 'gövde'.",
+  "rca of the issue": "STEP export 400: export() builds cq.Assembly with name=feature name; cadquery raises ValueError on duplicate names, caught as 400. Repro: BOX twice, delete tree-item-0, BOX again -> two 'Kutu2' -> click STEP. ViewCube: the cube container has translateZ(-40px) inside a preserve-3d parent, so the parent's plane (z=0) is closer to the viewer than most of each face and Chrome hit-testing returns the wrapper div; fixed with pointer-events-none on the wrappers."
+}

@@ -29,15 +29,15 @@ export const ViewCube = forwardRef(({ onPick }, ref) => {
   return (
     <div className="absolute right-4 top-4 z-10 flex flex-col items-center gap-1" data-testid="viewcube">
       <div className="h-[84px] w-[84px]" style={{ perspective: 400 }}>
-        <div className="relative h-full w-full" style={{ transformStyle: "preserve-3d" }}>
-          <div ref={cube} className="absolute left-[12px] top-[12px] h-[60px] w-[60px]" style={{ transformStyle: "preserve-3d" }}>
-            <div className="absolute inset-0" style={{ transformStyle: "preserve-3d" }}>
+        <div className="pointer-events-none relative h-full w-full" style={{ transformStyle: "preserve-3d" }}>
+          <div ref={cube} className="pointer-events-none absolute left-[12px] top-[12px] h-[60px] w-[60px]" style={{ transformStyle: "preserve-3d" }}>
+            <div className="pointer-events-none absolute inset-0" style={{ transformStyle: "preserve-3d" }}>
               {FACES.map(([k, label]) => (
                 <button
                   key={k}
                   data-testid={`viewcube-${k}`}
                   onClick={() => onPick(k)}
-                  className="absolute inset-0 flex items-center justify-center border border-[#3E4A5E] bg-[#252B38]/90 font-mono text-[10px] font-bold text-[#C9D1D9] transition-colors hover:bg-[#00E5FF]/30 hover:text-white"
+                  className="pointer-events-auto absolute inset-0 flex items-center justify-center border border-[#3E4A5E] bg-[#252B38]/90 font-mono text-[10px] font-bold text-[#C9D1D9] transition-colors hover:bg-[#00E5FF]/30 hover:text-white"
                   style={{ transform: tf[k], backfaceVisibility: "hidden" }}
                 >
                   {label}

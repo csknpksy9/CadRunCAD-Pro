@@ -29,8 +29,12 @@ export const paramsOf = (type) => [...(FEATURES[type]?.params || []), ...(FEATUR
 
 export function addFeature(type, params, name) {
   const feats = getState().doc.features;
-  const n = feats.filter((f) => f.type === type).length + 1;
-  const f = { id: uid("f"), type, name: name || `${FEATURES[type]?.label || type}${n}`, params, suppressed: false };
+  const label = FEATURES[type]?.label || type;
+  let n = feats.filter((f) => f.type === type).length + 1;
+  while (feats.some((f) => f.name === `${label}${n}`)) n++;
+  let nm = name || `${label}${n}`;
+  for (let k = 2; feats.some((f) => f.name === nm); k++) nm = `${name}_${k}`;
+  const f = { id: uid("f"), type, name: nm, params, suppressed: false };
   setFeatures((l) => [...l, f]);
   setState({ selectedFeature: f.id, mode: "3d", ribbon: "3b" });
   log(`${f.name} oluşturuldu`, "result");

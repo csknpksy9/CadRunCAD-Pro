@@ -284,8 +284,14 @@ def export(features, fmt):
         path = os.path.join(d, "out" + suffix)
         if fmt == "step":
             assy = cq.Assembly(name="OpenCAD_Model")
+            used = set()
             for bid, s in bodies.items():
-                assy.add(s, name=str(names.get(bid, bid)).replace(" ", "_") or bid)
+                base = str(names.get(bid, bid)).replace(" ", "_") or bid
+                name, k = base, 2
+                while name in used:
+                    name, k = f"{base}_{k}", k + 1
+                used.add(name)
+                assy.add(s, name=name)
             assy.export(path, exportType="STEP")
         else:
             comp = cq.Compound.makeCompound(list(bodies.values()))
