@@ -1,0 +1,278 @@
+// Editing algorithms: trim, extend, offset, fillet, chamfer, break, join, explode, profile chaining.
+import {
+  add, sub, mul, dot, cross, dist, norm, perp, ang, polar, normA, span, angleIn, TAU, EPS,
+  segs, segInter, entInter, uid, samplePts, dimGeom, isClosed, circleFrom3,
+} from "./geom";
+
+const base = (e) => ({ layer: e.layer, color: e.color });
+const lineT = (e, p) => { const d = sub(e.p2, e.p1); return dot(sub(p, e.p1), d) / (dot(d, d) || 1); };
+const arcT = (e, p) => normA(ang(e.c, p) - e.a0);
+
+export function explodeEnt(e) {
+  if (e.type === "polyline" || e.type === "leader") {
+    const p = e.closed ? [...e.pts, e.pts[0]] : e.pts, out = [];
+    for (let i = 0; i < p.length - 1; i++) out.push({ ...base(e), id: uid(), type: "line", p1: p[i], p2: p[i + 1] });
+    if (e.type === "leader" && e.text) out.push({ ...base(e), id: uid(), type: "text", p: add(p[p.length - 1], [1, 0]), h: e.th || 2.5, text: e.text, rot: 0 });
+    return out;
+  }
+  if (e.type === "dim") {
+    const g = dimGeom(e);
+    return [...g.lines.map(([a, b]) => ({ ...base(e), id: uid(), type: "line", p1: a, p2: b })),
+      ...g.arcs.map((a) => ({ ...base(e), id: uid(), type: "arc", ...a })),
+      { ...base(e), id: uid(), type: "text", p: g.text.p, h: e.th || 2.5, text: g.text.s, rot: g.text.rot }];
+  }
+  if (e.type === "spline" || e.type === "ellipse") return explodeEnt({ ...e, type: "polyline", pts: samplePts(e).slice(0, isClosed(e) ? -1 : undefined), closed: isClosed(e) });
+  return null;
+}
+
+function cutsOn(e, others) {
+  const pts = [];
+  for (const o of others) if (o.id !== e.id) pts.push(...entInter(e, o));
+  return pts;
+}
+
+export function trimEnt(e, pick, all) {
+  if (e.type === "polyline") {
+    const parts = explodeEnt(e);
+    let best = 0, bd = Infinity;
+    parts.forEach((p, i) => { const d = Math.min(...segs(p).map((s) => distToLine(pick, s))); if (d < bd) { bd = d; best = i; } });
+    const others = [...all.filter((o) => o.id !== e.id), ...parts.filter((_, i) => i !== best)];
+    const res = trimEnt(parts[best], pick, others);
+    return res && [...parts.filter((_, i) => i !== best), ...res];
+  }
+  const cuts = cutsOn(e, all);
+  if (e.type === "line") {
+    const tp = lineT(e, pick);
+    const ts = cuts.map((p) => lineT(e, p)).filter((t) => t > 1e-7 && t < 1 - 1e-7);
+    if (!ts.length) return [];
+    const lo = Math.max(0, ...ts.filter((t) => t < tp)), hi = Math.min(1, ...ts.filter((t) => t > tp));
+    const P = (t) => add(e.p1, mul(sub(e.p2, e.p1), t)), out = [];
+    if (lo > 1e-7) out.push({ ...e, id: uid(), p1: e.p1, p2: P(lo) });
+    if (hi < 1 - 1e-7) out.push({ ...e, id: uid(), p1: P(hi), p2: e.p2 });
+    return out;
+  }
+  if (e.type === "circle") {
+    const as = cuts.map((p) => ang(e.c, p));
+    if (as.length < 2) return as.length ? null : [];
+    const ap = ang(e.c, pick);
+    const next = as.reduce((b, a) => (normA(a - ap) < normA(b - ap) ? a : b));
+    const prev = as.reduce((b, a) => (normA(ap - a) < normA(ap - b) ? a : b));
+    return [{ ...base(e), id: uid(), type: "arc", c: e.c, r: e.r, a0: next, a1: prev }];
+  }
+  if (e.type === "arc") {
+    const S = span(e.a0, e.a1), tp = arcT(e, pick);
+    const ts = cuts.map((p) => arcT(e, p)).filter((t) => t > 1e-7 && t < S - 1e-7);
+    if (!ts.length) return [];
+    const lo = Math.max(0, ...ts.filter((t) => t < tp)), hi = Math.min(S, ...ts.filter((t) => t > tp)), out = [];
+    if (lo > 1e-7) out.push({ ...e, id: uid(), a0: e.a0, a1: e.a0 + lo });
+    if (hi < S - 1e-7) out.push({ ...e, id: uid(), a0: e.a0 + hi, a1: e.a1 });
+    return out;
+  }
+  return null;
+}
+const distToLine = (p, s) => (s.t === "line" ? Math.abs(cross(sub(s.b, s.a), sub(p, s.a))) / (dist(s.a, s.b) || 1) + 0 : Infinity);
+
+export function extendEnt(e, pick, all) {
+  const others = all.filter((o) => o.id !== e.id);
+  if (e.type === "line") {
+    const atEnd = dist(pick, e.p2) < dist(pick, e.p1);
+    const ray = { t: "line", a: e.p1, b: e.p2 };
+    let best = null;
+    for (const o of others) for (const s of segs(o)) for (const p of segInter(ray, s, true, false)) {
+      const t = lineT(e, p);
+      if (atEnd ? t > 1 + 1e-7 : t < -1e-7) if (best === null || (atEnd ? t < best : t > best)) best = t;
+    }
+    if (best === null) return null;
+    const P = add(e.p1, mul(sub(e.p2, e.p1), best));
+    return atEnd ? { ...e, p2: P } : { ...e, p1: P };
+  }
+  if (e.type === "arc") {
+    const atEnd = dist(pick, polar(e.c, e.r, e.a1)) < dist(pick, polar(e.c, e.r, e.a0));
+    const full = { t: "arc", c: e.c, r: e.r, a0: 0, a1: TAU, full: true };
+    let best = null;
+    for (const o of others) for (const s of segs(o)) for (const p of segInter(full, s, false, false)) {
+      const a = ang(e.c, p);
+      if (angleIn(a, e.a0, e.a1)) continue;
+      const d = atEnd ? normA(a - e.a1) : normA(e.a0 - a);
+      if (best === null || d < best.d) best = { d, a };
+    }
+    if (!best) return null;
+    return atEnd ? { ...e, a1: best.a } : { ...e, a0: best.a };
+  }
+  return null;
+}
+
+function offsetPoly(pts, closed, d) {
+  const n = pts.length, lines = [];
+  const m = closed ? n : n - 1;
+  for (let i = 0; i < m; i++) {
+    const a = pts[i], b = pts[(i + 1) % n], o = mul(perp(norm(sub(b, a))), d);
+    lines.push([add(a, o), add(b, o)]);
+  }
+  const X = (l1, l2) => {
+    const r = sub(l1[1], l1[0]), s = sub(l2[1], l2[0]), den = cross(r, s);
+    if (Math.abs(den) < EPS) return l1[1];
+    return add(l1[0], mul(r, cross(sub(l2[0], l1[0]), s) / den));
+  };
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!closed && i === 0) out.push(lines[0][0]);
+    else out.push(X(lines[(i - 1 + lines.length) % lines.length], lines[i]));
+  }
+  if (!closed) out.push(lines[lines.length - 1][1]);
+  return out;
+}
+
+export function offsetEnt(e, d, side) {
+  const n = { ...e, id: uid() };
+  if (e.type === "line") {
+    const nn = perp(norm(sub(e.p2, e.p1))), s = Math.sign(dot(sub(side, e.p1), nn)) || 1;
+    return { ...n, p1: add(e.p1, mul(nn, d * s)), p2: add(e.p2, mul(nn, d * s)) };
+  }
+  if (e.type === "circle" || e.type === "arc") {
+    const r = dist(side, e.c) > e.r ? e.r + d : e.r - d;
+    return r > EPS ? { ...n, r } : null;
+  }
+  if (e.type === "ellipse") {
+    const s = dist(side, e.c) > Math.max(e.rx, e.ry) * 0.9 ? 1 : -1;
+    return e.rx + s * d > 0 && e.ry + s * d > 0 ? { ...n, rx: e.rx + s * d, ry: e.ry + s * d } : null;
+  }
+  if (e.type === "polyline" || e.type === "spline") {
+    const pts = e.type === "spline" ? samplePts(e).slice(0, e.closed ? -1 : undefined) : e.pts;
+    let bi = 0, bd = Infinity;
+    for (let i = 0; i < pts.length - (e.closed ? 0 : 1); i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length], dd = Math.abs(cross(sub(b, a), sub(side, a))) / (dist(a, b) || 1);
+      if (dd < bd) { bd = dd; bi = i; }
+    }
+    const a = pts[bi], b = pts[(bi + 1) % pts.length], s = Math.sign(cross(sub(b, a), sub(side, a))) || 1;
+    return { ...n, type: "polyline", pts: offsetPoly(pts, e.closed, d * s), closed: e.closed };
+  }
+  return null;
+}
+
+// Fillet (r>0) or sharp corner (r=0) between two lines; chamfer when ch = [d1, d2]
+export function filletLines(e1, k1, e2, k2, r, ch) {
+  const X = segInter({ t: "line", a: e1.p1, b: e1.p2 }, { t: "line", a: e2.p1, b: e2.p2 }, true, true)[0];
+  if (!X) return null;
+  const dirTo = (e, k) => { const d = norm(sub(e.p2, e.p1)); return dot(sub(k, X), d) >= 0 ? d : mul(d, -1); };
+  const u1 = dirTo(e1, k1), u2 = dirTo(e2, k2);
+  const far = (e, u) => (dot(sub(e.p1, X), u) > dot(sub(e.p2, X), u) ? e.p1 : e.p2);
+  const th = Math.acos(Math.max(-1, Math.min(1, dot(u1, u2))));
+  if (th < 1e-6 || Math.abs(th - Math.PI) < 1e-6) return null;
+  let t1, t2, extra = null;
+  if (ch) { t1 = ch[0]; t2 = ch[1]; }
+  else { t1 = t2 = r / Math.tan(th / 2); }
+  const T1 = add(X, mul(u1, t1)), T2 = add(X, mul(u2, t2));
+  if (ch && (t1 > 0 || t2 > 0)) extra = { ...base(e1), id: uid(), type: "line", p1: T1, p2: T2 };
+  else if (r > 0) {
+    const bis = norm(add(u1, u2)), C = add(X, mul(bis, r / Math.sin(th / 2)));
+    let a0 = ang(C, T1), a1 = ang(C, T2);
+    if (span(a0, a1) > Math.PI) [a0, a1] = [a1, a0];
+    extra = { ...base(e1), id: uid(), type: "arc", c: C, r, a0, a1 };
+  }
+  return [{ ...e1, p1: far(e1, u1), p2: T1 }, { ...e2, p1: far(e2, u2), p2: T2 }, extra].filter(Boolean);
+}
+
+export function breakEnt(e, p1, p2) {
+  if (e.type === "line") {
+    let [a, b] = [lineT(e, p1), lineT(e, p2)].sort((x, y) => x - y);
+    a = Math.max(0, a); b = Math.min(1, b);
+    const P = (t) => add(e.p1, mul(sub(e.p2, e.p1), t)), out = [];
+    if (a > 1e-7) out.push({ ...e, id: uid(), p2: P(a) });
+    if (b < 1 - 1e-7) out.push({ ...e, id: uid(), p1: P(b) });
+    return out;
+  }
+  if (e.type === "circle") return [{ ...base(e), id: uid(), type: "arc", c: e.c, r: e.r, a0: ang(e.c, p2), a1: ang(e.c, p1) }];
+  if (e.type === "arc") {
+    let [a, b] = [arcT(e, p1), arcT(e, p2)].sort((x, y) => x - y);
+    const S = span(e.a0, e.a1), out = [];
+    if (a > 1e-7) out.push({ ...e, id: uid(), a1: e.a0 + a });
+    if (b < S - 1e-7) out.push({ ...e, id: uid(), a0: e.a0 + b });
+    return out;
+  }
+  if (e.type === "polyline") return explodeEnt(e);
+  return null;
+}
+
+// Converts entities into ordered chains of line/arc segments (closed loops → profiles).
+const segOf = (e) => {
+  if (e.type === "line") return [{ t: "line", p1: e.p1, p2: e.p2 }];
+  if (e.type === "arc") return [{ t: "arc", c: e.c, r: e.r, a0: e.a0, a1: e.a1, p1: polar(e.c, e.r, e.a0), p2: polar(e.c, e.r, e.a1) }];
+  if (e.type === "polyline" || e.type === "spline") {
+    const p = e.type === "spline" ? samplePts(e) : e.closed ? [...e.pts, e.pts[0]] : e.pts, out = [];
+    for (let i = 0; i < p.length - 1; i++) out.push({ t: "line", p1: p[i], p2: p[i + 1] });
+    return out;
+  }
+  return [];
+};
+
+export function chainSegments(list, tol = 1e-4) {
+  const pool = [...list], chains = [];
+  const rev = (s) => ({ ...s, p1: s.p2, p2: s.p1 });
+  while (pool.length) {
+    const chain = [pool.shift()];
+    let grown = true;
+    while (grown) {
+      grown = false;
+      const end = chain[chain.length - 1].p2, start = chain[0].p1;
+      if (chain.length > 1 && dist(end, start) < tol) break;
+      for (let i = 0; i < pool.length; i++) {
+        const s = pool[i];
+        if (dist(s.p1, end) < tol) { chain.push({ ...s, p1: end }); }
+        else if (dist(s.p2, end) < tol) { chain.push({ ...rev(s), p1: end }); }
+        else if (dist(s.p2, start) < tol) { chain.unshift({ ...s, p2: start }); }
+        else if (dist(s.p1, start) < tol) { chain.unshift({ ...rev(s), p2: start }); }
+        else continue;
+        pool.splice(i, 1); grown = true; break;
+      }
+    }
+    chains.push(chain);
+  }
+  return chains;
+}
+
+export function profilesFrom(ents) {
+  const profiles = [], loose = [];
+  for (const e of ents) {
+    if (e.type === "circle") profiles.push({ kind: "circle", c: e.c, r: e.r });
+    else if (e.type === "ellipse") profiles.push({ kind: "ellipse", c: e.c, rx: e.rx, ry: e.ry, rot: e.rot || 0 });
+    else loose.push(...segOf(e));
+  }
+  let open = 0;
+  for (const ch of chainSegments(loose)) {
+    if (ch.length > 1 && dist(ch[0].p1, ch[ch.length - 1].p2) < 1e-4) {
+      ch[ch.length - 1] = { ...ch[ch.length - 1], p2: ch[0].p1 };
+      profiles.push({ kind: "path", segs: ch });
+    } else open++;
+  }
+  return { profiles, open };
+}
+
+export function joinEnts(ents) {
+  const lines = ents.filter((e) => e.type === "line" || e.type === "polyline");
+  const chains = chainSegments(lines.flatMap(segOf));
+  return chains.map((ch) => {
+    const pts = [ch[0].p1, ...ch.map((s) => s.p2)];
+    const closed = pts.length > 3 && dist(pts[0], pts[pts.length - 1]) < 1e-4;
+    return { ...base(ents[0]), id: uid(), type: "polyline", pts: closed ? pts.slice(0, -1) : pts, closed };
+  });
+}
+
+// Circle tangent to two entities with radius r (TTR)
+export function ttrCircle(e1, k1, e2, k2, r) {
+  const offs = (e) => {
+    const out = [];
+    for (const s of segs(e)) {
+      if (s.t === "line") { const n = mul(perp(norm(sub(s.b, s.a))), r); out.push({ t: "line", a: add(s.a, n), b: add(s.b, n) }, { t: "line", a: sub(s.a, n), b: sub(s.b, n) }); }
+      else { out.push({ ...s, r: s.r + r, full: true }); if (s.r > r) out.push({ ...s, r: s.r - r, full: true }); }
+    }
+    return out;
+  };
+  const cands = [];
+  for (const a of offs(e1)) for (const b of offs(e2)) cands.push(...segInter(a, b, a.t === "line", b.t === "line"));
+  if (!cands.length) return null;
+  const c = cands.reduce((b, p) => (dist(p, k1) + dist(p, k2) < dist(b, k1) + dist(b, k2) ? p : b));
+  return { c, r };
+}
+
+export { circleFrom3 };

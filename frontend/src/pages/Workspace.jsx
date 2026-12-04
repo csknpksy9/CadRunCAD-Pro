@@ -1,0 +1,121 @@
+import { useEffect } from "react";
+import { Link } from "react-router-dom";
+import { Show, SignInButton, UserButton, useAuth } from "@clerk/react";
+import { MenuBar } from "@/components/cad/MenuBar";
+import { Ribbon } from "@/components/cad/Ribbon";
+import { ToolPalette } from "@/components/cad/ToolPalette";
+import { Canvas2D } from "@/components/cad/Canvas2D";
+import { Viewport3D } from "@/components/cad/Viewport3D";
+import { CommandLine } from "@/components/cad/CommandLine";
+import { StatusBar } from "@/components/cad/StatusBar";
+import { RightPanel } from "@/components/cad/RightPanel";
+import { Dialogs } from "@/components/cad/Dialogs";
+import { Icon } from "@/components/cad/Icon";
+import { useStore, getState, setState, subscribe, resetDoc, runtime, setEntities, log } from "@/cad/store";
+import { run, cancel, isActive } from "@/cad/engine";
+import "@/cad/commandsApp";
+
+const LS_KEY = "opencad.autosave.v1";
+
+const AuthBridge = () => {
+  const { getToken, isSignedIn } = useAuth();
+  useEffect(() => { runtime.getToken = getToken; runtime.signedIn = !!isSignedIn; }, [getToken, isSignedIn]);
+  return null;
+};
+
+const HeaderRight = () => (
+  <>
+    <button onClick={() => run("EXPORTSTEP")} data-testid="export-step-btn" className="flex h-[22px] items-center gap-1 rounded bg-[#00E5FF] px-2.5 text-[11px] font-semibold text-[#0B0D10] transition-colors hover:bg-[#5cefff]">
+      <Icon name="PackageCheck" size={13} /> STEP
+    </button>
+    <button onClick={() => run("PROJECTS")} data-testid="header-projects-btn" className="flex h-[22px] items-center gap-1 rounded border border-[#3E485C] px-2 text-[11px] hover:border-[#00E5FF] hover:text-[#00E5FF]">
+      <Icon name="Cloud" size={13} /> Projelerim
+    </button>
+    <Link to="/native" data-testid="header-native-link" className="flex h-[22px] items-center gap-1 rounded border border-[#3E485C] px-2 text-[11px] hover:border-[#00E5FF] hover:text-[#00E5FF]">
+      <Icon name="Cpu" size={13} /> Native
+    </Link>
+    <Show when="signed-out">
+      <SignInButton>
+        <button data-testid="google-signin-btn" className="flex h-[22px] items-center gap-1 rounded border border-[#3E485C] px-2 text-[11px] hover:border-[#00E5FF] hover:text-[#00E5FF]">
+          <Icon name="LogIn" size={13} /> Google ile giriş
+        </button>
+      </SignInButton>
+    </Show>
+    <Show when="signed-in"><div data-testid="user-button"><UserButton /></div></Show>
+  </>
+);
+
+const DocTitle = () => {
+  const name = useStore((s) => s.doc.name);
+  const dirty = useStore((s) => s.dirty);
+  const cloud = useStore((s) => s.doc.cloudId);
+  return <span className="font-mono text-[11px] text-[#8C97A7]" data-testid="doc-title">{name}{dirty ? "*" : ""}{cloud ? " ☁" : ""}</span>;
+};
+
+function useGlobalKeys() {
+  useEffect(() => {
+    const onKey = (e) => {
+      const inField = ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName);
+      const F = { F3: "osnap", F7: "grid", F8: "ortho", F9: "snap", F10: "polar" };
+      if (F[e.key]) { e.preventDefault(); const k = F[e.key]; setState({ [k]: !getState()[k] }); log(`<${k.toUpperCase()} ${getState()[k] ? "açık" : "kapalı"}>`); return; }
+      if (e.key === "F1") { e.preventDefault(); return run("HELP"); }
+      if (e.key === "Escape") { if (isActive()) cancel(); else setState({ selection: [], selectedBody: null, hlBodies: [] }); return; }
+      if (inField) return;
+      const mod = e.ctrlKey || e.metaKey;
+      if (e.key === "Delete" && getState().selection.length && !isActive()) { const ids = getState().selection; setEntities((l) => l.filter((x) => !ids.includes(x.id))); setState({ selection: [] }); return; }
+      if (!mod) return;
+      const map = { z: "U", y: "REDO", s: "QSAVE", a: "SELECTALL", n: "NEW", o: "OPEN" };
+      const c = map[e.key.toLowerCase()];
+      if (c) { e.preventDefault(); if (c !== "U" && c !== "REDO") cancel(true); run(c); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+}
+
+function useAutosave() {
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(LS_KEY) || "null");
+      if (saved?.entities) { resetDoc(saved); setState({ zoomFit2d: Date.now() }); log("Önceki oturumdaki çizim geri yüklendi (tarayıcı kaydı).", "info"); }
+    } catch (e) { /* corrupted autosave is ignored */ }
+    let t, last;
+    return subscribe(() => {
+      const d = getState().doc;
+      if (d === last) return;
+      last = d;
+      clearTimeout(t);
+      t = setTimeout(() => {
+        try { localStorage.setItem(LS_KEY, JSON.stringify(d)); }
+        catch (e) { localStorage.setItem(LS_KEY, JSON.stringify({ ...d, features: d.features.filter((f) => f.type !== "mesh") })); }
+      }, 800);
+    });
+  }, []);
+}
+
+export default function Workspace() {
+  const mode = useStore((s) => s.mode);
+  useGlobalKeys();
+  useAutosave();
+  return (
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#0B0D10] text-[#E6EDF3]" data-testid="workspace">
+      <AuthBridge />
+      <MenuBar right={<><DocTitle /><HeaderRight /></>} />
+      <Ribbon />
+      <div className="flex min-h-0 flex-1">
+        <ToolPalette />
+        <div className="relative min-w-0 flex-1">
+          <div className={`absolute inset-0 ${mode === "2d" ? "" : "invisible"}`}><Canvas2D /></div>
+          <div className={`absolute inset-0 ${mode === "3d" ? "" : "invisible"}`}><Viewport3D /></div>
+          <div className="pointer-events-none absolute left-3 top-2 font-mono text-[10.5px] text-[#5E6877]" data-testid="viewport-label">
+            [{mode === "2d" ? "Üst" : "Özel"}][{mode === "2d" ? "2B Tel Kafes" : "3B Model"}]
+          </div>
+        </div>
+        <RightPanel />
+      </div>
+      <CommandLine />
+      <StatusBar />
+      <Dialogs />
+    </div>
+  );
+}

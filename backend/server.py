@@ -1,116 +1,259 @@
-import asyncio
-from contextlib import suppress
-from fastapi import FastAPI, APIRouter, Query
-from dotenv import load_dotenv
-from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
-from pymongo import ASCENDING, DESCENDING, IndexModel
-import os
+import io
 import logging
-from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict
-from typing import List
+import math
+import os
+import tempfile
 import uuid
+import zipfile
 from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, List, Optional
 
+import ezdxf
+from dotenv import load_dotenv
+from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import Response
+from motor.motor_asyncio import AsyncIOMotorClient
+from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
+from starlette.middleware.cors import CORSMiddleware
+
+import cad_engine
+
+try:  # launched as `backend.server` (the default)
+    from backend.clerk_auth import clerk_router, require_user
+except ModuleNotFoundError:  # launched from inside backend/ as `server`
+    from clerk_auth import clerk_router, require_user
 
 ROOT_DIR = Path(__file__).parent
-load_dotenv(ROOT_DIR / '.env')
+NATIVE_DIR = ROOT_DIR / "native"
+load_dotenv(ROOT_DIR / ".env")
 
-# MongoDB connection
-mongo_url = os.environ['MONGO_URL']
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ['DB_NAME']]
+client = AsyncIOMotorClient(os.environ["MONGO_URL"])
+db = client[os.environ["DB_NAME"]]
 
-# One entry per collection: every field a route filters, sorts or dedupes on. Add the index in the same edit as the query.
-INDEXES: dict[str, list[IndexModel]] = {
-    "status_checks": [
-        IndexModel([("id", ASCENDING)], name="id", unique=True),
-        IndexModel([("timestamp", DESCENDING)], name="timestamp_desc"),
-    ],
-}
-
-
-async def ensure_indexes() -> None:
-    for collection, models in INDEXES.items():
-        for model in models:  # one at a time so a bad spec skips only itself
-            try:
-                await db[collection].create_indexes([model])
-            except Exception as exc:  # never block boot on an index; the log line names what to fix
-                logging.getLogger(__name__).error("ensure_indexes(%s.%s): %s", collection, model.document["name"], exc)
-
-# Create the main app without a prefix
 app = FastAPI()
-
-# Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
 
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
-    
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+class FeaturesIn(BaseModel):
+    features: List[dict]
+    name: Optional[str] = "model"
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
 
-# Add your routes to the router instead of directly to app
+class ProjectIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    doc: dict
+
+
+class Project(BaseModel):
+    id: str
+    name: str
+    updated_at: str
+    created_at: str
+    doc: Optional[dict] = None
+
+
 @api_router.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"message": "OpenCAD Pro API"}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
-    
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
-    
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks(limit: int = Query(20, ge=1, le=100)):
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).sort("timestamp", -1).limit(limit).to_list(limit)
-    
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
-    
-    return status_checks
+@api_router.post("/cad/build")
+async def cad_build(body: FeaturesIn):
+    return await run_in_threadpool(cad_engine.build, body.features)
 
-# Include the router in the main app
+
+@api_router.post("/cad/export/{fmt}")
+async def cad_export(fmt: str, body: FeaturesIn):
+    if fmt not in ("step", "stl", "brep", "iges"):
+        raise HTTPException(400, "Desteklenmeyen biçim")
+    try:
+        data, errors = await run_in_threadpool(cad_engine.export, body.features, fmt)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    ext = {"step": "step", "stl": "stl", "brep": "brep", "iges": "igs"}[fmt]
+    fname = f"{(body.name or 'model').replace(' ', '_')}.{ext}"
+    return Response(data, media_type="application/octet-stream",
+                    headers={"Content-Disposition": f'attachment; filename="{fname}"', "X-Feature-Errors": str(len(errors))})
+
+
+@api_router.post("/cad/import")
+async def cad_import(file: UploadFile = File(...)):
+    ext = file.filename.rsplit(".", 1)[-1].lower()
+    data = await file.read()
+    try:
+        brep = await run_in_threadpool(cad_engine.import_cad, data, ext)
+    except Exception as e:
+        raise HTTPException(400, f"Dosya okunamadı: {e}")
+    return {"name": file.filename.rsplit(".", 1)[0], "brep": brep}
+
+
+def _aci_hex(e):
+    try:
+        if e.dxf.hasattr("true_color"):
+            return "#%06x" % e.dxf.true_color
+        c = e.dxf.color
+        if c in (0, 256):
+            return None
+        r, g, b = ezdxf.colors.aci2rgb(c)
+        return "#%02x%02x%02x" % (r, g, b)
+    except Exception:
+        return None
+
+
+def _dxf_entity(e, out):
+    t = e.dxftype()
+    base = {"layer": e.dxf.get("layer", "0"), "color": _aci_hex(e)}
+    xy = lambda p: [round(p[0], 6), round(p[1], 6)]
+    if t == "LINE":
+        out.append({**base, "type": "line", "p1": xy(e.dxf.start), "p2": xy(e.dxf.end)})
+    elif t == "CIRCLE":
+        out.append({**base, "type": "circle", "c": xy(e.dxf.center), "r": e.dxf.radius})
+    elif t == "ARC":
+        out.append({**base, "type": "arc", "c": xy(e.dxf.center), "r": e.dxf.radius,
+                    "a0": math.radians(e.dxf.start_angle), "a1": math.radians(e.dxf.end_angle)})
+    elif t in ("LWPOLYLINE", "POLYLINE"):
+        pts = [xy(p) for p in (e.get_points("xy") if t == "LWPOLYLINE" else [v.dxf.location for v in e.vertices])]
+        has_bulge = t == "LWPOLYLINE" and any(abs(b[4]) > 1e-9 for b in e.get_points("xyseb"))
+        if has_bulge:
+            for v in e.virtual_entities():
+                _dxf_entity(v, out)
+        else:
+            out.append({**base, "type": "polyline", "pts": pts, "closed": bool(e.closed if t == "LWPOLYLINE" else e.is_closed)})
+    elif t == "ELLIPSE":
+        c, m = e.dxf.center, e.dxf.major_axis
+        rx = math.hypot(m[0], m[1])
+        out.append({**base, "type": "ellipse", "c": xy(c), "rx": rx, "ry": rx * e.dxf.ratio, "rot": math.atan2(m[1], m[0])})
+    elif t == "SPLINE":
+        pts = [xy(p) for p in e.flattening(0.05)]
+        out.append({**base, "type": "polyline", "pts": pts, "closed": e.closed})
+    elif t == "POINT":
+        out.append({**base, "type": "point", "p": xy(e.dxf.location)})
+    elif t in ("TEXT", "MTEXT"):
+        txt = e.dxf.text if t == "TEXT" else e.plain_text()
+        h = e.dxf.get("height", 2.5) if t == "TEXT" else e.dxf.get("char_height", 2.5)
+        out.append({**base, "type": "text", "p": xy(e.dxf.insert), "h": h, "text": txt,
+                    "rot": math.radians(e.dxf.get("rotation", 0))})
+    elif t in ("INSERT", "DIMENSION"):
+        for v in e.virtual_entities():
+            _dxf_entity(v, out)
+
+
+@api_router.post("/dxf/import")
+async def dxf_import(file: UploadFile = File(...)):
+    data = await file.read()
+    with tempfile.NamedTemporaryFile(suffix=".dxf") as tmp:
+        tmp.write(data)
+        tmp.flush()
+        try:
+            doc = ezdxf.readfile(tmp.name)
+        except Exception:
+            try:
+                from ezdxf import recover
+                doc, _ = recover.readfile(tmp.name)
+            except Exception as e:
+                raise HTTPException(400, f"DXF okunamadı: {e}")
+    out: List[Any] = []
+    for e in doc.modelspace():
+        try:
+            _dxf_entity(e, out)
+        except Exception:
+            continue
+    layers = [{"name": l.dxf.name, "color": _aci_hex(l) or "#ffffff"} for l in doc.layers]
+    return {"entities": out, "layers": layers}
+
+
+# ---------- projects (signed-in users only) ----------
+
+def _project(doc, full=False):
+    return Project(id=doc["id"], name=doc["name"], updated_at=doc["updated_at"], created_at=doc["created_at"],
+                   doc=doc.get("doc") if full else None)
+
+
+@api_router.get("/projects", response_model=List[Project])
+async def list_projects(user: dict = Depends(require_user)):
+    docs = await db.projects.find({"user_id": user["user_id"]}, {"_id": 0, "doc": 0}).sort("updated_at", -1).to_list(500)
+    return [_project(d) for d in docs]
+
+
+@api_router.post("/projects", response_model=Project)
+async def create_project(body: ProjectIn, user: dict = Depends(require_user)):
+    now = datetime.now(timezone.utc).isoformat()
+    doc = {"id": str(uuid.uuid4()), "user_id": user["user_id"], "name": body.name, "doc": body.doc,
+           "created_at": now, "updated_at": now}
+    await db.projects.insert_one(doc)
+    return _project(doc)
+
+
+@api_router.get("/projects/{pid}", response_model=Project)
+async def get_project(pid: str, user: dict = Depends(require_user)):
+    doc = await db.projects.find_one({"id": pid, "user_id": user["user_id"]}, {"_id": 0})
+    if not doc:
+        raise HTTPException(404, "Not found")
+    return _project(doc, full=True)
+
+
+@api_router.put("/projects/{pid}", response_model=Project)
+async def update_project(pid: str, body: ProjectIn, user: dict = Depends(require_user)):
+    now = datetime.now(timezone.utc).isoformat()
+    res = await db.projects.find_one_and_update({"id": pid, "user_id": user["user_id"]},
+                                                {"$set": {"name": body.name, "doc": body.doc, "updated_at": now}},
+                                                projection={"_id": 0, "doc": 0}, return_document=True)
+    if not res:
+        raise HTTPException(404, "Not found")
+    return _project(res)
+
+
+@api_router.delete("/projects/{pid}")
+async def delete_project(pid: str, user: dict = Depends(require_user)):
+    r = await db.projects.delete_one({"id": pid, "user_id": user["user_id"]})
+    if r.deleted_count == 0:
+        raise HTTPException(404, "Not found")
+    return {"ok": True}
+
+
+# ---------- native desktop source ----------
+
+def _native_files():
+    files = []
+    for p in sorted(NATIVE_DIR.rglob("*")):
+        if p.is_file() and "build" not in p.relative_to(NATIVE_DIR).parts:
+            files.append(p)
+    return files
+
+
+@api_router.get("/native/files")
+async def native_files():
+    return [{"path": str(p.relative_to(NATIVE_DIR)), "content": p.read_text(errors="replace"), "size": p.stat().st_size}
+            for p in _native_files()]
+
+
+@api_router.get("/native/zip")
+async def native_zip():
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for p in _native_files():
+            z.write(p, "opencad-native/" + str(p.relative_to(NATIVE_DIR)))
+    return Response(buf.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": 'attachment; filename="opencad-native.zip"'})
+
+
 app.include_router(api_router)
+app.include_router(clerk_router)
 
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
-    allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
+    allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Disposition", "X-Feature-Errors"],
 )
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
+logging.basicConfig(level=logging.INFO)
 
-@app.on_event("startup")
-async def start_index_build():
-    app.state.index_task = asyncio.create_task(ensure_indexes())  # background: a big index build must not block boot
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
-    app.state.index_task.cancel()  # stop a build still running before its client closes
-    with suppress(asyncio.CancelledError):
-        await app.state.index_task
     client.close()

@@ -1,0 +1,161 @@
+import { useEffect, useState } from "react";
+import axios from "axios";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { useStore, setState, getState, resetDoc, log, runtime } from "@/cad/store";
+import { API, authHeaders, saveCloud } from "@/cad/io";
+import { commandNames } from "@/cad/engine";
+import { Icon } from "./Icon";
+
+const DLG = "border border-[#2F3746] bg-[#1A1E27] text-[#D1D7E0] sm:rounded-md";
+const close = () => setState({ dialog: null });
+const LTYPES = ["Continuous", "Dashed", "Hidden", "Center", "Dot"];
+
+const LayerDialog = () => {
+  const doc = useStore((s) => s.doc);
+  const [name, setName] = useState("");
+  const upd = (n, patch) => setState((s) => ({ doc: { ...s.doc, layers: s.doc.layers.map((l) => (l.name === n ? { ...l, ...patch } : l)) } }));
+  const setDoc = (patch) => setState((s) => ({ doc: { ...s.doc, ...patch } }));
+  const addLayer = () => {
+    const n = name.trim() || `Katman${doc.layers.length}`;
+    if (doc.layers.some((l) => l.name === n)) return;
+    setDoc({ layers: [...doc.layers, { name: n, color: "#ffffff", ltype: "Continuous", on: true, locked: false }], currentLayer: n });
+    setName("");
+  };
+  const del = (n) => {
+    if (n === "0" || doc.entities.some((e) => e.layer === n)) return log("0 katmanı veya nesne içeren katmanlar silinemez", "err");
+    setDoc({ layers: doc.layers.filter((l) => l.name !== n), currentLayer: doc.currentLayer === n ? "0" : doc.currentLayer });
+  };
+  const S = doc.settings;
+  const setS = (k, v) => setDoc({ settings: { ...S, [k]: +v || S[k] } });
+  return (
+    <DialogContent className={`${DLG} max-w-[760px]`} data-testid="katman-yoneticisi-modal">
+      <DialogHeader><DialogTitle className="text-[14px] text-white">Katman Özellikleri Yöneticisi</DialogTitle><DialogDescription className="text-[11px] text-[#8C97A7]">Geçerli katman: {doc.currentLayer}</DialogDescription></DialogHeader>
+      <div className="overflow-hidden rounded border border-[#2F3746]">
+        <table className="w-full text-[11.5px]">
+          <thead className="bg-[#151820] text-[10.5px] uppercase tracking-wider text-[#6B7585]">
+            <tr>{["", "Ad", "Açık", "Kilit", "Renk", "Çizgi tipi", "Nesne", ""].map((h, i) => <th key={i} className="px-2 py-1.5 text-left font-semibold">{h}</th>)}</tr>
+          </thead>
+          <tbody>
+            {doc.layers.map((l) => (
+              <tr key={l.name} className="border-t border-[#262C38] hover:bg-[#202632]" data-testid={`layer-row-${l.name}`}>
+                <td className="px-2"><button onClick={() => setDoc({ currentLayer: l.name })} data-testid={`layer-current-${l.name}`} className={doc.currentLayer === l.name ? "text-[#00E676]" : "text-[#3E485C] hover:text-[#00E676]"}><Icon name="Check" size={14} /></button></td>
+                <td className="px-2 py-1">{l.name}</td>
+                <td className="px-2"><button data-testid={`layer-on-${l.name}`} onClick={() => upd(l.name, { on: !l.on })} className={l.on ? "text-[#FFD60A]" : "text-[#5E6877]"}><Icon name={l.on ? "Lightbulb" : "LightbulbOff"} size={14} /></button></td>
+                <td className="px-2"><button data-testid={`layer-lock-${l.name}`} onClick={() => upd(l.name, { locked: !l.locked })} className={l.locked ? "text-[#FF9F0A]" : "text-[#5E6877]"}><Icon name={l.locked ? "Lock" : "LockOpen"} size={14} /></button></td>
+                <td className="px-2"><input type="color" data-testid={`layer-color-${l.name}`} value={l.color} onChange={(e) => upd(l.name, { color: e.target.value })} className="h-5 w-8 cursor-pointer border-0 bg-transparent" /></td>
+                <td className="px-2"><select value={l.ltype} data-testid={`layer-ltype-${l.name}`} onChange={(e) => upd(l.name, { ltype: e.target.value })} className="rounded border border-[#2F3746] bg-[#0F1217] text-[11px]">{LTYPES.map((t) => <option key={t}>{t}</option>)}</select></td>
+                <td className="px-2 font-mono text-[#8C97A7]">{doc.entities.filter((e) => e.layer === l.name).length}</td>
+                <td className="px-2"><button onClick={() => del(l.name)} data-testid={`layer-delete-${l.name}`} className="text-[#5E6877] hover:text-[#FF6B6B]"><Icon name="Trash2" size={13} /></button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="flex items-center gap-2">
+        <input data-testid="layer-new-name" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addLayer()} placeholder="Yeni katman adı" className="h-7 flex-1 rounded border border-[#2F3746] bg-[#0F1217] px-2 text-[12px] outline-none focus:border-[#00E5FF]" />
+        <button data-testid="layer-add-button" onClick={addLayer} className="h-7 rounded bg-[#00E5FF] px-3 text-[12px] font-semibold text-[#0B0D10] hover:bg-[#5cefff]">Katman Ekle</button>
+      </div>
+      <div className="grid grid-cols-4 gap-3 border-t border-[#2F3746] pt-3 text-[11px]">
+        {[["dimtxt", "Ölçü metni yüksekliği"], ["textH", "Metin yüksekliği"], ["hatchScale", "Tarama aralığı"], ["chamferD", "Pah mesafesi"]].map(([k, l]) => (
+          <label key={k} className="flex flex-col gap-1 text-[#8C97A7]">{l}
+            <input data-testid={`setting-${k}`} defaultValue={S[k]} onBlur={(e) => setS(k, e.target.value)} className="h-7 rounded border border-[#2F3746] bg-[#0F1217] px-2 font-mono text-[#E6EDF3] outline-none focus:border-[#00E5FF]" />
+          </label>
+        ))}
+      </div>
+    </DialogContent>
+  );
+};
+
+const ProjectsDialog = () => {
+  const [items, setItems] = useState(null);
+  const [err, setErr] = useState(null);
+  const [name, setName] = useState(getState().doc.name);
+  const signedIn = runtime.signedIn;
+  const load = async () => {
+    try { setItems((await axios.get(`${API}/projects`, { headers: await authHeaders() })).data); }
+    catch (e) { setErr(e.response?.status === 401 ? "Oturum süresi doldu, yeniden giriş yapın." : e.message); }
+  };
+  useEffect(() => { if (signedIn) load(); }, [signedIn]);
+  const open = async (p) => {
+    const r = await axios.get(`${API}/projects/${p.id}`, { headers: await authHeaders() });
+    resetDoc({ ...r.data.doc, name: r.data.name, cloudId: r.data.id });
+    setState({ dialog: null, zoomFit2d: Date.now(), zoomFit3d: Date.now() });
+    log(`"${r.data.name}" buluttan açıldı`, "result");
+  };
+  const remove = async (p) => {
+    if (!window.confirm(`"${p.name}" silinsin mi?`)) return;
+    await axios.delete(`${API}/projects/${p.id}`, { headers: await authHeaders() });
+    if (getState().doc.cloudId === p.id) setState((s) => ({ doc: { ...s.doc, cloudId: null } }));
+    load();
+  };
+  const save = async (asNew) => {
+    if (asNew) setState((s) => ({ doc: { ...s.doc, cloudId: null } }));
+    try { await saveCloud(name.trim() || "Çizim"); load(); } catch (e) { setErr(e.message); }
+  };
+  return (
+    <DialogContent className={`${DLG} max-w-[680px]`} data-testid="projelerim-modal">
+      <DialogHeader><DialogTitle className="text-[14px] text-white">Projelerim</DialogTitle><DialogDescription className="text-[11px] text-[#8C97A7]">Bulut projeleriniz yalnızca size görünür.</DialogDescription></DialogHeader>
+      {!signedIn ? (
+        <div className="rounded border border-[#2F3746] bg-[#151820] p-4 text-[12px]" data-testid="projects-signin-required">
+          Projeleri buluta kaydetmek için sağ üstten <b className="text-[#00E5FF]">Google ile giriş</b> yapın. Giriş yapmadan da çalışabilirsiniz: Dosya → Farklı Kaydet ile .ocad dosyası indirilir, çizim tarayıcıda otomatik saklanır.
+        </div>
+      ) : (
+        <>
+          <div className="flex items-center gap-2">
+            <input data-testid="project-name-input" value={name} onChange={(e) => setName(e.target.value)} className="h-7 flex-1 rounded border border-[#2F3746] bg-[#0F1217] px-2 text-[12px] outline-none focus:border-[#00E5FF]" />
+            <button data-testid="project-save-button" onClick={() => save(false)} className="h-7 rounded bg-[#00E5FF] px-3 text-[12px] font-semibold text-[#0B0D10] hover:bg-[#5cefff]">{getState().doc.cloudId ? "Güncelle" : "Kaydet"}</button>
+            {getState().doc.cloudId && <button data-testid="project-save-new-button" onClick={() => save(true)} className="h-7 rounded border border-[#3E485C] px-3 text-[12px] hover:border-[#00E5FF]">Yeni olarak kaydet</button>}
+          </div>
+          {err && <div className="text-[11px] text-[#FF6B6B]" data-testid="projects-error">{err}</div>}
+          <div className="max-h-[340px] overflow-y-auto rounded border border-[#2F3746]" data-testid="projects-list">
+            {items === null ? <div className="p-4 text-[12px] text-[#8C97A7]">Yükleniyor…</div> : !items.length ? <div className="p-4 text-[12px] text-[#8C97A7]" data-testid="projects-empty">Henüz kayıtlı proje yok.</div> : items.map((p) => (
+              <div key={p.id} className="flex items-center gap-3 border-b border-[#262C38] px-3 py-2 text-[12px] hover:bg-[#202632]" data-testid={`project-row-${p.id}`}>
+                <Icon name="FileBox" size={16} className="text-[#64D2FF]" />
+                <div className="flex-1"><div className="text-[#E6EDF3]">{p.name}</div><div className="font-mono text-[10px] text-[#6B7585]">{new Date(p.updated_at).toLocaleString("tr-TR")}</div></div>
+                <button data-testid={`project-open-${p.id}`} onClick={() => open(p)} className="rounded border border-[#3E485C] px-2 py-0.5 text-[11px] hover:border-[#00E5FF] hover:text-[#00E5FF]">Aç</button>
+                <button data-testid={`project-delete-${p.id}`} onClick={() => remove(p)} className="text-[#5E6877] hover:text-[#FF6B6B]"><Icon name="Trash2" size={14} /></button>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </DialogContent>
+  );
+};
+
+const HELP = [
+  ["Çiz", "LINE (L), PLINE (PL), CIRCLE (C) [3P/2P/TTR], ARC (A), RECTANG (REC), POLYGON (POL), ELLIPSE (EL), SPLINE (SPL), POINT (PO), HATCH (H), TEXT (DT), MTEXT (MT/T), XLINE (XL)"],
+  ["Değiştir", "MOVE (M), COPY (CO), ROTATE (RO), SCALE (SC), MIRROR (MI), ERASE (E), OFFSET (O), TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), ARRAY (AR), EXPLODE (X), JOIN (J), BREAK (BR), STRETCH (S)"],
+  ["Ölçü", "DIMLINEAR (DLI), DIMALIGNED (DAL), DIMRADIUS (DRA), DIMDIAMETER (DDI), DIMANGULAR (DAN), LEADER (LE)"],
+  ["3B", "BOX, CYLINDER, SPHERE, CONE, TORUS, WEDGE, EXTRUDE (EXT), REVOLVE (REV), UNION (UNI), SUBTRACT (SU), INTERSECT (IN), FILLETEDGE, CHAMFEREDGE, HOLE, SHELL, PATTERN3D, MOVE3D, ROTATE3D, MIRROR3D, MASSPROP"],
+  ["Dosya", "NEW, OPEN, QSAVE, SAVEAS, PROJECTS, IMPORT, EXPORTSTEP (STEP), EXPORTDXF (DXF), EXPORTSTL (STL), EXPORTIGES"],
+  ["Görünüm", "ZOOM (Z) [E], ZE, 2D, 3D, TOP/FRONT/RIGHT/ISO, VSWIRE, VSSHADED, VSEDGES, LAYER (LA)"],
+  ["Koordinat", "x,y mutlak · @dx,dy göreli · @mesafe<açı kutupsal · x,y,z 3B · sayı = imleç yönünde mesafe"],
+  ["Tuşlar", "Enter/Boşluk/Sağ tık: onayla veya son komutu tekrarla · Esc: iptal · F3 OSNAP · F7 GRID · F8 ORTHO · F9 SNAP · F10 POLAR · Ctrl+Z/Y · Del · Orta tuş: kaydır · Tekerlek: zoom"],
+];
+const HelpDialog = () => (
+  <DialogContent className={`${DLG} max-w-[760px]`} data-testid="help-modal">
+    <DialogHeader><DialogTitle className="text-[14px] text-white">Komut Başvurusu</DialogTitle><DialogDescription className="text-[11px] text-[#8C97A7]">{commandNames().length} komut · AutoCAD adları ve kısa yolları geçerlidir</DialogDescription></DialogHeader>
+    <div className="space-y-2 text-[12px]">
+      {HELP.map(([k, v]) => <div key={k} className="grid grid-cols-[90px_1fr] gap-3"><b className="text-[#00E5FF]">{k}</b><span className="font-mono text-[11.5px] leading-relaxed text-[#C9D1D9]">{v}</span></div>)}
+    </div>
+  </DialogContent>
+);
+const AboutDialog = () => (
+  <DialogContent className={`${DLG} max-w-[480px]`} data-testid="about-modal">
+    <DialogHeader><DialogTitle className="text-[14px] text-white">OpenCAD Pro</DialogTitle><DialogDescription className="text-[11px] text-[#8C97A7]">Web CAD Studio · OpenCASCADE B-rep çekirdeği</DialogDescription></DialogHeader>
+    <p className="text-[12px] leading-relaxed text-[#C9D1D9]">2B çizim tarayıcıda, 3B katı modelleme OpenCASCADE ile sunucuda yapılır. STEP çıktısı gerçek B-rep geometri içerir. Native masaüstü sürümünün kaynağı <a href="/native" className="text-[#00E5FF] underline">/native</a> sayfasındadır.</p>
+  </DialogContent>
+);
+
+export const Dialogs = () => {
+  const d = useStore((s) => s.dialog);
+  return (
+    <Dialog open={!!d} onOpenChange={(o) => !o && close()}>
+      {d === "layers" && <LayerDialog />}
+      {d === "projects" && <ProjectsDialog />}
+      {d === "help" && <HelpDialog />}
+      {d === "about" && <AboutDialog />}
+    </Dialog>
+  );
+};
