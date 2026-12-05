@@ -37,7 +37,7 @@ export const MENUS = [
     { l: "Modelleme → Extrude", c: "EXTRUDE", k: "EXT" }, { l: "Modelleme → Revolve", c: "REVOLVE", k: "REV" },
   ] },
   { id: "olcu", label: "Ölçü", items: [
-    { l: "Doğrusal", c: "DIMLINEAR", k: "DLI" }, { l: "Hizalı", c: "DIMALIGNED", k: "DAL" }, { l: "Yarıçap", c: "DIMRADIUS", k: "DRA" }, { l: "Çap", c: "DIMDIAMETER", k: "DDI" }, { l: "Açısal", c: "DIMANGULAR", k: "DAN" }, { l: "Koordinat (Ordinate)", c: "DIMORDINATE", k: "DOR" }, "-", { l: "Sürekli (Continue)", c: "DIMCONTINUE", k: "DCO" }, { l: "Taban Çizgisi (Baseline)", c: "DIMBASELINE", k: "DBA" }, { l: "Merkez İşareti", c: "DIMCENTER", k: "DCE" }, { l: "Ölçü Stili", c: "DIMSTYLE", k: "D" }, "-", { l: "Kılavuz Çizgisi", c: "LEADER", k: "LE" },
+    { l: "Doğrusal", c: "DIMLINEAR", k: "DLI" }, { l: "Hizalı", c: "DIMALIGNED", k: "DAL" }, { l: "Yarıçap", c: "DIMRADIUS", k: "DRA" }, { l: "Çap", c: "DIMDIAMETER", k: "DDI" }, { l: "Açısal", c: "DIMANGULAR", k: "DAN" }, { l: "Koordinat (Ordinate)", c: "DIMORDINATE", k: "DOR" }, "-", { l: "Sürekli (Continue)", c: "DIMCONTINUE", k: "DCO" }, { l: "Taban Çizgisi (Baseline)", c: "DIMBASELINE", k: "DBA" }, { l: "Merkez İşareti", c: "DIMCENTER", k: "DCE" }, { l: "Ölçü Stili", c: "DIMSTYLE", k: "D" }, "-", { l: "Kılavuz Çizgisi", c: "LEADER", k: "LE" }, "-", { l: "Akıllı Ölçü (DIM)", c: "DIM" }, { l: "Yay Uzunluğu", c: "DIMARC" }, { l: "Kırık Yarıçap", c: "DIMJOGGED" }, { l: "Hızlı Ölçü (QDIM)", c: "QDIM" }, { l: "Ölçü Aralığı Ayarla", c: "DIMSPACE" }, { l: "Ölçü Metni Konumu", c: "DIMTEDIT" }, { l: "Kontrol Ölçüsü", c: "DIMINSPECT" }, { l: "Eksen Çizgisi", c: "CENTERLINE" },
   ] },
   { id: "degistir", label: "Değiştir", items: [
     { l: "Move", c: "MOVE", k: "M" }, { l: "Copy", c: "COPY", k: "CO" }, { l: "Rotate", c: "ROTATE", k: "RO" }, { l: "Scale", c: "SCALE", k: "SC" }, { l: "Mirror", c: "MIRROR", k: "MI" }, { l: "Stretch", c: "STRETCH", k: "S" }, "-",
@@ -69,12 +69,14 @@ export const RIBBON = {
     { title: "Dışa Aktar", tools: [["EXPORTDXF", "DXF", "FileCode2", 1], ["EXPORTSVG", "SVG", "FileImage", 1], ["EXPORTSTEP", "STEP (.stp)", "PackageCheck", 1]] },
     { title: "Kaydet", tools: [["QSAVE", "Kaydet", "Save", 1], ["SAVEAS", ".ocad İndir", "Download", 1]] },
   ] },
-  aciklama: { label: "Açıklama", panels: [
-    { title: "Metin", tools: [["MTEXT", "Multiline", "Type", 1], ["TEXT", "Single Line", "Text", 1], ["TEXTEDIT", "Edit", "PencilLine"]] },
-    { title: "Ölçüler", tools: [["DIMLINEAR", "Linear", "Ruler", 1], ["DIMALIGNED", "Aligned", "MoveDiagonal2"], ["DIMRADIUS", "Radius", "Radius"], ["DIMDIAMETER", "Diameter", "Diameter"], ["DIMANGULAR", "Angular", "Triangle"], ["DIMORDINATE", "Ordinate", "Locate"], ["DIMCONTINUE", "Continue", "ChevronsRight"], ["DIMBASELINE", "Baseline", "AlignStartVertical"], ["DIMCENTER", "Center Mark", "Crosshair"], ["DIMSTYLE", "Dim Style", "Settings2"]] },
-    { title: "Kılavuzlar", tools: [["LEADER", "Multileader", "MessageSquareText", 1]] },
-    { title: "Tablolar", tools: [["TABLE", "Table", "Table", 1], ["TABLEDIT", "Edit Cell", "TableProperties"]] },
-    { title: "Tarama", tools: [["HATCH", "Hatch", "Hash", 1], ["REVCLOUD", "Revcloud", "Cloud"], ["BOUNDARY", "Boundary", "SquareDashedBottom"]] },
+  olculendirme: { label: "Ölçülendirme", panels: [
+    { title: "Metin", tools: [["MTEXT", "Multiline", "Type", 1], ["TEXT", "Single Line", "Text"], ["TEXTEDIT", "Edit Text", "PencilLine"], ["FIND", "Find/Replace", "Search"], ["SCALETEXT", "Scale Text", "ALargeSmall"], ["JUSTIFYTEXT", "Justify", "AlignCenter"], ["TEXTSTYLE", "Text Style", "CaseSensitive"]] },
+    { title: "Ölçüler", tools: [["DIM", "Dimension", "Ruler", 1], ["DIMLINEAR", "Linear", "Ruler"], ["DIMALIGNED", "Aligned", "MoveDiagonal2"], ["DIMANGULAR", "Angular", "Triangle"], ["DIMARC", "Arc Length", "Rainbow"], ["DIMRADIUS", "Radius", "Radius"], ["DIMDIAMETER", "Diameter", "Diameter"], ["DIMJOGGED", "Jogged", "Zap"], ["DIMORDINATE", "Ordinate", "Locate"], ["QDIM", "Quick Dim", "Sparkles", 1], ["DIMCONTINUE", "Continue", "ChevronsRight"], ["DIMBASELINE", "Baseline", "AlignStartVertical"], ["DIMSPACE", "Adjust Space", "SeparatorHorizontal"], ["DIMTEDIT", "Text Position", "Move"], ["DIMINSPECT", "Inspect", "ScanSearch"], ["DIMOVERRIDE", "Precision", "Hash"], ["DIMUPDATE", "Update", "RefreshCw"], ["DIMSTYLE", "Dim Style", "Settings2"]] },
+    { title: "Merkez", tools: [["DIMCENTER", "Center Mark", "Crosshair", 1], ["CENTERLINE", "Centerline", "SeparatorVertical", 1]] },
+    { title: "Kılavuzlar", tools: [["LEADER", "Multileader", "MessageSquareText", 1], ["MLEADERALIGN", "Align", "AlignHorizontalJustifyEnd"], ["MLEADERCOLLECT", "Collect", "Combine"]] },
+    { title: "Tablolar", tools: [["TABLE", "Table", "Table", 1], ["TABLEDIT", "Edit Cell", "TableProperties"], ["DATAEXTRACTION", "Extract Data", "DatabaseZap"]] },
+    { title: "İşaretleme", tools: [["REVCLOUD", "Revision Cloud", "Cloud", 1], ["WIPEOUT", "Wipeout", "Square"], ["HATCH", "Hatch", "Hash"]] },
+    { title: "Sorgula", tools: [["DIST", "Distance", "Ruler"], ["AREA", "Area", "SquareDashed"], ["MEASUREANGLE", "Angle", "Triangle"], ["ID", "ID Point", "Crosshair"], ["LIST", "List", "List"], ["DIVIDE", "Divide", "Ellipsis"], ["MEASURE", "Measure", "Ruler"], ["HELP", "Komutlar", "CircleHelp"]] },
   ] },
   gorunum: { label: "Görünüm", panels: [
     { title: "Gezinme", tools: [["ZE", "Extents", "Maximize", 1], ["ZOOM", "Window", "ZoomIn"], ["ZOOMIN", "Zoom In", "Plus"], ["ZOOMOUT", "Zoom Out", "Minus"], ["PAN", "Pan", "Hand"], ["REGEN", "Regen", "RefreshCw"]] },
@@ -90,11 +92,6 @@ export const RIBBON = {
   cikti: { label: "Çıktı", panels: [
     { title: "Çizdir", tools: [["PLOT", "Plot (PDF)", "Printer", 1], ["EXPORTPNG", "PNG", "Image", 1], ["LAYOUT", "Pafta Önizleme", "FileText", 1]] },
     { title: "Dışa Aktar", tools: [["EXPORTDXF", "DXF", "FileCode2", 1], ["EXPORTSVG", "SVG", "FileImage", 1]] },
-  ] },
-  araclar: { label: "Araçlar", panels: [
-    { title: "Sorgula", tools: [["DIST", "Distance", "Ruler", 1], ["AREA", "Area", "SquareDashed", 1], ["ID", "ID Point", "Crosshair"], ["LIST", "List", "List"]] },
-    { title: "Noktalar", tools: [["DIVIDE", "Divide", "Ellipsis", 1], ["MEASURE", "Measure", "Ruler"], ["POINT", "Point", "Dot"]] },
-    { title: "Yardımcılar", tools: [["OSNAP", "OSNAP", "Magnet"], ["POLAR", "Polar", "Compass"], ["SNAP", "Snap", "Grid2x2"], ["HELP", "Komutlar", "CircleHelp", 1]] },
   ] },
   express: { label: "Express Tools", panels: [
     { title: "Bloklar", tools: [["BURST", "Burst", "Bomb", 1]] },

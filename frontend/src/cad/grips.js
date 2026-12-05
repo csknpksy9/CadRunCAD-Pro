@@ -18,7 +18,7 @@ export function gripsOf(e) {
         { p: polar(e.c, e.r, am), to: (p) => ({ ...e, r: dist(e.c, p) || e.r }) },
       ];
     }
-    case "polyline": case "spline": case "leader":
+    case "polyline": case "spline": case "leader": case "wipeout":
       return e.pts.map((q, i) => ({ p: q, to: (p) => ({ ...e, pts: e.pts.map((x, j) => (j === i ? p : x)) }) }));
     case "ellipse": return [
       { p: e.c, to: (p) => ({ ...e, c: p }) },

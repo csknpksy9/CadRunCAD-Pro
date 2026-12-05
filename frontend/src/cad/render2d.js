@@ -91,14 +91,25 @@ export function drawEntity(ctx, v, doc, e, opt = {}) {
       ctx.beginPath(); ctx.moveTo(x - 4, y); ctx.lineTo(x + 4, y); ctx.moveTo(x, y - 4); ctx.lineTo(x, y + 4); ctx.stroke();
       break;
     }
-    case "text": text(ctx, v, e.p, e.text, e.h, e.rot); break;
+    case "text": text(ctx, v, e.p, e.text, e.h, e.rot, e.align || "left"); break;
+    case "wipeout": {
+      ctx.beginPath(); path(ctx, v, e.pts); ctx.closePath();
+      ctx.fillStyle = renderOpts.paper ? "#ffffff" : "#0B0D10"; ctx.fill();
+      if (e.frame !== false && !renderOpts.paper) { ctx.strokeStyle = "#3E485C"; ctx.stroke(); }
+      break;
+    }
     case "hatch": hatch(ctx, v, e, color); break;
     case "dim": {
       const g = dimGeom({ ...e, th });
       ctx.beginPath(); g.lines.forEach((l) => path(ctx, v, l)); g.arcs.forEach((a) => path(ctx, v, arcPts(a.c, a.r, a.a0, a.a1))); ctx.stroke();
       ctx.setLineDash([]);
       g.arrows.forEach((a) => arrow(ctx, v, a.p, a.dir, th * 0.9));
-      text(ctx, v, g.text.p, g.text.s, th, g.text.rot, e.kind === "linear" || e.kind === "aligned" ? "center" : "left");
+      const al = e.kind === "linear" || e.kind === "aligned" ? "center" : "left";
+      text(ctx, v, g.text.p, g.text.s, th, g.text.rot, al);
+      if (e.inspect) {
+        const [x, y] = v.toS(g.text.p), w = String(g.text.s).length * th * 0.62 * v.scale + 8, hh = th * v.scale + 6;
+        ctx.save(); ctx.translate(x, y); ctx.rotate(-(g.text.rot || 0)); ctx.strokeRect(al === "center" ? -w / 2 : -4, -hh + 3, w, hh); ctx.restore();
+      }
       break;
     }
     case "leader": {

@@ -107,7 +107,7 @@ export function segs(e) {
     case "table": return tableLines(e).map(([a, b]) => ({ t: "line", a, b }));
     case "circle": return [{ t: "arc", c: e.c, r: e.r, a0: 0, a1: TAU, full: true }];
     case "arc": return [{ t: "arc", c: e.c, r: e.r, a0: e.a0, a1: e.a1 }];
-    case "polyline": case "spline": case "ellipse": case "leader": {
+    case "polyline": case "spline": case "ellipse": case "leader": case "wipeout": {
       const p = samplePts(e), out = [];
       for (let i = 0; i < p.length - 1; i++) out.push({ t: "line", a: p[i], b: p[i + 1] });
       return out;
@@ -122,6 +122,7 @@ export function samplePts(e) {
     case "line": return [e.p1, e.p2];
     case "polyline": return e.closed ? [...e.pts, e.pts[0]] : e.pts;
     case "leader": return e.pts;
+    case "wipeout": return [...e.pts, e.pts[0]];
     case "spline": return catmull(e.pts, e.closed);
     case "ellipse": return ellipsePts(e);
     case "circle": return arcPts(e.c, e.r, 0, TAU, 96);
@@ -361,7 +362,7 @@ export function dimGeom(e) {
     let rot = Math.atan2(u[1], u[0]);
     if (rot > Math.PI / 2 + 1e-6 || rot < -Math.PI / 2 + 1e-6) rot += Math.PI;
     const tn = perp([Math.cos(rot), Math.sin(rot)]);
-    out.text = { p: add(mid(d1, d2), mul(tn, T * 0.4)), s: e.text || fmt(value, dec), rot, value };
+    out.text = { p: add(add(mid(d1, d2), mul(tn, T * 0.4)), e.tOff || [0, 0]), s: e.text || fmt(value, dec), rot: e.tRot != null ? e.tRot : rot, value };
   } else if (e.kind === "radius" || e.kind === "diameter") {
     const a = ang(e.c, e.off), p = polar(e.c, e.r, a);
     const q = e.kind === "diameter" ? polar(e.c, e.r, a + Math.PI) : e.c;
@@ -370,6 +371,19 @@ export function dimGeom(e) {
     if (e.kind === "diameter") out.arrows.push({ p: q, dir: norm(sub(q, e.c)) });
     const value = e.kind === "diameter" ? e.r * 2 : e.r;
     out.text = { p: add(e.off, [T * 0.3, T * 0.3]), s: e.text || `${e.kind === "diameter" ? "Ø" : "R"}${fmt(value, dec)}`, rot: 0, value };
+  } else if (e.kind === "arclen") {
+    const r = Math.max(dist(e.c, e.off), e.r + T * 0.5);
+    out.arcs.push({ c: e.c, r, a0: e.a0, a1: e.a1 });
+    [e.a0, e.a1].forEach((a) => out.lines.push([polar(e.c, e.r + T * 0.2, a), polar(e.c, r + T * 0.4, a)]));
+    out.arrows.push({ p: polar(e.c, r, e.a0), dir: perp([Math.cos(e.a0), Math.sin(e.a0)]).map((v) => -v) }, { p: polar(e.c, r, e.a1), dir: perp([Math.cos(e.a1), Math.sin(e.a1)]) });
+    const am = e.a0 + span(e.a0, e.a1) / 2, value = e.r * span(e.a0, e.a1);
+    out.text = { p: polar(e.c, r + T * 0.6, am), s: e.text || `⌒${fmt(value, dec)}`, rot: 0, value };
+  } else if (e.kind === "jogged") {
+    const a = ang(e.c, e.off), p = polar(e.c, e.r, a), o = e.jog || polar(e.c, e.r * 0.3, a + 0.6);
+    const m1 = add(o, mul(sub(p, o), 0.45)), m2 = add(m1, mul(perp(norm(sub(p, o))), T * 0.8));
+    out.lines.push([o, m1], [m1, m2], [m2, p]);
+    out.arrows.push({ p, dir: norm(sub(p, m2)) });
+    out.text = { p: add(e.off, [T * 0.3, T * 0.3]), s: e.text || `R${fmt(e.r, dec)}`, rot: 0, value: e.r };
   } else if (e.kind === "angular") {
     const r = dist(e.c, e.off);
     let a0 = ang(e.c, e.p1), a1 = ang(e.c, e.p2);
