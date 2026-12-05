@@ -11,7 +11,8 @@ import { StatusBar } from "@/components/cad/StatusBar";
 import { RightPanel } from "@/components/cad/RightPanel";
 import { Dialogs } from "@/components/cad/Dialogs";
 import { Icon } from "@/components/cad/Icon";
-import { useStore, getState, setState, subscribe, resetDoc, runtime, setEntities, log } from "@/cad/store";
+import { useStore, getState, setState, subscribe, resetDoc, runtime, setEntities, log, switchTab, newTab, closeTab } from "@/cad/store";
+import { PALETTE_MODIFY } from "@/cad/menus";
 import { run, cancel, isActive } from "@/cad/engine";
 import "@/cad/commandsApp";
 
@@ -64,8 +65,9 @@ function useGlobalKeys() {
       const mod = e.ctrlKey || e.metaKey;
       if (e.key === "Delete" && getState().selection.length && !isActive()) { const ids = getState().selection; setEntities((l) => l.filter((x) => !ids.includes(x.id))); setState({ selection: [] }); return; }
       if (!mod) return;
-      const map = { z: "U", y: "REDO", s: "QSAVE", a: "SELECTALL", n: "NEW", o: "OPEN" };
+      const map = { z: "U", y: "REDO", s: "QSAVE", a: "SELECTALL", n: "NEW", o: "OPEN", c: e.shiftKey ? "COPYBASE" : "COPYCLIP", x: "CUTCLIP", v: "PASTECLIP", p: "PLOT" };
       const c = map[e.key.toLowerCase()];
+      if (getState().mode === "3d" && "cxvp".includes(e.key.toLowerCase())) return;
       if (c) { e.preventDefault(); if (c !== "U" && c !== "REDO") cancel(true); run(c); }
     };
     window.addEventListener("keydown", onKey);
@@ -93,8 +95,47 @@ function useAutosave() {
   }, []);
 }
 
+const DocTabs = () => {
+  const tabs = useStore((s) => s.tabs);
+  const active = useStore((s) => s.activeTab);
+  const name = useStore((s) => s.doc.name);
+  return (
+    <div className="flex h-[26px] items-end gap-0.5 border-b border-[#2B3240] bg-[#161A21] px-1" data-testid="doc-tabs">
+      {tabs.map((t, i) => (
+        <div key={t.id} data-testid={`doc-tab-${i}`} onClick={() => switchTab(t.id)}
+          className={`group flex h-[23px] cursor-pointer items-center gap-2 rounded-t px-3 text-[11px] ${t.id === active ? "bg-[#0B0D10] text-[#E6EDF3]" : "bg-[#1E222B] text-[#8C97A7] hover:text-white"}`}>
+          <span>{t.id === active ? name : t.name}.dwg</span>
+          {tabs.length > 1 && <button data-testid={`doc-tab-close-${i}`} onClick={(e) => { e.stopPropagation(); closeTab(t.id); }} className="text-[#5E6877] hover:text-[#FF6B6B]">×</button>}
+        </div>
+      ))}
+      <button data-testid="doc-tab-new" onClick={newTab} className="mb-0.5 px-2 text-[14px] text-[#8C97A7] hover:text-[#00E5FF]" title="Yeni çizim">+</button>
+    </div>
+  );
+};
+
+const SpaceTabs = () => {
+  const space = useStore((s) => s.space);
+  const paper = useStore((s) => s.paper || "A3");
+  const T = (k, l) => (
+    <button data-testid={`space-tab-${k}`} onClick={() => setState({ space: k })}
+      className={`h-[20px] rounded-b px-3 text-[11px] ${space === k ? "bg-[#0B0D10] text-[#00E5FF]" : "text-[#8C97A7] hover:text-white"}`}>{l}</button>
+  );
+  return (
+    <div className="flex h-[22px] items-start gap-0.5 border-t border-[#2B3240] bg-[#161A21] px-2" data-testid="space-tabs">
+      {T("model", "Model")}{T("layout", "Layout1")}
+      {space === "layout" && (
+        <select data-testid="layout-paper-select" value={paper} onChange={(e) => setState({ paper: e.target.value })} className="ml-2 h-[18px] rounded border border-[#2F3746] bg-[#0F1217] text-[10.5px] text-[#C9D1D9]">
+          {["A4", "A3", "A2", "A1"].map((p) => <option key={p}>{p}</option>)}
+        </select>
+      )}
+    </div>
+  );
+};
+
 export default function Workspace() {
   const mode = useStore((s) => s.mode);
+  const vports = useStore((s) => s.vports);
+  const space = useStore((s) => s.space);
   useGlobalKeys();
   useAutosave();
   return (
@@ -104,13 +145,21 @@ export default function Workspace() {
       <Ribbon />
       <div className="flex min-h-0 flex-1">
         <ToolPalette />
-        <div className="relative min-w-0 flex-1">
-          <div className={`absolute inset-0 ${mode === "2d" ? "" : "invisible"}`}><Canvas2D /></div>
+        <div className="relative flex min-w-0 flex-1 flex-col">
+          <DocTabs />
+          <div className="relative min-h-0 flex-1">
+          <div className={`absolute inset-0 flex gap-[3px] bg-[#2B3240] ${mode === "2d" ? "" : "invisible"}`}>
+            <div className="relative min-w-0 flex-1"><Canvas2D /></div>
+            {vports === 2 && space === "model" && <div className="relative min-w-0 flex-1" data-testid="viewport-2"><Canvas2D /></div>}
+          </div>
           <div className={`absolute inset-0 ${mode === "3d" ? "" : "invisible"}`}><Viewport3D /></div>
           <div className="pointer-events-none absolute left-3 top-2 font-mono text-[10.5px] text-[#5E6877]" data-testid="viewport-label">
             [{mode === "2d" ? "Üst" : "Özel"}][{mode === "2d" ? "2B Tel Kafes" : "3B Model"}]
           </div>
+          </div>
+          {mode === "2d" && <SpaceTabs />}
         </div>
+        {mode === "2d" && <ToolPalette list={PALETTE_MODIFY} side="right" />}
         <RightPanel />
       </div>
       <CommandLine />

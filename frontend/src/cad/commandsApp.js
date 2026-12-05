@@ -1,10 +1,11 @@
 // Application-level commands (file, view, settings) and the background 3D rebuild loop.
 import axios from "axios";
 import { register, run } from "./engine";
-import { getState, setState, subscribe, log, resetDoc, newDoc, runtime } from "./store";
+import { getState, setState, subscribe, log, resetDoc, newDoc, runtime, newTab } from "./store";
 import { API, exportSolid, exportDXF, importFile, pickFile, IMPORT_ACCEPT, download, projectData, saveCloud } from "./io";
 import "./commands2d";
 import "./commands3d";
+import "./commands2dx";
 
 const toggle = (k, label) => () => { setState((s) => ({ [k]: !s[k] })); log(`<${label} ${getState()[k] ? "açık" : "kapalı"}>`); };
 
@@ -28,6 +29,7 @@ register("EXPORTSTEP", () => exportSolid("step"), { alias: ["STEPOUT", "EXPORT",
 register("EXPORTSTL", () => exportSolid("stl"), { alias: ["STLOUT", "STL"] });
 register("EXPORTIGES", () => exportSolid("iges"), { alias: ["IGESOUT", "IGES"] });
 register("EXPORTDXF", () => exportDXF(), { alias: ["DXFOUT", "DXF", "SAVEDXF"] });
+register("NEWTAB", () => newTab(), { alias: ["YENISEKME"] });
 register("LAYER", () => setState({ dialog: "layers" }), { alias: ["LA", "KATMAN"] });
 register("HELP", () => setState({ dialog: "help" }), { alias: ["?", "YARDIM"] });
 register("ABOUT", () => setState({ dialog: "about" }), {});

@@ -1,7 +1,10 @@
 import { useEffect, useRef } from "react";
-import { getState, setState, subscribe, setCursor, layerOf, runtime } from "@/cad/store";
-import { respond, isActive, submitText } from "@/cad/engine";
-import { makeView, drawEntity, drawGrips, drawSnapMarker } from "@/cad/render2d";
+import { getState, setState, subscribe, setCursor, layerOf, runtime, expandGroups } from "@/cad/store";
+import { gripsOf } from "@/cad/grips";
+import { startGrip } from "@/cad/commands2dx";
+import { renderSheet } from "@/cad/plot";
+import { respond, isActive, submitText, run } from "@/cad/engine";
+import { makeView, drawEntity, drawGrips, drawSnapMarker, renderOpts } from "@/cad/render2d";
 import { entBox, snapPoints, entInter, perpFoot, tangentPts, hitDist, dist, ang, polar, rad, segs, segInter, samplePts, bbox } from "@/cad/geom";
 
 const boxCache = new WeakMap();
@@ -64,6 +67,13 @@ export const Canvas2D = () => {
       if (canvas.width !== W * dpr || canvas.height !== H * dpr) { canvas.width = W * dpr; canvas.height = H * dpr; }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const s = getState(), { doc } = s, v = view();
+      renderOpts.lw = s.lwDisplay;
+      if (s.space === "layout") {
+        renderSheet(ctx, W, H, doc, s.paper || "A3", true);
+        ctx.fillStyle = "#C9D1D9"; ctx.font = '11px "IBM Plex Sans", sans-serif';
+        ctx.fillText("Pafta görünümü (salt okunur). Düzenlemek için Model sekmesine geçin · PLOT ile PDF/PNG alın", 14, H - 14);
+        return;
+      }
       ctx.fillStyle = "#0B0D10"; ctx.fillRect(0, 0, W, H);
       if (s.grid) {
         const g = gridStep(S.scale), a = v.toW(0, H), b = v.toW(W, 0);
@@ -135,7 +145,10 @@ export const Canvas2D = () => {
       redraw();
     };
     S.cx = 100; S.cy = 60; S.scale = Math.max(1, canvas.clientWidth / 320);
-    runtime.view2d = { fit, redraw };
+    const zoom = (k) => { S.scale *= k; redraw(); };
+    const self = { fit, redraw, zoom };
+    runtime.view2d = self;
+    canvas.addEventListener("mouseenter", () => { runtime.view2d = self; });
 
     const pickEnt = (w) => {
       const s = getState(), tol = 7 / S.scale;
@@ -171,7 +184,7 @@ export const Canvas2D = () => {
       S.win = null;
       const s = getState();
       const ids = visible(s.doc).filter((e) => !layerOf(s.doc, e.layer).locked && inRect(e, r, crossing)).map((e) => e.id);
-      setState({ selection: [...new Set([...s.selection, ...ids])], selWin: r });
+      setState({ selection: expandGroups([...new Set([...s.selection, ...ids])]), selWin: r });
     };
 
     const onDown = (ev) => {
@@ -186,11 +199,20 @@ export const Canvas2D = () => {
       }
       if (pr?.kind === "entity") { const e = pickEnt(w); if (e) respond({ type: "entity", id: e.id, p: w }); return; }
       if (pr && pr.kind !== "select") return;
+      if (s.space === "layout") return;
       if (S.win) return finishWindow(m);
+      if (!pr && s.selection.length) {
+        const tol = 6 / S.scale;
+        for (const id of s.selection) {
+          const ent = s.doc.entities.find((x) => x.id === id);
+          const g = ent && gripsOf(ent).find((q) => Math.abs(q.p[0] - w[0]) < tol && Math.abs(q.p[1] - w[1]) < tol);
+          if (g) { startGrip(id, g); return; }
+        }
+      }
       const e = pickEnt(w);
       if (e) {
-        const sel = s.selection;
-        setState({ selection: ev.shiftKey ? sel.filter((i) => i !== e.id) : sel.includes(e.id) ? sel : [...sel, e.id], selWin: null });
+        const sel = s.selection, grp = expandGroups([e.id]);
+        setState({ selection: ev.shiftKey ? sel.filter((i) => !grp.includes(i)) : [...new Set([...sel, ...grp])], selWin: null });
       } else { S.win = w; S.downAt = m; }
       redraw();
     };
@@ -214,6 +236,14 @@ export const Canvas2D = () => {
     const onCtx = (ev) => { ev.preventDefault(); if (isActive() || !getState().selection.length) submitText(""); };
     const onLeave = () => { S.mouse = null; S.snap = null; redraw(); };
     const onDbl = (ev) => { if (ev.button === 1) fit(); };
+    const onDblClick = (ev) => {
+      if (isActive()) return;
+      const w = view().toW(...local(ev)), e = pickEnt(w);
+      if (!e) return;
+      const cmd = e.type === "table" ? "TABLEDIT" : ["text", "dim", "leader"].includes(e.type) ? "TEXTEDIT" : null;
+      if (cmd) { setState({ selection: [] }); run(cmd); respond({ type: "entity", id: e.id, p: w }); }
+    };
+    canvas.addEventListener("dblclick", onDblClick);
 
     canvas.addEventListener("mousemove", onMove);
     canvas.addEventListener("mousedown", onDown);

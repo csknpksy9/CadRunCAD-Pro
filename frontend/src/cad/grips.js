@@ -1,0 +1,34 @@
+// Grip definitions: each grip has a position and a function producing the edited entity.
+import { add, sub, mid, dist, ang, polar, span, mTranslate, transform } from "./geom";
+
+const mv = (e, from) => (p) => transform(e, mTranslate(p[0] - from[0], p[1] - from[1]));
+
+export function gripsOf(e) {
+  switch (e.type) {
+    case "line": return [
+      { p: e.p1, to: (p) => ({ ...e, p1: p }) }, { p: e.p2, to: (p) => ({ ...e, p2: p }) }, { p: mid(e.p1, e.p2), to: mv(e, mid(e.p1, e.p2)) },
+    ];
+    case "circle": return [{ p: e.c, to: (p) => ({ ...e, c: p }) }, ...[0, 1, 2, 3].map((i) => ({ p: polar(e.c, e.r, (i * Math.PI) / 2), to: (p) => ({ ...e, r: dist(e.c, p) || e.r }) }))];
+    case "arc": {
+      const am = e.a0 + span(e.a0, e.a1) / 2;
+      return [
+        { p: e.c, to: (p) => ({ ...e, c: p }) },
+        { p: polar(e.c, e.r, e.a0), to: (p) => ({ ...e, a0: ang(e.c, p) }) },
+        { p: polar(e.c, e.r, e.a1), to: (p) => ({ ...e, a1: ang(e.c, p) }) },
+        { p: polar(e.c, e.r, am), to: (p) => ({ ...e, r: dist(e.c, p) || e.r }) },
+      ];
+    }
+    case "polyline": case "spline": case "leader":
+      return e.pts.map((q, i) => ({ p: q, to: (p) => ({ ...e, pts: e.pts.map((x, j) => (j === i ? p : x)) }) }));
+    case "ellipse": return [
+      { p: e.c, to: (p) => ({ ...e, c: p }) },
+      { p: polar(e.c, e.rx, e.rot || 0), to: (p) => ({ ...e, rx: dist(e.c, p), rot: ang(e.c, p) }) },
+      { p: polar(e.c, e.ry, (e.rot || 0) + Math.PI / 2), to: (p) => ({ ...e, ry: dist(e.c, p) }) },
+    ];
+    case "dim": return [e.p1 && { p: e.p1, to: (p) => ({ ...e, p1: p }) }, e.p2 && { p: e.p2, to: (p) => ({ ...e, p2: p }) }, { p: e.off, to: (p) => ({ ...e, off: p }) }].filter(Boolean);
+    case "xline": case "ray": return [{ p: e.p, to: (p) => ({ ...e, p }) }, { p: add(e.p, e.dir), to: (p) => ({ ...e, dir: sub(p, e.p).map((v, _, a) => v / (Math.hypot(...a) || 1)) }) }];
+    case "point": case "text": case "insert": case "table": return [{ p: e.p, to: (p) => ({ ...e, p }) }];
+    case "hatch": return [];
+    default: return e.p ? [{ p: e.p, to: mv(e, e.p) }] : [];
+  }
+}

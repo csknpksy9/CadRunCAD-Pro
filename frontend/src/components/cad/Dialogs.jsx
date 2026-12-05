@@ -33,7 +33,7 @@ const LayerDialog = () => {
       <div className="overflow-hidden rounded border border-[#2F3746]">
         <table className="w-full text-[11.5px]">
           <thead className="bg-[#151820] text-[10.5px] uppercase tracking-wider text-[#6B7585]">
-            <tr>{["", "Ad", "Açık", "Kilit", "Renk", "Çizgi tipi", "Nesne", ""].map((h, i) => <th key={i} className="px-2 py-1.5 text-left font-semibold">{h}</th>)}</tr>
+            <tr>{["", "Ad", "Açık", "Kilit", "Renk", "Çizgi tipi", "Kalınlık", "Nesne", ""].map((h, i) => <th key={i} className="px-2 py-1.5 text-left font-semibold">{h}</th>)}</tr>
           </thead>
           <tbody>
             {doc.layers.map((l) => (
@@ -44,6 +44,7 @@ const LayerDialog = () => {
                 <td className="px-2"><button data-testid={`layer-lock-${l.name}`} onClick={() => upd(l.name, { locked: !l.locked })} className={l.locked ? "text-[#FF9F0A]" : "text-[#5E6877]"}><Icon name={l.locked ? "Lock" : "LockOpen"} size={14} /></button></td>
                 <td className="px-2"><input type="color" data-testid={`layer-color-${l.name}`} value={l.color} onChange={(e) => upd(l.name, { color: e.target.value })} className="h-5 w-8 cursor-pointer border-0 bg-transparent" /></td>
                 <td className="px-2"><select value={l.ltype} data-testid={`layer-ltype-${l.name}`} onChange={(e) => upd(l.name, { ltype: e.target.value })} className="rounded border border-[#2F3746] bg-[#0F1217] text-[11px]">{LTYPES.map((t) => <option key={t}>{t}</option>)}</select></td>
+                <td className="px-2"><select value={l.lw || 0} data-testid={`layer-lw-${l.name}`} onChange={(e) => upd(l.name, { lw: +e.target.value })} className="rounded border border-[#2F3746] bg-[#0F1217] text-[11px]">{[0, 0.13, 0.25, 0.35, 0.5, 0.7, 1].map((w) => <option key={w} value={w}>{w ? `${w} mm` : "Varsayılan"}</option>)}</select></td>
                 <td className="px-2 font-mono text-[#8C97A7]">{doc.entities.filter((e) => e.layer === l.name).length}</td>
                 <td className="px-2"><button onClick={() => del(l.name)} data-testid={`layer-delete-${l.name}`} className="text-[#5E6877] hover:text-[#FF6B6B]"><Icon name="Trash2" size={13} /></button></td>
               </tr>
@@ -125,9 +126,12 @@ const ProjectsDialog = () => {
 };
 
 const HELP = [
-  ["Çiz", "LINE (L), PLINE (PL), CIRCLE (C) [3P/2P/TTR], ARC (A), RECTANG (REC), POLYGON (POL), ELLIPSE (EL), SPLINE (SPL), POINT (PO), HATCH (H), TEXT (DT), MTEXT (MT/T), XLINE (XL)"],
-  ["Değiştir", "MOVE (M), COPY (CO), ROTATE (RO), SCALE (SC), MIRROR (MI), ERASE (E), OFFSET (O), TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), ARRAY (AR), EXPLODE (X), JOIN (J), BREAK (BR), STRETCH (S)"],
-  ["Ölçü", "DIMLINEAR (DLI), DIMALIGNED (DAL), DIMRADIUS (DRA), DIMDIAMETER (DDI), DIMANGULAR (DAN), LEADER (LE)"],
+  ["Çiz", "LINE (L), PLINE (PL), CIRCLE (C) [3P/2P/TTR], ARC (A), RECTANG (REC), POLYGON (POL), ELLIPSE (EL), SPLINE (SPL), POINT (PO), HATCH (H), BOUNDARY (BO), TEXT (DT), MTEXT (MT/T), XLINE (XL), RAY, DONUT (DO), REVCLOUD, DIVIDE (DIV), MEASURE (ME), TABLE (TB)"],
+  ["Değiştir", "MOVE (M), COPY (CO), ROTATE (RO), SCALE (SC), MIRROR (MI), ERASE (E), OOPS, OFFSET (O), TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), ARRAY (AR), EXPLODE (X), JOIN (J), BREAK (BR), BREAKATPOINT, STRETCH (S), LENGTHEN (LEN), ALIGN (AL), PEDIT (PE), REVERSE, DRAWORDER (DR), OVERKILL, MATCHPROP (MA), TEXTEDIT (ED), TABLEDIT · seçili nesnenin mavi tutamaçlarına tıklayarak uzatma"],
+  ["Blok/Grup", "BLOCK (B), INSERT (I), BURST, PURGE (PU), GROUP (G), UNGROUP · Pano: COPYCLIP (Ctrl+C), CUTCLIP (Ctrl+X), COPYBASE, PASTECLIP (Ctrl+V), PASTEORIG"],
+  ["Katman", "LAYER (LA), LAYMCH, LAYMCUR, LAYISO, LAYUNISO, LAYOFF, LAYON, LAYLCK, LAYULK, LAYMRG, LAYDEL"],
+  ["Ölçü", "DIMLINEAR (DLI), DIMALIGNED (DAL), DIMRADIUS (DRA), DIMDIAMETER (DDI), DIMANGULAR (DAN), DIMORDINATE (DOR), DIMCONTINUE (DCO), DIMBASELINE (DBA), DIMCENTER (DCE), DIMSTYLE (D), LEADER (LE)"],
+  ["Çıktı", "PLOT (Ctrl+P, PDF/PNG, A4–A1), EXPORTPNG, EXPORTSVG, LAYOUT (pafta), MODELSPACE, VPORTS (çoklu görünüm), ZOOMIN/ZOOMOUT, LWDISPLAY"],
   ["3B", "BOX, CYLINDER, SPHERE, CONE, TORUS, WEDGE, EXTRUDE (EXT), REVOLVE (REV), UNION (UNI), SUBTRACT (SU), INTERSECT (IN), FILLETEDGE, CHAMFEREDGE, HOLE, SHELL, PATTERN3D, MOVE3D, ROTATE3D, MIRROR3D, MASSPROP"],
   ["Dosya", "NEW, OPEN, QSAVE, SAVEAS, PROJECTS, IMPORT, EXPORTSTEP (STEP), EXPORTDXF (DXF), EXPORTSTL (STL), EXPORTIGES"],
   ["Görünüm", "ZOOM (Z) [E], ZE, 2D, 3D, TOP/FRONT/RIGHT/ISO, VSWIRE, VSSHADED, VSEDGES, LAYER (LA)"],

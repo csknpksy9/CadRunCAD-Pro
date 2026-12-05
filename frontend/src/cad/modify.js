@@ -1,7 +1,7 @@
 // Editing algorithms: trim, extend, offset, fillet, chamfer, break, join, explode, profile chaining.
 import {
   add, sub, mul, dot, cross, dist, norm, perp, ang, polar, normA, span, angleIn, TAU, EPS,
-  segs, segInter, entInter, uid, samplePts, dimGeom, isClosed, circleFrom3,
+  segs, segInter, entInter, uid, samplePts, dimGeom, isClosed, circleFrom3, expandInsert, tableLines,
 } from "./geom";
 
 const base = (e) => ({ layer: e.layer, color: e.color });
@@ -21,6 +21,9 @@ export function explodeEnt(e) {
       ...g.arcs.map((a) => ({ ...base(e), id: uid(), type: "arc", ...a })),
       { ...base(e), id: uid(), type: "text", p: g.text.p, h: e.th || 2.5, text: g.text.s, rot: g.text.rot }];
   }
+  if (e.type === "insert") return expandInsert(e).map((c) => ({ ...c, id: uid() }));
+  if (e.type === "table") return [...tableLines(e).map(([a, b]) => ({ ...base(e), id: uid(), type: "line", p1: a, p2: b })),
+    ...(e.cells || []).flatMap((row, i) => row.map((t, j) => t && { ...base(e), id: uid(), type: "text", text: t, h: e.h, rot: 0, p: [e.p[0] + j * e.cw + e.h * 0.4, e.p[1] - (i + 0.5) * e.rh - e.h / 2] }).filter(Boolean))];
   if (e.type === "spline" || e.type === "ellipse") return explodeEnt({ ...e, type: "polyline", pts: samplePts(e).slice(0, isClosed(e) ? -1 : undefined), closed: isClosed(e) });
   return null;
 }
@@ -246,6 +249,30 @@ export function profilesFrom(ents) {
     } else open++;
   }
   return { profiles, open };
+}
+
+export function closedLoops(ents) {
+  const out = [], loose = [];
+  for (const e of ents) {
+    if (isClosed(e)) out.push(samplePts(e));
+    else if (["line", "arc", "polyline", "spline"].includes(e.type)) loose.push(...segOf(e));
+  }
+  for (const ch of chainSegments(loose)) {
+    if (ch.length < 2 || dist(ch[0].p1, ch[ch.length - 1].p2) > 1e-4) continue;
+    const pts = [];
+    for (const s of ch) {
+      if (s.t === "line") pts.push(s.p1);
+      else {
+        let a0 = ang(s.c, s.p1), a1 = ang(s.c, s.p2);
+        const fwd = dist(polar(s.c, s.r, s.a0), s.p1) < 1e-4;
+        const sp = fwd ? span(a0, a1) : -span(a1, a0), n = Math.max(6, Math.ceil(Math.abs(sp) / 0.1));
+        for (let k = 0; k < n; k++) pts.push(polar(s.c, s.r, a0 + (sp * k) / n));
+      }
+    }
+    pts.push(pts[0]);
+    out.push(pts);
+  }
+  return out;
 }
 
 export function joinEnts(ents) {

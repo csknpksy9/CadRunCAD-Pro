@@ -1,15 +1,21 @@
 // AutoCAD-style 2D drawing, modify, dimension and inquiry commands.
 import { register } from "./engine";
-import { getState, setState, setEntities, log } from "./store";
+import { getState, setState, setEntities, log, runtime } from "./store";
 import {
   uid, add, sub, mul, dist, mid, ang, polar, rad, deg, norm, perp, dot, fmt, TAU,
   arcFrom3, circleFrom3, transform, mTranslate, mRotate, mScale, mMirror, entArea, entLength,
   isClosed, samplePts, pointInPoly, entBox, segs, segInter,
 } from "./geom";
-import { trimEnt, extendEnt, offsetEnt, filletLines, breakEnt, explodeEnt, joinEnts, ttrCircle } from "./modify";
+import { trimEnt, extendEnt, offsetEnt, filletLines, breakEnt, explodeEnt, joinEnts, ttrCircle, closedLoops } from "./modify";
+import { polyArea, bbox } from "./geom";
 
 const doc = () => getState().doc;
-const mk = (e) => ({ id: uid(), layer: doc().currentLayer, color: "BYLAYER", ...e });
+const mk = (e) => {
+  const d = doc(), o = { id: uid(), layer: d.currentLayer, color: d.curColor || "BYLAYER", ...e };
+  if (d.curLtype && d.curLtype !== "BYLAYER" && !o.ltype) o.ltype = d.curLtype;
+  if (d.curLw && o.lw == null) o.lw = d.curLw;
+  return o;
+};
 const addEnts = (...es) => setEntities((list) => [...list, ...es.map(mk)]);
 const byId = (id) => doc().entities.find((e) => e.id === id);
 const P = (msg, o = {}) => ({ kind: "point", msg, ...o });
@@ -209,17 +215,20 @@ register("HATCH", function* () {
   let pattern = "ANSI31", r = pat;
   if (pat.type === "keyword") { pattern = pat.key; r = yield P("İç noktayı seçin"); }
   if (r.type !== "point") return;
-  const closed = doc().entities.filter((e) => isClosed(e) && doc().layers.find((l) => l.name === e.layer)?.on !== false);
-  const loops = closed.map((e) => ({ e, pts: samplePts(e), a: entArea(e) })).filter((x) => pointInPoly(r.p, x.pts)).sort((a, b) => a.a - b.a);
-  if (!loops.length) return log("Kapalı sınır bulunamadı", "err");
-  const outer = loops[0];
-  const ob = entBox(outer.e);
-  const holes = closed.filter((e) => e.id !== outer.e.id && !pointInPoly(r.p, samplePts(e))).filter((e) => {
-    const b = entBox(e);
-    return b[0] >= ob[0] && b[2] <= ob[2] && b[1] >= ob[1] && b[3] <= ob[3] && pointInPoly(samplePts(e)[0], outer.pts);
-  });
-  addEnts({ type: "hatch", pattern, scale: doc().settings.hatchScale, loops: [outer.pts, ...holes.map(samplePts)] });
+  const res = findBoundary(r.p);
+  if (!res) return log("Kapalı sınır bulunamadı", "err");
+  addEnts({ type: "hatch", pattern, scale: doc().settings.hatchScale, loops: res });
 }, { alias: ["H", "BH", "TARAMA"] });
+
+export function findBoundary(pt) {
+  const vis = doc().entities.filter((e) => doc().layers.find((l) => l.name === e.layer)?.on !== false);
+  const all = closedLoops(vis).map((pts) => ({ pts, a: Math.abs(polyArea(pts)), b: bbox(pts) }));
+  const inside = all.filter((x) => pointInPoly(pt, x.pts)).sort((a, b) => a.a - b.a);
+  if (!inside.length) return null;
+  const outer = inside[0], ob = outer.b;
+  const holes = all.filter((x) => x !== outer && !pointInPoly(pt, x.pts) && x.b[0] >= ob[0] && x.b[2] <= ob[2] && x.b[1] >= ob[1] && x.b[3] <= ob[3] && pointInPoly(x.pts[0], outer.pts));
+  return [outer.pts, ...holes.map((h) => h.pts)];
+}
 
 // ---------- MODIFY ----------
 function* transformCmd(kind, copy) {
@@ -268,9 +277,10 @@ register("MIRROR", () => transformCmd("mirror", false), { alias: ["MI", "AYNA"] 
 register("ERASE", function* () {
   const sel = yield* selectIds();
   if (!sel) return;
+  runtime.lastErased = sel.ids.map(byId).filter(Boolean);
   setEntities((l) => l.filter((e) => !sel.ids.includes(e.id)));
   setState({ selection: [] });
-  log(`${sel.ids.length} nesne silindi`);
+  log(`${sel.ids.length} nesne silindi (OOPS ile geri getirilebilir)`);
 }, { alias: ["E", "DEL", "SIL"] });
 
 register("OFFSET", function* () {

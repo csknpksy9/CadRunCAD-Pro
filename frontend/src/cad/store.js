@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { gctx } from "./geom";
 
 export const DEFAULT_LAYERS = [
   { name: "0", color: "#ffffff", ltype: "Continuous", on: true, locked: false },
@@ -11,11 +12,13 @@ export const DEFAULT_LAYERS = [
 export const newDoc = () => ({
   name: "Çizim1",
   entities: [],
+  blocks: {},
   features: [],
   layers: DEFAULT_LAYERS,
   currentLayer: "0",
   settings: { dimtxt: 2.5, textH: 2.5, hatchScale: 2, filletR: 0, chamferD: 2 },
   cloudId: null,
+  curColor: "BYLAYER", curLtype: "BYLAYER", curLw: 0,
 });
 
 let state = {
@@ -34,6 +37,8 @@ let state = {
   visual: "shadedEdges",
   viewReq: null,
   dirty: false,
+  vports: 1, space: "model", lwDisplay: false,
+  tabs: [{ id: "t1", name: "Çizim1" }], activeTab: "t1",
 };
 const past = [], future = [];
 const subs = new Set();
@@ -41,6 +46,7 @@ const subs = new Set();
 export const getState = () => state;
 export function setState(patch) {
   state = { ...state, ...(typeof patch === "function" ? patch(state) : patch) };
+  gctx.blocks = state.doc.blocks || {};
   subs.forEach((f) => f());
 }
 export const subscribe = (f) => { subs.add(f); return () => subs.delete(f); };
@@ -79,6 +85,36 @@ export function log(t, k = "info") {
 
 export const layerOf = (doc, name) => doc.layers.find((l) => l.name === name) || doc.layers[0];
 export const entColor = (doc, e) => (e.color && e.color !== "BYLAYER" ? e.color : layerOf(doc, e.layer).color);
+
+export function expandGroups(ids) {
+  const ents = state.doc.entities, set = new Set(ids);
+  const groups = new Set(ents.filter((e) => set.has(e.id) && e.group).map((e) => e.group));
+  if (groups.size) ents.forEach((e) => e.group && groups.has(e.group) && set.add(e.id));
+  return [...set];
+}
+
+// Document tabs: inactive drawings are parked here with their own undo history.
+const parked = {};
+export function switchTab(id) {
+  if (id === state.activeTab) return;
+  parked[state.activeTab] = { doc: state.doc, past: [...past], future: [...future] };
+  const p = parked[id] || { doc: newDoc(), past: [], future: [] };
+  past.length = 0; future.length = 0; past.push(...p.past); future.push(...p.future);
+  setState({ doc: p.doc, activeTab: id, selection: [], tabs: state.tabs.map((t) => (t.id === state.activeTab ? { ...t, name: state.doc.name } : t)), zoomFit2d: Date.now() });
+}
+export function newTab() {
+  const id = `t${Date.now().toString(36)}`, n = state.tabs.length + 1;
+  setState({ tabs: [...state.tabs, { id, name: `Çizim${n}` }] });
+  parked[id] = { doc: { ...newDoc(), name: `Çizim${n}` }, past: [], future: [] };
+  switchTab(id);
+}
+export function closeTab(id) {
+  if (state.tabs.length === 1) return;
+  const rest = state.tabs.filter((t) => t.id !== id);
+  if (id === state.activeTab) switchTab(rest[0].id);
+  delete parked[id];
+  setState({ tabs: rest });
+}
 
 // Shared, non-reactive runtime values (cursor, auth token getter, view hooks)
 export const runtime = { cursor: [0, 0], getToken: null, signedIn: false, view2d: null, view3d: null, cursorSubs: new Set() };

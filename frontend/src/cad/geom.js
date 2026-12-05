@@ -20,6 +20,32 @@ export const deg = (r) => (r * 180) / Math.PI;
 export const rad = (d) => (d * Math.PI) / 180;
 export const fmt = (v, d = 4) => (Math.abs(v) < 1e-10 ? 0 : +v.toFixed(d)).toString();
 
+// block definitions resolver (set by the store on every document change)
+export const gctx = { blocks: {} };
+export const mMul = (m1, m2) => [m1[0] * m2[0] + m1[2] * m2[1], m1[1] * m2[0] + m1[3] * m2[1], m1[0] * m2[2] + m1[2] * m2[3], m1[1] * m2[2] + m1[3] * m2[3], m1[0] * m2[4] + m1[2] * m2[5] + m1[4], m1[1] * m2[4] + m1[3] * m2[5] + m1[5]];
+const expCache = new WeakMap();
+export function expandInsert(e) {
+  const b = gctx.blocks?.[e.name];
+  if (!b) return [];
+  const hit = expCache.get(e);
+  if (hit && hit.b === b) return hit.list;
+  const co = Math.cos(e.rot || 0), si = Math.sin(e.rot || 0), sx = e.sx ?? 1, sy = e.sy ?? 1;
+  const m = mMul([co * sx, si * sx, -si * sy, co * sy, e.p[0], e.p[1]], [1, 0, 0, 1, -b.base[0], -b.base[1]]);
+  const list = b.entities.map((c) => {
+    const t = c.type === "insert" ? { ...c, p: apply(m, c.p), rot: (c.rot || 0) + (e.rot || 0), sx: (c.sx ?? 1) * sx, sy: (c.sy ?? 1) * sy } : transform(c, m);
+    const byBlock = c.layer === "0" || !c.layer;
+    return { ...t, id: `${e.id}:${c.id}`, layer: byBlock ? e.layer : c.layer, color: (!c.color || c.color === "BYLAYER") && byBlock ? e.color : c.color === "BYBLOCK" ? e.color : c.color };
+  });
+  expCache.set(e, { b, list });
+  return list;
+}
+export function tableLines(e) {
+  const W = e.cw * e.cols, H = e.rh * e.rows, out = [];
+  for (let i = 0; i <= e.rows; i++) out.push([[e.p[0], e.p[1] - i * e.rh], [e.p[0] + W, e.p[1] - i * e.rh]]);
+  for (let j = 0; j <= e.cols; j++) out.push([[e.p[0] + j * e.cw, e.p[1]], [e.p[0] + j * e.cw, e.p[1] - H]]);
+  return out;
+}
+
 let _id = Date.now() % 100000;
 export const uid = (p = "e") => `${p}${(_id++).toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 
@@ -76,6 +102,9 @@ export function segs(e) {
   switch (e.type) {
     case "line": return [{ t: "line", a: e.p1, b: e.p2 }];
     case "xline": return [{ t: "line", a: add(e.p, mul(e.dir, -1e6)), b: add(e.p, mul(e.dir, 1e6)) }];
+    case "ray": return [{ t: "line", a: e.p, b: add(e.p, mul(e.dir, 1e6)) }];
+    case "insert": return expandInsert(e).flatMap(segs);
+    case "table": return tableLines(e).map(([a, b]) => ({ t: "line", a, b }));
     case "circle": return [{ t: "arc", c: e.c, r: e.r, a0: 0, a1: TAU, full: true }];
     case "arc": return [{ t: "arc", c: e.c, r: e.r, a0: e.a0, a1: e.a1 }];
     case "polyline": case "spline": case "ellipse": case "leader": {
@@ -100,7 +129,9 @@ export function samplePts(e) {
     case "point": return [e.p];
     case "text": return textBox(e);
     case "hatch": return e.loops.flat();
-    case "xline": return [e.p];
+    case "xline": case "ray": return [e.p];
+    case "insert": { const l = expandInsert(e).flatMap(samplePts); return l.length ? l : [e.p]; }
+    case "table": return [e.p, [e.p[0] + e.cw * e.cols, e.p[1] - e.rh * e.rows]];
     case "dim": return dimGeom(e).lines.flat();
     default: return [];
   }
@@ -144,6 +175,7 @@ export function hitDist(e, p) {
   if (e.type === "point") return dist(p, e.p);
   if (e.type === "text") return pointInPoly(p, textBox(e)) ? 0 : Math.min(...textBox(e).map((q) => dist(q, p)));
   if (e.type === "hatch") return e.loops.reduce((n, l) => n ^ pointInPoly(p, l), 0) ? 0 : Infinity;
+  if (e.type === "insert") return Math.min(dist(p, e.p) + 1e-6, ...expandInsert(e).map((c) => hitDist(c, p)));
   let best = Infinity;
   for (const s of segs(e)) best = Math.min(best, s.t === "line" ? distToSeg(p, s.a, s.b) : distToArc(p, s));
   if (e.type === "dim") best = Math.min(best, dist(p, dimGeom(e).text.p));
@@ -189,7 +221,9 @@ export function transform(e, m) {
   for (const k of ["p", "p1", "p2", "p3", "c", "off"]) if (e[k]) n[k] = P(e[k]);
   if (e.pts) n.pts = e.pts.map(P);
   if (e.loops) n.loops = e.loops.map((l) => l.map(P));
-  if (e.type === "xline") n.dir = norm(sub(P(add(e.p, e.dir)), n.p));
+  if (e.dir) n.dir = norm(sub(P(add(e.p, e.dir)), n.p));
+  if (e.type === "insert") Object.assign(n, { rot: (e.rot || 0) + rot, sx: (e.sx ?? 1) * s, sy: (e.sy ?? 1) * s * (det < 0 ? -1 : 1) });
+  if (e.type === "table") Object.assign(n, { cw: e.cw * s, rh: e.rh * s, h: e.h * s });
   if (e.r) n.r = e.r * s;
   if (e.type === "arc") {
     let a0 = ang(n.c, P(polar(e.c, e.r, e.a0))), a1 = ang(n.c, P(polar(e.c, e.r, e.a1)));
@@ -265,6 +299,9 @@ export function snapPoints(e) {
     }
     case "ellipse": P(e.c, "cen"); ellipsePts(e, 4).slice(0, 4).forEach((p) => P(p, "quad")); break;
     case "point": P(e.p, "node"); break;
+    case "insert": P(e.p, "ins"); expandInsert(e).forEach((c) => out.push(...snapPoints(c))); break;
+    case "table": tableLines(e).forEach(([a, b]) => { P(a, "end"); P(b, "end"); }); break;
+    case "ray": P(e.p, "end"); break;
     case "text": P(e.p, "ins"); break;
     case "dim": P(dimGeom(e).text.p, "ins"); break;
     default:

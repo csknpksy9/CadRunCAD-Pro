@@ -1,4 +1,7 @@
-import { samplePts, dimGeom, arcPts, polar, TAU } from "./geom";
+import { samplePts, dimGeom, arcPts, polar, TAU, expandInsert, tableLines } from "./geom";
+import { gripsOf } from "./grips";
+
+export const renderOpts = { lw: false, paper: false };
 import { entColor, layerOf } from "./store";
 
 const DASH = { Continuous: [], Dashed: [10, 6], Hidden: [5, 4], Center: [18, 4, 4, 4], Dot: [2, 4] };
@@ -73,10 +76,12 @@ function hatch(ctx, v, e, color) {
 
 export function drawEntity(ctx, v, doc, e, opt = {}) {
   const layer = layerOf(doc, e.layer);
-  const color = opt.color || entColor(doc, e);
+  let color = opt.color || entColor(doc, e);
+  if (renderOpts.paper && /^#f{3,6}$/i.test(color)) color = "#000000";
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
-  ctx.lineWidth = opt.width || (e.lw ? Math.max(1, e.lw * v.scale) : 1);
+  const lw = e.lw ?? layer.lw ?? 0;
+  ctx.lineWidth = opt.width || (renderOpts.lw && lw ? Math.max(1, lw * 4) : 1);
   ctx.setLineDash(opt.dash || DASH[e.ltype || layer.ltype] || []);
   const th = e.th || doc.settings.dimtxt;
   switch (e.type) {
@@ -107,6 +112,17 @@ export function drawEntity(ctx, v, doc, e, opt = {}) {
       if (e.text) text(ctx, v, [last[0] + th * 0.4, last[1] - th * 0.4], e.text, th, 0);
       break;
     }
+    case "insert": expandInsert(e).forEach((c) => drawEntity(ctx, v, doc, c, opt)); break;
+    case "table": {
+      ctx.beginPath(); tableLines(e).forEach((l) => path(ctx, v, l)); ctx.stroke();
+      (e.cells || []).forEach((row, i) => row.forEach((t, j) => t && text(ctx, v, [e.p[0] + (j + 0.5) * e.cw, e.p[1] - (i + 0.5) * e.rh - e.h / 2], t, e.h, 0, "center")));
+      break;
+    }
+    case "ray": {
+      const a = v.toW(0, 0), b = v.toW(v.w, v.h), R = Math.hypot(b[0] - a[0], b[1] - a[1]) * 2 + Math.hypot(e.p[0] - a[0], e.p[1] - a[1]);
+      ctx.beginPath(); path(ctx, v, [e.p, [e.p[0] + e.dir[0] * R, e.p[1] + e.dir[1] * R]]); ctx.stroke();
+      break;
+    }
     case "xline": {
       const a = v.toW(0, 0), b = v.toW(v.w, v.h), R = Math.hypot(b[0] - a[0], b[1] - a[1]) * 2;
       ctx.beginPath(); path(ctx, v, [[e.p[0] - e.dir[0] * R, e.p[1] - e.dir[1] * R], [e.p[0] + e.dir[0] * R, e.p[1] + e.dir[1] * R]]); ctx.stroke();
@@ -131,12 +147,7 @@ export function drawEntity(ctx, v, doc, e, opt = {}) {
 }
 
 export function drawGrips(ctx, v, e) {
-  const pts = [];
-  if (e.p1) pts.push(e.p1, e.p2);
-  if (e.c) pts.push(e.c);
-  if (e.pts) pts.push(...e.pts);
-  if (e.p) pts.push(e.p);
-  if (e.type === "circle") for (let i = 0; i < 4; i++) pts.push(polar(e.c, e.r, (i * Math.PI) / 2));
+  const pts = gripsOf(e).map((g) => g.p);
   ctx.fillStyle = "#0A84FF";
   ctx.strokeStyle = "#E6EDF3";
   ctx.lineWidth = 1;

@@ -21,6 +21,8 @@ export const StatusBar = () => {
   const nEnt = useStore((s) => s.doc.entities.length);
   const nBody = useStore((s) => s.bodies.length);
   const layer = useStore((s) => s.doc.currentLayer);
+  const nSel = useStore((s) => s.selection.length);
+  const space = useStore((s) => s.space);
   useEffect(() => {
     const f = (p) => { if (coord.current) coord.current.textContent = `${fmt(p[0], 3)}, ${fmt(p[1], 3)}, 0.000`; };
     runtime.cursorSubs.add(f);
@@ -45,11 +47,15 @@ export const StatusBar = () => {
         <Toggle k="ortho" label="ORTHO" fkey="F8" />
         <Toggle k="polar" label="POLAR" fkey="F10" />
         <Toggle k="osnap" label="OSNAP" fkey="F3" />
+        <Toggle k="lwDisplay" label="LWT" fkey="LWDISPLAY" />
       </div>
       <div className="flex items-center gap-3 font-mono">
         {building && <span className="animate-pulse text-[#FFB300]" data-testid="status-building">OCC modeli oluşturuyor…</span>}
         <span data-testid="status-layer">Katman: <span className="text-[#C9D1D9]">{layer}</span></span>
         <span data-testid="status-counts">{nEnt} nesne · {nBody} gövde</span>
+        {nSel > 0 && <span className="text-[#5AB0FF]" data-testid="status-selection">{nSel} seçili</span>}
+        <span className="text-[#C9D1D9]" data-testid="status-space">{space === "layout" ? "PAFTA" : "MODEL"}</span>
+        <span>1:1</span>
         <span>mm</span>
       </div>
     </div>
