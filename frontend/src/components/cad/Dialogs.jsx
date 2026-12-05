@@ -77,6 +77,7 @@ const ProjectsDialog = () => {
   };
   useEffect(() => { if (signedIn) load(); }, [signedIn]);
   const open = async (p) => {
+    if (getState().dirty && !window.confirm("Kaydedilmemiş değişiklikler kaybolacak. Proje açılsın mı?")) return;
     const r = await axios.get(`${API}/projects/${p.id}`, { headers: await authHeaders() });
     resetDoc({ ...r.data.doc, name: r.data.name, cloudId: r.data.id });
     setState({ dialog: null, zoomFit2d: Date.now(), zoomFit3d: Date.now() });

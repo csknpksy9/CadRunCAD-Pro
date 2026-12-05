@@ -53,11 +53,12 @@ export const Viewport3D = () => {
           color: hl ? 0x4fc3f7 : kind === "mesh" ? 0xb8a07a : 0x9aa9bd, metalness: 0.25, roughness: 0.55,
           side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
         });
+        matCache[key].userData.cached = true;
       }
       return matCache[key];
     };
 
-    const clear = (g) => { while (g.children.length) { const c = g.children.pop(); c.geometry?.dispose(); } };
+    const clear = (g) => { while (g.children.length) { const c = g.children.pop(); c.geometry?.dispose(); if (c.material && !c.material.userData.cached) c.material.dispose(); } };
 
     const buildBodies = () => {
       clear(bodiesG); clear(meshG);

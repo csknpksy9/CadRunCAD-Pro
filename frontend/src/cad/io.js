@@ -186,6 +186,7 @@ export async function importFile(file) {
       log(`${file.name}: ${ents.length} yol içe aktarıldı`, "result");
     } else if (ext === "ocad" || ext === "json") {
       const data = JSON.parse(await file.text());
+      if (getState().dirty && !window.confirm("Kaydedilmemiş değişiklikler kaybolacak. Dosya açılsın mı?")) return;
       const { resetDoc } = await import("./store");
       resetDoc({ ...data, cloudId: null });
       setState({ zoomFit2d: Date.now(), zoomFit3d: Date.now() });
