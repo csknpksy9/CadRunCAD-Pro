@@ -67,6 +67,10 @@ try {
   await cmd("STEP");
   const step = await until(async () => fs.readdirSync(out).find((f) => f.endsWith(".step")), "STEP file");
   check(fs.readFileSync(path.join(out, step), "latin1").startsWith("ISO-10303-21"), "STEP saved");
+  await page.click("[data-testid=tree-plane-XY]"); await cmd("TASLAK"); await sleep(800);
+  await cmd("REC", "200,0", "240,30", "EXTRUDE", "10");
+  await until(async () => (await text(page)).includes("12000 mm³"), "sketch and extrusion");
+  check(true, "a sketch on a plane extruded to 40×30×10 (12000 mm³)");
   check(external.size === 0, `no outside connections (${[...external]})`);
   await cmd("2D", "EXPORTPDF");
   await until(async () => fs.readdirSync(out).some((f) => f.endsWith(".pdf")), "PDF file");
