@@ -64,6 +64,7 @@ export const ProfileDialog = () => {
       {error && <p className="rounded bg-[#3A1518] px-2 py-1 text-[11px] text-[#FFB4B4]" data-testid="prof-error">{error}</p>}
       <div className="flex gap-2">
         <button data-testid="prof-ok" onClick={() => go()} className={MAIN}>{feature ? "Değiştir" : "Modele yerleştir"}</button>
+        {!feature && <button data-testid="prof-subs" title="Seçtiğiniz profili, modeldeki profillerin arasına koyar" onClick={() => go("subs")} className="h-8 rounded border border-[#3E485C] px-3 text-[12px] text-[#C9D1D9] hover:bg-[#232936]">Ara eleman olarak koy</button>}
         {!feature && <button data-testid="prof-section" onClick={() => go("section")} className="h-8 rounded border border-[#3E485C] px-3 text-[12px] text-[#C9D1D9] hover:bg-[#232936]">Kesiti çizime koy</button>}
       </div>
     </DialogContent>

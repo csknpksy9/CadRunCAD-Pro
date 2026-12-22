@@ -96,7 +96,7 @@ export const FeatureProps = ({ f }) => {
         {f.params.format && <Row k="Biçim">{f.params.format}{f.params.triangles ? ` · ${f.params.triangles} üçgen` : ""}</Row>}
         {paramsOf(f.type).map(([k, label, def]) => <Row key={k} k={label}><NumIn testid={`feature-param-${k}`} value={f.params[k] ?? def} onChange={(v) => upd(k, v)} /></Row>)}
       </>}
-      {f.type === "member" && <Row k="Parçalar"><span data-testid="member-sum">{(() => { const L = bodies.filter((b) => b.cut && (b.id === f.id || b.id.startsWith(`${f.id}.`))); return `${L.length} adet, toplam ${fmt(L.reduce((s, b) => s + b.cut.l, 0) / 1000, 3)} m`; })()}</span></Row>}
+      {["member", "subs"].includes(f.type) && <Row k="Parçalar"><span data-testid="member-sum">{(() => { const L = bodies.filter((b) => b.cut && (b.id === f.id || b.id.startsWith(`${f.id}.`))); return `${L.length} adet, toplam ${fmt(L.reduce((s, b) => s + b.cut.l, 0) / 1000, 3)} m`; })()}</span></Row>}
       {body && !["sketch", "plane", "helix", "axis", "path3d"].includes(f.type) && (
         <div className="mt-1 border-t border-[#2B3240] pt-1" data-testid="body-info">
           <Row k="Hacim">{fmt(body.volume, 2)} mm³</Row>

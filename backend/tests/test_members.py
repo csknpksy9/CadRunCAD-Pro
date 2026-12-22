@@ -3,7 +3,7 @@ import math
 
 import cad_engine
 import pytest
-from test_parametric import PI, F, rect, sketch
+from test_parametric import PI, F, circle, rect, sketch
 
 SEC = {"name": "Kutu 40x20", "curves": rect(-10, -20, 10, 20)}  # 20 wide, 40 high
 W, H = 20, 40
@@ -117,3 +117,48 @@ def test_members_inside_parts_keep_their_row():
     assert len(B) == 4 and {b["cut"]["l"] for b in B} == {520, 320}
     build([F("m", "member", paths=["none"], sec=SEC)], ["m"])
     build([FRAME, F("m", "member", paths=["s"], sec={"curves": []})], ["m"])
+
+
+RAILS = [sketch("r", {"std": "XY"}, line("a", [0, 0], [1000, 0]), line("b", [0, 400], [1000, 400])), F("m", "member", paths=["r"], sec=SEC)]
+SIDES = [{"f": "m/0/s/%s" % SEC["curves"][0]["id"]}, {"f": "m/1/s/%s" % SEC["curves"][0]["id"]}]
+
+
+def test_crossbars():
+    rails = build(RAILS)
+    wide = rails[0]["bbox"][4] - rails[0]["bbox"][1]
+    tube = {"name": "Boru 20x2", "curves": [circle(0, 0, 10, "o"), circle(0, 0, 8, "i")]}
+    for trim in ("cope", "flat"):
+        B = build(RAILS + [F("x", "subs", refs=SIDES, n=4, s0=50, s1=50, sec=tube, trim=trim)])[2:]
+        assert len(B) == 4 and all(b["cut"]["l"] == pytest.approx(400 - wide, abs=1e-2) for b in B)
+        assert [round((b["bbox"][0] + b["bbox"][3]) / 2) for b in B] == [50, 350, 650, 950]
+        assert B[0]["volume"] == pytest.approx(PI * (100 - 64) * (400 - wide), rel=1e-4)
+    top = build(RAILS + [F("x", "subs", refs=SIDES, n=1, sec=tube, level="top")])[2]
+    assert top["bbox"][5] == pytest.approx(rails[0]["bbox"][5], abs=1e-2)
+    cut = build(RAILS + [F("pl", "plane", base={"std": "YZ"}, d=300), F("x", "subs", refs=SIDES, plane={"plane": "pl"}, sec=SEC)])[2]
+    assert (cut["bbox"][0] + cut["bbox"][3]) / 2 == pytest.approx(300, abs=1e-3)
+    build(RAILS + [F("x", "subs", refs=SIDES[:1], sec=tube)], ["x"])
+
+
+def test_crossbar_follows_a_round_rail():
+    tube = {"name": "Boru 60x4", "curves": [circle(0, 0, 30, "o"), circle(0, 0, 26, "i")]}
+    small = {"name": "Boru 40x3", "curves": [circle(0, 0, 20, "o"), circle(0, 0, 17, "i")]}
+    f = [RAILS[0], F("m", "member", paths=["r"], sec=tube)]
+    B = build(f + [F("x", "subs", refs=[{"f": "m/0/s/o"}, {"f": "m/1/s/o"}], n=2, s0=100, s1=100, sec=small, trim="cope")])
+    q = B[2]
+    assert q["solid"] and q["cut"]["l"] == pytest.approx(400 - 2 * math.sqrt(900 - 400), abs=0.05)
+    flat = build(f + [F("x", "subs", refs=[{"f": "m/0/s/o"}, {"f": "m/1/s/o"}], n=2, s0=100, s1=100, sec=small, trim="flat")])[2]
+    assert flat["cut"]["l"] == pytest.approx(340, abs=0.1)
+
+
+def test_base_plate_and_bolts():
+    f = [F("m", "member", base={"std": "XY"}, h=500, sec=SEC), F("b", "baseplate", refs=[{"f": "m/0/start"}], w=200, h=160, t=12, d=18, nx=2, ny=2, ex=30, ey=30)]
+    B = build(f)
+    assert B[1]["volume"] == pytest.approx(200 * 160 * 12 - 4 * PI * 81 * 12, rel=1e-6)
+    assert B[1]["bbox"][2] == pytest.approx(-12) and B[1]["bbox"][5] == pytest.approx(0)
+    short = build([f[0], F("b", "baseplate", refs=[{"f": "m/0/start"}], w=200, h=160, t=12, inside=1)])
+    assert short[0]["bbox"][2] == pytest.approx(12) and short[1]["bbox"][2] == pytest.approx(0)
+    floor = F("k", "box", l=400, w=400, h=50, x=-200, y=-200, z=-62)
+    B = build([f[0], floor, F("b", "baseplate", refs=[{"f": "m/0/start"}], w=200, h=160, t=12, d=18, drill=1, deep=20)])
+    k = next(b for b in B if b["id"] == "k")
+    assert k["volume"] == pytest.approx(400 * 400 * 50 - 4 * PI * 81 * 20, rel=1e-6)
+    build([f[0], F("b", "baseplate", refs=[{"f": "m/0/start"}], w=50, h=50, d=18, ex=30, ey=30)], ["b"])

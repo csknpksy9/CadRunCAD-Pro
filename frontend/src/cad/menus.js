@@ -63,9 +63,9 @@ export const MENUS = [
     { l: "Yüzey Kırp", c: "SURFTRIM" }, { l: "Yüzeyleri Dik", c: "SURFKNIT" }, { l: "Kalınlaştır", c: "THICKEN" }, "-",
     { l: "Sac Taban", c: "SHEETBASE", strong: true }, { l: "Katıyı Saca Çevir", c: "SHEETCONVERT" }, { l: "Kenar Bük", c: "SHEETFLANGE" }, { l: "Kıvır", c: "SHEETHEM" }, { l: "Taslaktan Bük", c: "SHEETBEND" }, { l: "Basamak", c: "SHEETJOG" }, { l: "Köşeyi Kapat", c: "SHEETCORNER" }, { l: "Açınım", c: "SHEETFLAT" },
   ] },
-  { id: "profil", label: "Profil", items: [
+  { id: "profil", label: "Yapı ve Profil", items: [
     { l: "Hazır Profil Yerleştir...", c: "PROFILE", strong: true }, { l: "Kendi Profilini Oluştur", c: "PROFILENEW", strong: true }, { l: "Profil Kesitini Çizime veya Taslağa Koy", c: "PROFILESECTION" }, "-",
-    { l: "Profil Kırp", c: "SURFTRIM" }, { l: "Uç Kapağı", c: "ENDCAP" }, { l: "Berkitme Levhası", c: "GUSSET" }, { l: "Delik", c: "HOLE" }, "-",
+    { l: "Ara Eleman (profiller arasına)", c: "SECONDARYMEMBER" }, { l: "Bağlantı Levhası (taban, cıvatalı)", c: "BASEPLATE" }, { l: "Profil Kırp", c: "SURFTRIM" }, { l: "Uç Kapağı", c: "ENDCAP" }, { l: "Berkitme Levhası", c: "GUSSET" }, { l: "Delik", c: "HOLE" }, "-",
     { l: "Kesim Listesi", c: "CUTLIST" },
   ] },
   { id: "hesapla", label: "Hesapla", items: [
@@ -194,9 +194,10 @@ export const RIBBON = {
     { title: "Köşe ve Kesim", tools: [["SHEETCORNER", "Köşeyi Kapat", "SquareDashedBottom", 1], ["EXTRUDECUT", "Kes", "SquaresSubtract"], ["HOLE", "Delik", "CircleDot"], ["FILLETEDGE", "Köşe Yuvarla", "CornerDownRight"], ["CHAMFEREDGE", "Köşe Kır", "TriangleRight"], ["LINEARPATTERN", "Desen", "Grid2x2"], ["MIRRORFEATURE", "Ayna", "FlipHorizontal2"]] },
     { title: "Açınım", tools: [["SHEETFLAT", "Açınım", "Maximize", 1], ["VIEWBASE", "Teknik Resim", "FileText"], ["MEASURE3D", "Ölç", "Ruler"]] },
   ] },
-  profil: { label: "Profil", d3: 1, panels: [
-    { title: "İskelet", tools: [["SKETCH3D", "Taslak", "PencilRuler", 1], ["PLANE", "Düzlem", "SquareDashed"], ["SKETCHEDIT", "Taslağı Düzenle", "PencilLine"]] },
+  profil: { label: "Yapı ve Profil", d3: 1, panels: [
+    { title: "İskelet", tools: [["SKETCH3D", "Taslak", "PencilRuler", 1], ["PATH3D", "3B Çizgi", "Waypoints"], ["PLANE", "Düzlem", "SquareDashed"], ["SKETCHEDIT", "Taslağı Düzenle", "PencilLine"]] },
     { title: "Profil", tools: [["PROFILE", "Hazır Profil", "Construction", 1], ["PROFILENEW", "Profil Oluştur", "PenTool", 1], ["PROFILESECTION", "Kesiti Çiz", "Shapes", 1]] },
+    { title: "Yapı Sistemi", tools: [["PLACEPROFILE", "Ana Eleman", "Frame", 1], ["SECONDARYMEMBER", "Ara Eleman", "AlignVerticalSpaceAround", 1], ["BASEPLATE", "Bağlantı Levhası", "LayoutPanelTop", 1]] },
     { title: "Birleştir", tools: [["SURFTRIM", "Kırp", "Scissors", 1], ["ENDCAP", "Uç Kapağı", "PanelTop", 1], ["GUSSET", "Berkitme", "Triangle", 1], ["HOLE", "Delik", "CircleDot"], ["LINEARPATTERN", "Desen", "Grid2x2"], ["MIRRORFEATURE", "Ayna", "FlipHorizontal2"]] },
     { title: "Liste", tools: [["CUTLIST", "Kesim Listesi", "List", 1], ["VIEWBASE", "Teknik Resim", "FileText"], ["MEASURE3D", "Ölç", "Ruler"], ["CONFIGS", "Çeşitler", "TableProperties"]] },
   ] },
