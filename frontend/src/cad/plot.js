@@ -1,7 +1,7 @@
 // Paper-space rendering for the layout tab and plotting (vector PDF, PNG, SVG).
 import { plainRich, richFonts } from "./richtext";
-import { makeView, drawEntity, renderOpts, widthOf } from "./render2d";
-import { getState, log, entColor, layerOf, layerShown } from "./store";
+import { makeView, drawEntity, picturesReady, renderOpts, widthOf } from "./render2d";
+import { aim, getState, log, entColor, layerOf, layerShown } from "./store";
 import { entBox, bbox, samplePts, fmt, expandInsert, gctx, eff } from "./geom";
 import { download } from "./io";
 import { explodeEnt } from "./modify";
@@ -42,7 +42,7 @@ export function renderSheet(ctx, W, H, doc, sheet = layoutSheet(doc), layout = c
   try { return drawSheet(ctx, doc, sheet, layout); } finally { ctx.restore(); }
 }
 
-// One PDF page for every [sheet, layout] pair
+// One PDF page for every [sheet, layout], or [sheet, layout, drawing] where they come from several drawings
 export async function sheetPDF(doc, sheet, fontBase64, pages = [[sheet, current(doc)]], more = {}) {
   const { jsPDF } = await import("jspdf"), size = (s) => { const { W, H } = sheetGeom(s); return [[W, H], W > H ? "landscape" : "portrait"]; };
   const [format, orientation] = size(pages[0][0]);
@@ -50,7 +50,9 @@ export async function sheetPDF(doc, sheet, fontBase64, pages = [[sheet, current(
   pdf.addFileToVFS("osifont.ttf", fontBase64); pdf.addFont("osifont.ttf", FONT, "normal");
   for (const [name, data] of Object.entries(more)) { pdf.addFileToVFS(`${name}.ttf`, data); pdf.addFont(`${name}.ttf`, name, "normal"); }
   pdf.setProperties({ title: sheet.title, subject: sheet.number || "", author: sheet.creator || "", creator: "OpenCAD Pro" });
-  pages.forEach(([s, l], i) => { if (i) pdf.addPage(...size(s)); drawSheet(new PdfContext(pdf), doc, s, l); });
+  try {
+    pages.forEach(([s, l, d], i) => { if (i) pdf.addPage(...size(s)); if (d) aim(d); drawSheet(new PdfContext(pdf), d || doc, s, l); });
+  } finally { if (pages.some((p) => p[2])) aim(getState().doc); }
   return pdf;
 }
 
@@ -63,12 +65,25 @@ async function fontData(name = FONT) {
   return btoa(s);
 }
 
+const fontsOf = (doc) => {
+  const inText = [doc.entities, doc.model || [], ...(doc.layouts || []).map((l) => l.entities || []), ...Object.values(doc.blocks || {}).map((b) => b.entities)].flat().filter((e) => e.rich).flatMap((e) => richFonts(e.text));
+  return [...new Set([...Object.values(doc.styles || {}).map((s) => s.font), ...inText])].filter((f) => f && f !== FONT && FILES[f]);
+};
+// The sheets of several drawings in one PDF
+export async function plotPages(pages, name) {
+  const more = {};
+  for (const f of new Set(pages.flatMap((p) => fontsOf(p[2])))) more[f] = await fontData(f);
+  await picturesReady(pages.flatMap((p) => [p[2].entities, ...(p[2].layouts || []).map((l) => l.entities || []), ...Object.values(p[2].blocks || {}).map((b) => b.entities)].flat()));
+  const pdf = await sheetPDF(pages[0][2], { ...pages[0][0], title: name }, await fontData(), pages.map(([s, ...r], i) => [i ? s : { ...s }, ...r]), more);
+  if ((await download(pdf.output("blob"), `${name.replace(/\s+/g, "_")}.pdf`)) === false) return;
+  log(`${pages.length} pafta tek PDF'e yazıldı`, "result");
+}
+
 export async function plot(format = "PDF", all = false) {
   const { doc } = getState(), sheet = layoutSheet(doc), { W, H } = sheetGeom(sheet), pages = all ? layoutsOf(doc).map((l) => [layoutSheet(doc, l), l]) : undefined;
   const name = `${(doc.name || "cizim").replace(/\s+/g, "_")}_${all ? "tum-paftalar" : sheet.paper}`;
   try {
-    const inText = [doc.entities, doc.model || [], ...(doc.layouts || []).map((l) => l.entities || []), ...Object.values(doc.blocks || {}).map((b) => b.entities)].flat().filter((e) => e.rich).flatMap((e) => richFonts(e.text));
-    const used = [...new Set([...Object.values(doc.styles || {}).map((s) => s.font), ...inText])].filter((f) => f && f !== FONT && FILES[f]), more = {};
+    const used = fontsOf(doc), more = {};
     for (const f of used) { if (format === "PNG") await document.fonts.load(`10px "${f}"`); else more[f] = await fontData(f); }
     if (format === "PNG") {
       const dpmm = W * H > 3e5 ? 8 : 12, c = document.createElement("canvas"); // about 200 or 300 dpi

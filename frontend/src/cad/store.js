@@ -86,16 +86,18 @@ export const updateDoc = (patch) => commit((d) => ({ ...d, ...patch }));
 export const setEntities = (fn) => commit((d) => ({ ...d, entities: fn(d.entities) }));
 export const setFeatures = (fn) => commit((d) => ({ ...d, features: fn(d.features) }));
 
+// Belonging to a sheet set is not part of the history
+const back = (d) => (state.doc.sid && d.sid !== state.doc.sid ? { ...d, sid: state.doc.sid } : d);
 export function undo() {
   if (!past.length) return false;
   future.push(state.doc);
-  setState({ doc: past.pop(), selection: [] });
+  setState({ doc: back(past.pop()), selection: [] });
   return true;
 }
 export function redo() {
   if (!future.length) return false;
   past.push(state.doc);
-  setState({ doc: future.pop(), selection: [] });
+  setState({ doc: back(future.pop()), selection: [] });
   return true;
 }
 export function resetDoc(doc) {
@@ -112,6 +114,11 @@ export function layerOf(doc, name) {
   let m = layerMaps.get(doc.layers);
   if (!m) layerMaps.set(doc.layers, (m = new Map(doc.layers.map((l) => [l.name, l]))));
   return m.get(name) || doc.layers[0];
+}
+// Points the geometry code at the blocks and styles of a drawing
+export function aim(doc) {
+  gctx.blocks = doc.blocks || {}; gctx.styles = doc.styles || {}; gctx.dimstyles = doc.dimstyles || {}; gctx.stamp = doc;
+  gctx.dec = doc.settings.dimdsep || ","; gctx.prec = doc.settings.dimprec ?? 2; gctx.look = (gctx.look || 0) + 1;
 }
 export const layerShown = (l) => l.on !== false && !l.frozen;
 // Goes to the model (null), a layout, a viewport of a layout or a block definition.
@@ -146,6 +153,7 @@ export function switchTab(id) {
   past.length = 0; future.length = 0; past.push(...p.past); future.push(...p.future);
   setState({ doc: p.doc, activeTab: id, selection: [], tabs: state.tabs.map((t) => (t.id === state.activeTab ? { ...t, name: state.doc.name } : t)), zoomFit2d: Date.now(), opened: id });
 }
+export const tabDoc = (id) => (id === state.activeTab ? state.doc : parked[id]?.doc);
 export function newTab() {
   const id = `t${Date.now().toString(36)}`, n = state.tabs.length + 1;
   setState({ tabs: [...state.tabs, { id, name: `Çizim${n}` }] });

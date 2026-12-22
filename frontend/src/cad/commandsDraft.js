@@ -14,7 +14,7 @@ import { textWidth } from "./font";
 import { ltypesOf } from "./render2d";
 import { calc } from "./calc";
 import { escapeRich } from "./richtext";
-import { pack } from "./spaces";
+import { pack, everyEnt } from "./spaces";
 import { doc, byId, mk, addEnts, replace, setDoc, setSettings, opts, pt, ptOr, sel, ent, num, gap, angle, txt, pick, yes } from "./ask";
 
 const poly = (pts, closed = false, more = {}) => ({ type: "polyline", pts, closed, ...more });
@@ -345,9 +345,14 @@ export function mergeDefs(d, src, prefix) {
   const known = new Set(d.layers.map((l) => l.name));
   return { fix, doc: { ...d, blocks, layers: [...d.layers, ...(src.layers || []).filter((l) => !known.has(l.name))], styles: { ...src.styles, ...d.styles }, dimstyles: { ...src.dimstyles, ...d.dimstyles }, ltypes: { ...src.ltypes, ...d.ltypes } } };
 }
+// The drawing with `b` as its block `name`; a block of the same name inside the file is kept apart
+export function putFile(d, b, name, more) {
+  const m = mergeDefs({ ...d, blocks: { ...d.blocks, [name]: d.blocks[name] || {} } }, b, name);
+  return { ...m.doc, blocks: { ...m.doc.blocks, [name]: { ...b.block, entities: m.fix(b.block.entities), ...more } } };
+}
 export async function blockFromFile(accept = ".ocad,.dxf,.dwg") {
-  const { pickFile, readDrawing } = await import("./io"), f = await pickFile(accept);
-  return f ? { name: f.name.replace(/\.[^.]+$/, ""), file: f.name, ...asBlock((await readDrawing(f)).doc) } : null;
+  const { readDrawing } = await import("./io"), { pickLinked } = await import("./files"), { file: f, link } = await pickLinked(accept);
+  return f ? { link, stamp: f.lastModified, name: f.name.replace(/\.[^.]+$/, ""), file: f.name, ...asBlock((await readDrawing(f)).doc) } : null;
 }
 const attach = (xref) => async () => {
   try {
@@ -355,7 +360,7 @@ const attach = (xref) => async () => {
     if (!b) return;
     const name = b.name;
     if (doc().blocks[name] && !doc().blocks[name].xref && xref) return log(`"${name}" adında bir blok zaten var`, "err");
-    commit((d) => { const m = mergeDefs(d, b, name); return { ...m.doc, blocks: { ...m.doc.blocks, [name]: { ...b.block, entities: m.fix(b.block.entities), ...(xref ? { xref: b.file } : {}) } } }; });
+    commit((d) => putFile(d, b, name, xref ? { xref: b.file, ...(b.link ? { link: b.link, stamp: b.stamp } : {}) } : {}));
     if (doc().entities.some((e) => e.type === "insert" && e.name === name)) return log(`"${name}" yenilendi`, "result");
     runtime.insertName = name;
     run("INSERT");
@@ -366,8 +371,14 @@ register("XATTACH", attach(true), { alias: ["XA", "DWGATTACH", "DISREFERANS"] })
 register("XREF", function* () {
   const X = Object.entries(doc().blocks).filter(([, b]) => b.xref);
   log(X.length ? X.map(([n, b]) => `${n} (${b.xref})`).join(", ") : "Dış referans yok", "result");
-  const o = yield* pick("Dış referans", "A:Ekle R:Yeniden_yükle D:Ayır B:Bağla", "A");
-  if (o === "A" || o === "R") { if (o === "R") log("Güncel dosyayı seçin. Tarayıcı dosyaları kendiliğinden yeniden okuyamaz."); return run("XATTACH"); }
+  const o = yield* pick("Dış referans", "A:Ekle R:Yenile D:Ayır B:Bağla", "A");
+  if (o === "R" && X.some(([, b]) => b.link)) {
+    import("./xrefs").then((m) => m.checkXrefs({ ask: true, force: true })).then((n) => log(n ? `${n} dış referans güncel` : "Yenilenen referans yok"));
+    const rest = X.filter(([, b]) => !b.link);
+    if (rest.length) log(`Elle yenilenecekler: ${rest.map(([n]) => n).join(", ")} (XATTACH ile aynı adlı dosyayı seçin)`);
+    return;
+  }
+  if (o === "A" || o === "R") { if (o === "R") log("Güncel dosyayı seçin. Bu tarayıcı dosyaları kendiliğinden yeniden okuyamıyor."); return run("XATTACH"); }
   const n = (yield* txt("Referans adı", X[0]?.[0]))?.trim();
   if (!doc().blocks[n]?.xref) return log("Bulunamadı", "err");
   if (o === "D") setDoc((d) => { const { [n]: _, ...blocks } = d.blocks; return { blocks, entities: d.entities.filter((e) => !(e.type === "insert" && e.name === n)) }; });
@@ -411,10 +422,21 @@ register("IMAGEATTACH", () => {
     try { runtime.imageDraft = await readImage(f); run("IMAGEPLACE"); } catch (e) { log(`Resim okunamadı: ${e.message}`, "err"); }
   });
 }, { alias: ["IAT", "IMAGE", "RESIM"] });
+register("IMAGERELINK", () => {
+  import("./io").then(async ({ pickFiles, linkImages }) => {
+    const d = pack(doc()), F = await pickFiles("image/*,.zip");
+    if (!F.length) return;
+    const r = await linkImages(d, F);
+    if (!r.found) return log(`Seçilen dosyalar çizimdeki resimlerle eşleşmedi. Beklenen: ${r.missing.join(", ") || "yok"}`, "err");
+    const map = r.sources;
+    commit((c) => everyEnt(c, (e) => (e.type === "image" && !e.src && map.has((e.file || "").toLowerCase()) ? { ...e, src: map.get(e.file.toLowerCase()) } : e)));
+    log(`${r.found} resim bağlandı${r.missing.length ? `. Eksik: ${r.missing.join(", ")}` : ""}`, "result");
+  });
+}, { alias: ["RESIMBAGLA"] });
 register("IMAGEPLACE", function* () {
-  const { src, w, h } = runtime.imageDraft || {};
+  const { src, w, h, name } = runtime.imageDraft || {};
   if (!src) return;
-  const at = (p, W) => ({ type: "image", src, p, w: W, h: (W * h) / w, rot: 0 }), v = 100 * gctx.anno, p = yield* pt("Resmin sol alt köşesi", { preview: (c) => [at(c, v)] });
+  const at = (p, W) => ({ type: "image", src, file: name, px: [Math.round(w), Math.round(h)], p, w: W, h: (W * h) / w, rot: 0 }), v = 100 * gctx.anno, p = yield* pt("Resmin sol alt köşesi", { preview: (c) => [at(c, v)] });
   if (!p) return;
   const r = yield { kind: "dist", msg: `Genişlik <${fmt(v)}>`, base: p, def: v, preview: (c) => [at(p, Math.max(1e-3, Math.abs(c[0] - p[0])))] }, W = r.type === "number" ? r.v : r.type === "point" ? Math.abs(r.p[0] - p[0]) : v;
   if (W > 0) { const e = mk(at(p, W)); setEntities((l) => [e, ...l]); }

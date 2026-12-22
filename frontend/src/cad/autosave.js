@@ -1,7 +1,7 @@
 // The open drawing is kept in the browser between visits: small ones in localStorage, large ones (over its 5 MB) in IndexedDB.
 const KEY = "opencad.autosave.v1", BIG = "indexeddb";
 
-function store(mode, fn) {
+export function store(mode, fn) {
   return new Promise((res, rej) => {
     const o = indexedDB.open("opencad", 1);
     o.onupgradeneeded = () => o.result.createObjectStore("autosave");

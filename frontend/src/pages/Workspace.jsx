@@ -18,6 +18,8 @@ import { dropCon } from "@/cad/commandsCon";
 import { PALETTE_MODIFY } from "@/cad/menus";
 import { PAPERS, SCALES, scaleLabel } from "@/cad/sheet";
 import { run, cancel, isActive } from "@/cad/engine";
+import { watchXrefs } from "@/cad/xrefs";
+import { loadSet } from "@/cad/sheetset";
 import "@/cad/commandsApp";
 
 const HeaderRight = () => (
@@ -148,6 +150,8 @@ export default function Workspace() {
   const space = useStore((s) => s.space);
   useGlobalKeys();
   useAutosave();
+  useEffect(() => watchXrefs(), []);
+  useEffect(() => { loadSet(); }, []);
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#0B0D10] text-[#E6EDF3]" data-testid="workspace">
       <AuthBridge />

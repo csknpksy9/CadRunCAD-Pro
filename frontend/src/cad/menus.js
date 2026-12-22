@@ -3,7 +3,7 @@ export const MENUS = [
   { id: "dosya", label: "Dosya", items: [
     { l: "Yeni", c: "NEW", k: "Ctrl+N" }, { l: "Aç...", c: "OPEN", k: "Ctrl+O" }, { l: "Projelerim (Bulut)", c: "PROJECTS" }, "-",
     { l: "Yeni Sekme", c: "NEWTAB" }, { l: "Kaydet", c: "QSAVE", k: "Ctrl+S" }, { l: "Farklı Kaydet (.ocad)", c: "SAVEAS" }, { l: "Çizimi Yeniden Adlandır", c: "RENAME" }, "-",
-    { l: "Dışa Aktar → STEP (.stp)", c: "EXPORTSTEP", strong: true }, { l: "Farklı Kaydet → DWG (AutoCAD 2010)", c: "EXPORTDWG", strong: true }, { l: "Farklı Kaydet → DXF", c: "EXPORTDXF" }, { l: "Dışa Aktar → STL", c: "EXPORTSTL" }, { l: "Dışa Aktar → IGES", c: "EXPORTIGES" }, { l: "Dışa Aktar → SVG", c: "EXPORTSVG" }, "-", { l: "Sayfa Yapısı, Antet ve Çizdir...", c: "PLOT", k: "Ctrl+P" }, { l: "Tüm Paftaları Tek PDF Yap", c: "PUBLISH" }, "-",
+    { l: "Dışa Aktar → STEP (.stp)", c: "EXPORTSTEP", strong: true }, { l: "Farklı Kaydet → DWG (AutoCAD 2010)", c: "EXPORTDWG", strong: true }, { l: "Farklı Kaydet → DXF", c: "EXPORTDXF" }, { l: "Dışa Aktar → STL", c: "EXPORTSTL" }, { l: "Dışa Aktar → IGES", c: "EXPORTIGES" }, { l: "Dışa Aktar → SVG", c: "EXPORTSVG" }, "-", { l: "Sayfa Yapısı, Antet ve Çizdir...", c: "PLOT", k: "Ctrl+P" }, { l: "Tüm Paftaları Tek PDF Yap", c: "PUBLISH" }, { l: "Pafta Seti Yöneticisi...", c: "SHEETSET" }, "-",
     { l: "İçe Aktar (DWG, DXF, STEP, IGES, STL, OBJ, SVG...)", c: "IMPORT" }, "-", { l: "Native Masaüstü Sürüm", c: "NATIVE" },
   ] },
   { id: "duzen", label: "Düzen", items: [
@@ -16,7 +16,7 @@ export const MENUS = [
     { l: "Tel Kafes", c: "VSWIRE" }, { l: "Gölgeli", c: "VSSHADED" }, { l: "Kenarlı Gölgeli", c: "VSEDGES" },
   ] },
   { id: "ekle", label: "Ekle", items: [
-    { l: "Blok Ekle...", c: "INSERT", k: "I" }, { l: "Blok Oluştur...", c: "BLOCK", k: "B" }, { l: "Bloğu Düzenle", c: "BEDIT", k: "BE" }, { l: "Dinamik Blok Parametresi Ekle...", c: "BPARAMETER" }, { l: "Dinamik Blok Değerini Değiştir", c: "BVALUE" }, { l: "Dinamik Bloğu İlk Hâline Döndür", c: "RESETBLOCK" }, { l: "Dinamik Blok Parametresini Sil", c: "BPARAMDEL" }, { l: "Öznitelik Tanımla...", c: "ATTDEF", k: "ATT" }, { l: "Öznitelikleri Düzenle...", c: "EATTEDIT" }, { l: "Bloğu Dosyaya Yaz", c: "WBLOCK", k: "W" }, { l: "Dosyadan Blok", c: "INSERTFILE" }, "-", { l: "Dış Referans (XREF)", c: "XREF", k: "XR" }, { l: "Resim...", c: "IMAGEATTACH" }, { l: "Kırp (XCLIP)", c: "XCLIP", k: "XC" }, { l: "Alan (FIELD)", c: "FIELD" }, { l: "Tabloyu CSV Dosyasından Al", c: "TABLEIMPORT" }, { l: "Tablo", c: "TABLE" }, "-",
+    { l: "Blok Ekle...", c: "INSERT", k: "I" }, { l: "Blok Oluştur...", c: "BLOCK", k: "B" }, { l: "Bloğu Düzenle", c: "BEDIT", k: "BE" }, { l: "Dinamik Blok Parametresi Ekle...", c: "BPARAMETER" }, { l: "Dinamik Blok Değerini Değiştir", c: "BVALUE" }, { l: "Dinamik Bloğu İlk Hâline Döndür", c: "RESETBLOCK" }, { l: "Dinamik Blok Parametresini Sil", c: "BPARAMDEL" }, { l: "Öznitelik Tanımla...", c: "ATTDEF", k: "ATT" }, { l: "Öznitelikleri Düzenle...", c: "EATTEDIT" }, { l: "Bloğu Dosyaya Yaz", c: "WBLOCK", k: "W" }, { l: "Dosyadan Blok", c: "INSERTFILE" }, "-", { l: "Dış Referans (XREF)", c: "XREF", k: "XR" }, { l: "Resim...", c: "IMAGEATTACH" }, { l: "Eksik Resimleri Bağla...", c: "IMAGERELINK" }, { l: "Kırp (XCLIP)", c: "XCLIP", k: "XC" }, { l: "Alan (FIELD)", c: "FIELD" }, { l: "Tabloyu CSV Dosyasından Al", c: "TABLEIMPORT" }, { l: "Tablo", c: "TABLE" }, "-",
     { l: "3B Dosya (STEP/IGES/BREP)", c: "IMPORT" }, { l: "Mesh (STL/OBJ/3MF/GLTF/PLY)", c: "IMPORT" }, { l: "2B Çizim (DXF/SVG)", c: "IMPORT" },
   ] },
   { id: "bicim", label: "Biçim", items: [
@@ -111,7 +111,7 @@ export const RIBBON = {
     { title: "Seçim", tools: [["SELECTALL", "Select All", "MousePointerSquareDashed", 1], ["SELECTSIMILAR", "Select Similar", "MousePointer2"], ["QSELECT", "Quick Select", "Filter", 1]] },
   ] },
   cikti: { label: "Çıktı", panels: [
-    { title: "Çizdir", tools: [["PLOT", "Sayfa ve Çizdir", "Printer", 1], ["EXPORTPDF", "PDF", "FileText", 1], ["EXPORTPNG", "PNG", "Image", 1], ["PUBLISH", "Tüm Paftalar", "Files", 1], ["LAYOUT", "Pafta", "FileText", 1]] },
+    { title: "Çizdir", tools: [["PLOT", "Sayfa ve Çizdir", "Printer", 1], ["EXPORTPDF", "PDF", "FileText", 1], ["EXPORTPNG", "PNG", "Image", 1], ["PUBLISH", "Tüm Paftalar", "Files", 1], ["SHEETSET", "Pafta Seti", "BookOpen", 1], ["LAYOUT", "Pafta", "FileText", 1]] },
     { title: "Dışa Aktar", tools: [["EXPORTDWG", "DWG", "FileCheck2", 1], ["EXPORTDXF", "DXF", "FileCode2", 1], ["EXPORTSVG", "SVG", "FileImage", 1]] },
   ] },
   express: { label: "Express Tools", panels: [

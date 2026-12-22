@@ -2,7 +2,7 @@
 import axios from "axios";
 import { register, run } from "./engine";
 import { getState, setState, subscribe, log, resetDoc, newDoc, runtime, newTab, selectable } from "./store";
-import { API, exportSolid, exportDXF, exportDWG, importFile, pickFile, IMPORT_ACCEPT, download, projectData, saveCloud } from "./io";
+import { API, exportSolid, exportDXF, exportDWG, importFile, pickFile, pickFiles, IMPORT_ACCEPT, download, projectData, saveCloud } from "./io";
 import "./commands2d";
 import "./commands3d";
 import "./commands2dx";
@@ -22,7 +22,12 @@ register("NEW", () => {
   resetDoc(newDoc());
   log("Yeni çizim oluşturuldu");
 }, { alias: ["YENI", "QNEW"] });
-register("OPEN", async () => importFile(await pickFile(".ocad,.json,.dwg,.dxf,.step,.stp,.iges,.igs,.stl,.obj,.svg"), true), { alias: ["AC"] });
+register("OPEN", async () => {
+  // a drawing may be chosen together with the files of its pictures
+  const F = await pickFiles(".ocad,.json,.dwg,.dxf,.zip,.step,.stp,.iges,.igs,.stl,.obj,.svg,.png,.jpg,.jpeg,.bmp,.gif"), main = F.find((f) => !/\.(png|jpe?g|bmp|gif)$/i.test(f.name));
+  if (F.length && !main) return log("Bir çizim dosyası da seçin", "err");
+  return importFile(main, true, F.filter((f) => f !== main));
+}, { alias: ["AC"] });
 register("IMPORT", async () => importFile(await pickFile(IMPORT_ACCEPT)), { alias: ["IMP", "ICEAKTAR"] });
 register("SAVEAS", async () => {
   const d = getState().doc;
