@@ -153,6 +153,32 @@ class Around:
         return e, surf
 
 
+def laid(wire, names, way, r0, r1, fid):
+    """The solid between two cylinders inside a closed line that is laid around them; names: a name for each edge."""
+    L = []
+    for e, cid in zip(wire.Edges(), names):
+        g = Geom_TrimmedCurve(BRep_Tool.Curve_s(e.wrapped, 0.0, 0.0), *e._bounds())
+        q = GeomAPI.To2d_s(GeomConvert.CurveToBSplineCurve_s(g), gp_Pln())
+        L.append((way.edge(q, r0), way.edge(q, r1), cid))
+    sew, extra = BRepBuilderAPI_Sewing(1e-4), []
+    for k, tag in ((0, "start"), (1, "end")):
+        b = BRepBuilderAPI_MakeWire()
+        for q in L:
+            b.Add(q[k][0])
+        if not b.IsDone():
+            raise ValueError("Taslağın bir şekli silindire sarılamadı")
+        extra.append((capped(L[0][k][1], b.Wire()), f"{fid}/{tag}"))
+    extra += [(BRepFill.Face_s(a[0], b[0]), f"{fid}/s/{cid}") for a, b, cid in L]
+    for f, _ in extra:
+        sew.Add(f)
+    sew.Perform()
+    shells = cq.Shape.cast(sew.SewedShape()).Shells()
+    if len(shells) != 1:
+        raise ValueError("Taslak silindire sarılamadı; şekil silindirin çevresinden uzun olabilir")
+    made = solid(BRepBuilderAPI_MakeSolid(shells[0].wrapped).Solid())
+    return carry(sew, [], made, fid, [(sew.Modified(f) if sew.IsModified(f) else f, n) for f, n in extra])
+
+
 def wrapped(sk, face, r0, r1, fid):
     """Solids between two cylinders, bounded by the closed outlines of a sketch laid around them."""
     way, out = Around(sk, face), []
@@ -160,29 +186,7 @@ def wrapped(sk, face, r0, r1, fid):
         if not closed:
             raise ValueError("Sarılacak taslakta açık çizgi var; bütün çizgiler kapalı şekil oluşturmalı")
     def one(w):  # what lies inside one closed line
-        names = [cid for _, cid in features.named_edges(w, sk["curves"], Frame((0, 0, 0), (0, 0, 1), (1, 0, 0)))]
-        L = []
-        for e, cid in zip(w.Edges(), names):
-            g = Geom_TrimmedCurve(BRep_Tool.Curve_s(e.wrapped, 0.0, 0.0), *e._bounds())
-            q = GeomAPI.To2d_s(GeomConvert.CurveToBSplineCurve_s(g), gp_Pln())
-            L.append((way.edge(q, r0), way.edge(q, r1), cid))
-        sew, extra = BRepBuilderAPI_Sewing(1e-4), []
-        for k, tag in ((0, "start"), (1, "end")):
-            b = BRepBuilderAPI_MakeWire()
-            for q in L:
-                b.Add(q[k][0])
-            if not b.IsDone():
-                raise ValueError("Taslağın bir şekli silindire sarılamadı")
-            extra.append((capped(L[0][k][1], b.Wire()), f"{fid}/{tag}"))
-        extra += [(BRepFill.Face_s(a[0], b[0]), f"{fid}/s/{cid}") for a, b, cid in L]
-        for f, _ in extra:
-            sew.Add(f)
-        sew.Perform()
-        shells = cq.Shape.cast(sew.SewedShape()).Shells()
-        if len(shells) != 1:
-            raise ValueError("Taslak silindire sarılamadı; şekil silindirin çevresinden uzun olabilir")
-        made = solid(BRepBuilderAPI_MakeSolid(shells[0].wrapped).Solid())
-        return carry(sew, [], made, fid, [(sew.Modified(f) if sew.IsModified(f) else f, n) for f, n in extra])
+        return laid(w, [cid for _, cid in features.named_edges(w, sk["curves"], Frame((0, 0, 0), (0, 0, 1), (1, 0, 0)))], way, r0, r1, fid)
 
     for outer, inner in features.loops(sk):
         body, holes = one(outer), [one(w) for w in inner]

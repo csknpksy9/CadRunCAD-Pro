@@ -58,10 +58,10 @@ export const MENUS = [
     { l: "Vida Göbeği", c: "MOUNTBOSS" }, { l: "Ağız Dudağı / Oluğu", c: "LIP" }, { l: "Doldurma Deseni", c: "FILLPATTERN" }, "-",
     { l: "Ayırma Çizgisi (yüzü böl)", c: "SPLITLINE" }, { l: "Gövde Sil / Tut", c: "DELETEBODY" },
   ] },
-  { id: "yuzeysac", label: "Yüzey ve Sac", items: [
+  { id: "yuzeysac", label: "Yüzey ve Sac Levha", items: [
     { l: "Yüzey Uzat", c: "SURFEXTRUDE", strong: true }, { l: "Yüzey Döndür", c: "SURFREVOLVE" }, { l: "Yüzey Süpür", c: "SURFSWEEP" }, { l: "Yüzey Loft", c: "SURFLOFT" }, { l: "Yama (kenarları kapat)", c: "SURFPATCH" }, { l: "Yüzey Ötele / Kopyala", c: "SURFOFFSET" }, "-",
     { l: "Yüzey Kırp", c: "SURFTRIM" }, { l: "Yüzeyleri Dik", c: "SURFKNIT" }, { l: "Kalınlaştır", c: "THICKEN" }, "-",
-    { l: "Sac Taban", c: "SHEETBASE", strong: true }, { l: "Kenar Bük", c: "SHEETFLANGE" }, { l: "Açınım", c: "SHEETFLAT" },
+    { l: "Sac Taban", c: "SHEETBASE", strong: true }, { l: "Katıyı Saca Çevir", c: "SHEETCONVERT" }, { l: "Kenar Bük", c: "SHEETFLANGE" }, { l: "Kıvır", c: "SHEETHEM" }, { l: "Taslaktan Bük", c: "SHEETBEND" }, { l: "Basamak", c: "SHEETJOG" }, { l: "Köşeyi Kapat", c: "SHEETCORNER" }, { l: "Açınım", c: "SHEETFLAT" },
   ] },
   { id: "profil", label: "Profil", items: [
     { l: "Hazır Profil Yerleştir...", c: "PROFILE", strong: true }, { l: "Kendi Profilini Oluştur", c: "PROFILENEW", strong: true }, { l: "Profil Kesitini Çizime veya Taslağa Koy", c: "PROFILESECTION" }, "-",
@@ -181,12 +181,18 @@ export const RIBBON = {
     { title: "Çoğalt", tools: [["FILLPATTERN", "Doldur", "Hexagon", 1], ["LINEARPATTERN", "Doğrusal", "Grid2x2"], ["CIRCULARPATTERN", "Dairesel", "RotateCw"], ["MIRRORFEATURE", "Ayna", "FlipHorizontal2"], ["CURVEPATTERN", "Eğri Boyunca", "Waypoints"], ["POINTPATTERN", "Noktalara", "Grip"]] },
     { title: "Yüz ve Gövde", tools: [["SPLITLINE", "Ayırma Çizgisi", "SplitSquareHorizontal", 1], ["DELETEBODY", "Gövde Sil / Tut", "Trash2", 1], ["SPLITBODY", "Böl", "Scissors"], ["SCALEBODY", "Ölçekle", "Scaling"], ["DELETEFACE", "Yüzü Sil", "Eraser"], ["MOVEFACE", "İt / Çek", "MoveUp"]] },
   ] },
-  yuzey: { label: "Yüzey ve Sac", d3: 1, panels: [
+  yuzey: { label: "Yüzeyler", d3: 1, panels: [
     { title: "Taslak", tools: [["SKETCH3D", "Taslak", "PencilRuler", 1], ["PLANE", "Düzlem", "SquareDashed"], ["HELIX", "Helis", "Tornado"]] },
     { title: "Yüzey", tools: [["SURFEXTRUDE", "Uzat", "ArrowUpFromLine", 1], ["SURFREVOLVE", "Döndür", "Rotate3d", 1], ["SURFSWEEP", "Süpür", "Spline"], ["SURFLOFT", "Loft", "Combine"], ["SURFPATCH", "Yama", "Bandage"], ["SURFOFFSET", "Ötele", "Layers2"]] },
     { title: "Yüzeyi İşle", tools: [["SURFTRIM", "Kırp", "Scissors", 1], ["SURFKNIT", "Dik", "Link", 1], ["THICKEN", "Kalınlaştır", "Layers", 1]] },
-    { title: "Sac Metal", tools: [["SHEETBASE", "Sac Taban", "Square", 1], ["SHEETFLANGE", "Kenar Bük", "CornerDownRight", 1], ["SHEETFLAT", "Açınım", "Maximize", 1]] },
     { title: "Parça", tools: [["CONFIGS", "Çeşitler", "TableProperties", 1], ["PARAMETERS", "Parametreler", "Variable"], ["MEASURE3D", "Ölç", "Ruler"], ["SECTION3D", "Kesit", "SquareSplitHorizontal"]] },
+  ] },
+  sac: { label: "Sac Levha", d3: 1, panels: [
+    { title: "Taslak", tools: [["SKETCH3D", "Taslak", "PencilRuler", 1], ["SKETCHEDIT", "Taslağı Düzenle", "PencilLine"], ["PLANE", "Düzlem", "SquareDashed"]] },
+    { title: "Sac", tools: [["SHEETBASE", "Sac Taban", "Square", 1], ["SHEETCONVERT", "Saca Çevir", "PackageOpen", 1]] },
+    { title: "Bük", tools: [["SHEETFLANGE", "Kenar Bük", "CornerDownRight", 1], ["SHEETHEM", "Kıvır", "CornerLeftUp", 1], ["SHEETBEND", "Taslaktan Bük", "CornerRightUp", 1], ["SHEETJOG", "Basamak", "ChartNoAxesGantt", 1]] },
+    { title: "Köşe ve Kesim", tools: [["SHEETCORNER", "Köşeyi Kapat", "SquareDashedBottom", 1], ["EXTRUDECUT", "Kes", "SquaresSubtract"], ["HOLE", "Delik", "CircleDot"], ["FILLETEDGE", "Köşe Yuvarla", "CornerDownRight"], ["CHAMFEREDGE", "Köşe Kır", "TriangleRight"], ["LINEARPATTERN", "Desen", "Grid2x2"], ["MIRRORFEATURE", "Ayna", "FlipHorizontal2"]] },
+    { title: "Açınım", tools: [["SHEETFLAT", "Açınım", "Maximize", 1], ["VIEWBASE", "Teknik Resim", "FileText"], ["MEASURE3D", "Ölç", "Ruler"]] },
   ] },
   profil: { label: "Profil", d3: 1, panels: [
     { title: "İskelet", tools: [["SKETCH3D", "Taslak", "PencilRuler", 1], ["PLANE", "Düzlem", "SquareDashed"], ["SKETCHEDIT", "Taslağı Düzenle", "PencilLine"]] },

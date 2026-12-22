@@ -5,17 +5,9 @@ import { add, ang, dist, norm, sub, uid } from "./geom";
 import { FONT, FONTS } from "./font";
 import { addFeature } from "./commands3d";
 import { toFrame } from "./solid";
-import { chooseSketch, closeSketch, curvesIn, freeName, number, oneBody, pick, seeds } from "./commandsSketch";
+import { choose, chooseSketch, closeSketch, curvesIn, freeName, number, oneBody, pick, seeds } from "./commandsSketch";
 
 const doc = () => getState().doc;
-// A menu by letter; the first one is what Enter gives
-function* choose(msg, opts) {
-  const r = yield { kind: "text", msg: `${msg} [${opts.map(([k, l]) => `${k}: ${l}`).join(" / ")}] <${opts[0][0]}>` };
-  if (r.type === "cancel") return null;
-  const t = (r.s || "").trim().toLocaleUpperCase("tr"), o = t ? opts.find(([k, l]) => k === t || l.toLocaleUpperCase("tr").startsWith(t)) : opts[0];
-  if (!o) log(`"${t}" seçeneklerde yok`, "err");
-  return o ? o[2] : null;
-}
 const sketchOn = function* (msg) {
   const s = yield* chooseSketch(msg);
   if (s && !curvesIn(s).length) { log("Bu taslakta çizgi veya yazı yok", "err"); return null; }

@@ -19,6 +19,7 @@ from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Vec
 
 import assembly
 import drawing2d
+import folding
 import lettering
 import members
 import shapes
@@ -1071,7 +1072,7 @@ MAKERS = {
     "moveface": make_moveface, "delface": make_delface, "rib": make_rib, "helix": make_helix, "path3d": make_path3d, "split": make_split, "scale": make_scale,
     "curvepat": make_curvepat, "pointpat": make_pointpat,
     "patch": surfaces.make_patch, "offsurf": surfaces.make_offsurf, "knit": surfaces.make_knit, "trim": surfaces.make_trim, "thicken": surfaces.make_thicken,
-    "smbase": sheet.make_base, "smflange": sheet.make_flange, "smflat": sheet.make_flat,
+    "smbase": sheet.make_base, "smflange": sheet.make_flange, "smflat": sheet.make_flat, "smhem": sheet.make_hem, "smbend": folding.make_sketch_bend, "smjog": folding.make_jog, "smcorner": folding.make_corner, "smconvert": folding.make_convert,
     "member": members.make_member, "endcap": members.make_endcap, "gusset": members.make_gusset,
     "dome": shapes.make_dome, "wrap": shapes.make_wrap, "thread": shapes.make_thread, "splitline": shapes.make_splitline, "flex": shapes.make_flex,
     "fillpat": shapes.make_fillpat, "delbody": shapes.make_delbody, "boss": shapes.make_boss, "lip": shapes.make_lip, "axis": shapes.make_axis,

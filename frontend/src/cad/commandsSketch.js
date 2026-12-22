@@ -17,6 +17,14 @@ export function* number(msg, def) {
   const r = yield { kind: "number", msg: `${msg} <${def}>` };
   return r.type === "number" ? r.v : r.type === "enter" ? def : null;
 }
+// A menu by letter; the first one is what Enter gives
+export function* choose(msg, opts) {
+  const r = yield { kind: "text", msg: `${msg} [${opts.map(([k, l]) => `${k}: ${l}`).join(" / ")}] <${opts[0][0]}>` };
+  if (r.type === "cancel") return null;
+  const t = (r.s || "").trim().toLocaleUpperCase("tr"), o = t ? opts.find(([k, l]) => k === t || l.toLocaleUpperCase("tr").startsWith(t)) : opts[0];
+  if (!o) log(`"${t}" seçeneklerde yok`, "err");
+  return o ? o[2] : null;
+}
 // One or several things of the model
 export function* pick(msg, accept, o = {}) {
   const r = yield { kind: "pick", msg, accept, ...o };
