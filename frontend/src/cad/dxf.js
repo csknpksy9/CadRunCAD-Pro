@@ -1,4 +1,5 @@
 // DXF R12 (AC1009) writer. Anything R12 cannot hold exactly is reported in `notes`, never dropped silently.
+import { plainRich } from "./richtext";
 import { eff, hatchLines, samplePts, deg, normA, isClosed, tableLines, tableTexts } from "./geom";
 import { explodeEnt } from "./modify";
 
@@ -76,7 +77,7 @@ export function toDXF(doc) {
       case "polyline": poly(e, e.pts, e.closed, e.bulges); break;
       case "spline": case "ellipse": curve(e); note(e.type); break;
       case "point": head("POINT", e); xy(e.p); break;
-      case "text": text(e, e.p, e.text, e.h, e.rot, e.align); break;
+      case "text": text(e, e.p, e.rich ? plainRich(e.text) : e.text, e.h, e.rot, e.align); break;
       case "hatch": 
         // the boundary is drawn by its own entities; the hatch itself becomes its strokes
         if (e.pattern === "SOLID") { e.loops.forEach((l) => poly(e, l, true)); note("hatch"); } else { hatchLines(e).forEach(([a, b]) => line(e, a, b)); note("hatchLines"); }

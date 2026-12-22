@@ -2,6 +2,7 @@
 import { styledWidth } from "./font";
 import { linearDir } from "./dims";
 import { annoGeom, isAnno, arrowPoly } from "./symbols";
+import { layoutRich } from "./richtext";
 import { nurbsPts, splineNurbs, ellipseAt, ellipseOpen, ellipseEnd, curveOf, curveParam, curveLength } from "./nurbs";
 import { vpOutline } from "./spaces";
 import PATTERNS from "./patterns.json";
@@ -34,7 +35,7 @@ export const gctx = { blocks: {}, anno: 1, dec: ",", prec: 2, styles: {}, dimsty
 const ANNO_KEYS = ["h", "th", "cw", "rh", "scale", "exo", "exe"];
 export const wrapText = (e) => (e.wrap ? wrapped(e.text, e.h, e.wrap, styleOf(e)) : e.text);
 const effCache = new WeakMap();
-const live = (e) => (e.type === "text" ? e.wrap || String(e.text).includes("%<") : e.ds && gctx.dimstyles[e.ds]);
+const live = (e) => (e.type === "text" ? e.wrap || e.rich || String(e.text).includes("%<") : e.ds && gctx.dimstyles[e.ds]);
 export const styleOf = (e) => gctx.styles[e.st] || {};
 // Breaks the lines of a paragraph text at its width.
 function wrapped(s, h, w, st) {
@@ -50,7 +51,8 @@ export function eff(e) {
   if (e.anno) for (const k of ANNO_KEYS) if (n[k]) n[k] *= gctx.anno;
   if (own && e.type === "text") {
     n.text = String(e.text).replace(/%<(.*?)>%/g, (_, f) => gctx.field?.(f) ?? "####");
-    if (e.wrap) { n.text = wrapped(n.text, n.h, e.wrap, styleOf(e)); n.wrap = undefined; }
+    if (e.rich) n.hk = e.anno ? gctx.anno : 1;
+    else if (e.wrap) { n.text = wrapped(n.text, n.h, e.wrap, styleOf(e)); n.wrap = undefined; }
   }
   if (e.cws && e.anno) n.cws = e.cws.map((w) => w * gctx.anno);
   effCache.set(e, { k: gctx.anno, stamp, n });
@@ -215,11 +217,14 @@ export function samplePts(ent) {
 
 // Lower left, lower right, upper right, upper left; fl = mirrored
 export const imageCorners = (e) => [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y]) => { const a = e.rot || 0, u = x * e.w, v = (e.fl ? -y : y) * e.h; return [e.p[0] + u * Math.cos(a) - v * Math.sin(a), e.p[1] + u * Math.sin(a) + v * Math.cos(a)]; });
+// The laid out paragraph of a formatted text that went through eff()
+export const richOf = (e) => layoutRich(e.text, e.h, e.wrap, e.align, styleOf(e), e.hk || 1);
 export function textBox(ent) {
-  const e = eff(ent), lines = String(e.text || "").split("\n");
+  const e = eff(ent), c = Math.cos(e.rot || 0), s = Math.sin(e.rot || 0), place = (P) => P.map(([x, y]) => [e.p[0] + x * c - y * s, e.p[1] + x * s + y * c]);
+  if (e.rich) { const g = richOf(e), x0 = { center: -g.w / 2, right: -g.w }[e.align] || 0; return place([[x0, -g.low], [x0 + g.w, -g.low], [x0 + g.w, g.top], [x0, g.top]]); }
+  const lines = String(e.text || "").split("\n");
   const w = styledWidth(e.text || "", e.h, styleOf(e)), x0 = { center: -w / 2, right: -w }[e.align] || 0, y0 = -(lines.length - 1) * e.h * 1.4;
-  const c = Math.cos(e.rot || 0), s = Math.sin(e.rot || 0);
-  return [[x0, y0], [x0 + w, y0], [x0 + w, e.h], [x0, e.h]].map(([x, y]) => [e.p[0] + x * c - y * s, e.p[1] + x * s + y * c]);
+  return place([[x0, y0], [x0 + w, y0], [x0 + w, e.h], [x0, e.h]]);
 }
 
 // Hatch strokes clipped to the even-odd area of the loops. A pattern is a list of line families [angle, base, offset, dashes].

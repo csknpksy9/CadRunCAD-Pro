@@ -63,6 +63,12 @@ export class PdfContext {
     pdf.setFont(font, "normal"); pdf.setFontSize(size * PT); pdf.setTextColor(this.fillStyle);
     const w = pdf.getTextWidth(s), dx = { center: -w / 2, right: -w }[this.textAlign] || 0, k = Math.hypot(m[0], m[1]), a = Math.atan2(m[1], m[0]);
     const plain = Math.abs(m[2] + m[1]) < 1e-9 && Math.abs(m[3] - m[0]) < 1e-9 && Math.abs(k - 1) < 1e-9;
-    pdf.text(s, ...this.pt(x + dx, y), { angle: plain ? (-a * 180) / Math.PI : pdf.Matrix(m[0], -m[1], -m[2], m[3], 0, 0) });
+    let [X, Y] = this.pt(x + dx, y), angle = (-a * 180) / Math.PI;
+    if (!plain) { // jsPDF measures the place of the text in the slanted or narrowed system of the matrix itself
+      const M = [m[0], -m[1], -m[2], m[3]], D = M[0] * M[3] - M[1] * M[2], H = pdf.internal.pageSize.getHeight(), up = H - Y;
+      angle = pdf.Matrix(...M, 0, 0);
+      [X, Y] = [(X * M[3] - up * M[2]) / D, H - (up * M[0] - X * M[1]) / D];
+    }
+    pdf.text(s, X, Y, { angle });
   }
 }

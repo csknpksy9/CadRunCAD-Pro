@@ -1,14 +1,15 @@
 // Dialogs of the drafting side: text, styles, hatch, drafting settings, quick select, attributes.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { useStore, setState, getState, setEntities, commit, log, selectable } from "@/cad/store";
-import { HATCH_NAMES, byGap, deg, rad, uid, entLength, entArea, isClosed } from "@/cad/geom";
+import { HATCH_NAMES, bbox, samplePts, byGap, deg, rad, uid, entLength, entArea, isClosed } from "@/cad/geom";
 import { ARROWS } from "@/cad/dims";
 import { FONTS } from "@/cad/font";
 import { FIELD_NAMES } from "@/cad/fields";
 import { codes } from "@/cad/commands2d";
 import { attdefs } from "@/cad/commandsDraft";
-import { ltypesOf } from "@/cad/render2d";
+import { ltypesOf, drawEntity, makeView } from "@/cad/render2d";
+import { RICH_COLORS, escapeRich, plainRich } from "@/cad/richtext";
 
 const DLG = "border border-[#2F3746] bg-[#1A1E27] text-[#D1D7E0] sm:rounded-md max-h-[92vh] overflow-y-auto";
 export const inputCls = "h-7 w-full rounded border border-[#2F3746] bg-[#0F1217] px-2 text-[11.5px] text-[#E6EDF3] outline-none focus:border-[#00E5FF]";
@@ -23,10 +24,23 @@ const Head = ({ title, children }) => <DialogHeader><DialogTitle className="text
 const numOf = (s) => +String(s).replace(",", ".");
 
 const SYMBOLS = ["Ø", "±", "°", "×", "²", "³", "µ", "∠", "⊥", "∥", "≤", "≥", "≈"];
+// The paragraph as it will stand on the drawing
+const RichPreview = ({ f, wf }) => {
+  const cv = useRef(null);
+  useEffect(() => {
+    const c = cv.current, W = 520, H = 96, d = window.devicePixelRatio || 1, ctx = c.getContext("2d"), e = { type: "text", rich: true, p: [0, 0], rot: 0, h: numOf(f.h) || 2.5, wrap: numOf(f.wrap) || undefined, align: f.align, st: f.st, text: codes(f.text), color: "#E6EDF3", layer: "0" };
+    c.width = W * d; c.height = H * d; ctx.setTransform(d, 0, 0, d, 0, 0); ctx.clearRect(0, 0, W, H);
+    if (!f.text.trim()) return;
+    const b = bbox(samplePts(e)), k = Math.min(18 / e.h, (W - 24) / Math.max(b[2] - b[0], 1e-6), (H - 16) / Math.max(b[3] - b[1], 1e-6));
+    drawEntity(ctx, makeView((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, k, W, H), getState().doc, e);
+  }, [f, wf]);
+  return <canvas ref={cv} data-testid="text-preview" style={{ width: 520, height: 96 }} className="rounded border border-[#2F3746] bg-[#0B0D10]" />;
+};
+const FORMATS = [["bold", "K", "Kalın", "font-bold"], ["italic", "T", "İtalik", "italic"], ["under", "A", "Altı çizili", "underline"], ["over", "Ü", "Üstü çizili", "overline"], ["strike", "S", "Ortası çizili", "line-through"], ["stack", "½", "Seçili a/b yazısını kesir yapar, a^b üst ve alt sapma olur", ""]];
 export const TextDialog = () => {
   const { editId, textDraft } = getState(), doc = getState().doc;
   const e = editId ? doc.entities.find((x) => x.id === editId) : textDraft;
-  const [f, setF] = useState(() => ({ text: e ? String(e.type === "attdef" ? e.def : e.type === "dim" ? e.text ?? "<>" : e.text) : "", h: e?.h, wrap: e?.wrap ? +e.wrap.toFixed(2) : "", rot: +deg(e?.rot || 0).toFixed(3), align: e?.align || "left", st: e?.st || "" }));
+  const [f, setF] = useState(() => ({ text: e ? String(e.type === "attdef" ? e.def : e.type === "dim" ? e.text ?? "<>" : e.text) : "", h: e?.h, wrap: e?.wrap ? +e.wrap.toFixed(2) : "", rot: +deg(e?.rot || 0).toFixed(3), align: e?.align || "left", st: e?.st || "", rich: !!e?.rich }));
   if (!e) return null;
   const isText = e.type === "text" || e.type === "attdef", set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const ok = () => {
@@ -34,15 +48,34 @@ export const TextDialog = () => {
     if (!text && !editId) return close();
     const h = numOf(f.h), n = { ...e, text: e.type === "dim" && (!text || text === "<>") ? undefined : text };
     if (e.type === "attdef") Object.assign(n, { text: undefined, def: text });
-    if (isText) Object.assign(n, { h: h > 0 ? h : e.h, wrap: numOf(f.wrap) > 0 ? numOf(f.wrap) : undefined, rot: rad(numOf(f.rot) || 0), align: f.align === "left" ? undefined : f.align, st: f.st || undefined });
+    if (isText) Object.assign(n, { h: h > 0 ? h : e.h, wrap: numOf(f.wrap) > 0 ? numOf(f.wrap) : undefined, rot: rad(numOf(f.rot) || 0), align: f.align === "left" ? undefined : f.align, st: f.st || undefined, rich: f.rich || undefined });
     setEntities((l) => (editId ? l.map((x) => (x.id === editId ? n : x)) : [...l, { layer: doc.currentLayer, color: doc.curColor || "BYLAYER", ...n, id: uid() }]));
     close();
   };
   const put = (s) => { const t = document.querySelector("[data-testid=text-body]"), a = t?.selectionStart ?? f.text.length, b = t?.selectionEnd ?? a; set("text", f.text.slice(0, a) + s + f.text.slice(b)); setTimeout(() => { t?.focus(); t?.setSelectionRange(a + s.length, a + s.length); }, 0); };
+  // puts codes around the selected words; the first use turns the text into a formatted one
+  const format = (kind, v) => {
+    const t = document.querySelector("[data-testid=text-body]"), esc = f.rich ? (s) => s : escapeRich, a = t?.selectionStart ?? 0, b = t?.selectionEnd ?? f.text.length, whole = a === b, pre = whole ? "" : esc(f.text.slice(0, a)), mid = esc(whole ? f.text : f.text.slice(a, b)), post = whole ? "" : esc(f.text.slice(b));
+    const font = { "Liberation Sans": "Arial", "Liberation Serif": "Times New Roman" }[doc.styles?.[f.st]?.font] || "ISOCPEUR";
+    const n = kind === "stack" ? (/[/^#]/.test(mid) ? `\\S${mid};` : null) : `{${{ bold: `\\f${font}|b1|i0;`, italic: `\\f${font}|b0|i1;`, under: "\\L", over: "\\O", strike: "\\K", color: `\\C${v};`, size: `\\H${v}x;` }[kind]}${mid}}`;
+    if (!n) return log("Kesir için önce 1/2, +0,1^-0,2 veya 3#4 gibi bir yazı seçin", "warn");
+    setF((x) => ({ ...x, rich: true, text: pre + n + post }));
+    setTimeout(() => { t?.focus(); t?.setSelectionRange(pre.length, pre.length + n.length); }, 0);
+  };
+  const sel = "h-6 rounded border border-[#2F3746] bg-[#0F1217] text-[11px]";
   return (
     <DialogContent className={`${DLG} max-w-[560px]`} data-testid="text-modal" onKeyDown={(k) => { k.stopPropagation(); if (k.key === "Enter" && k.ctrlKey) ok(); }}>
       <Head title={editId ? "Metni düzenle" : "Çok satırlı metin"}>{e.type === "dim" ? "<> ölçülen değerin yeridir. " : ""}Ctrl+Enter ile tamamlanır. %%c Ø, %%d °, %%p ± olarak yazılır.</Head>
       <textarea data-testid="text-body" autoFocus rows={6} value={f.text} onChange={(x) => set("text", x.target.value)} className="w-full rounded border border-[#2F3746] bg-[#0F1217] p-2 text-[13px] text-[#E6EDF3] outline-none focus:border-[#00E5FF]" style={{ fontFamily: "osifont, sans-serif" }} />
+      {e.type === "text" && (
+        <div className="flex flex-wrap items-center gap-1" onMouseDown={(k) => k.target.tagName === "BUTTON" && k.preventDefault()}>
+          {FORMATS.map(([k, t, tip, cls]) => <button key={k} data-testid={`text-${k}`} title={tip} onClick={() => format(k)} className={`h-6 min-w-6 rounded border border-[#2F3746] px-1.5 text-[12px] hover:border-[#00E5FF] ${cls}`}>{t}</button>)}
+          <select data-testid="text-color" value="" title="Seçili yazının rengi" onChange={(x) => format("color", x.target.value)} className={sel}><option value="">Renk…</option>{RICH_COLORS.map(([n, l]) => <option key={n} value={n}>{l}</option>)}</select>
+          <select data-testid="text-size" value="" title="Seçili yazının boyu" onChange={(x) => format("size", x.target.value)} className={sel}><option value="">Boy…</option>{["0.5", "0.7", "1.4", "2"].map((n) => <option key={n} value={n}>{n.replace(".", ",")} kat</option>)}</select>
+          {f.rich && <button data-testid="text-plain" onClick={() => setF((x) => ({ ...x, rich: false, text: plainRich(x.text) }))} className="h-6 rounded border border-[#2F3746] px-1.5 text-[11px] hover:border-[#00E5FF]">Biçimi temizle</button>}
+        </div>
+      )}
+      {f.rich && <RichPreview f={f} />}
       <div className="flex flex-wrap items-center gap-1">
         {SYMBOLS.map((s) => <button key={s} onClick={() => put(s)} className="h-6 min-w-6 rounded border border-[#2F3746] px-1.5 text-[12px] hover:border-[#00E5FF]">{s}</button>)}
         {isText && <select data-testid="text-field" value="" onChange={(x) => x.target.value && put(`%<${x.target.value}>%`)} className="h-6 rounded border border-[#2F3746] bg-[#0F1217] text-[11px]"><option value="">Alan ekle…</option>{FIELD_NAMES.filter(([k]) => k !== "alan" && k !== "uzunluk").map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>}

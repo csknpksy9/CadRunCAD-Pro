@@ -26,6 +26,8 @@ export function sample() {
       E("point", { p: [5, 5] }), E("xline", { p: [0, 0], dir: [1, 0] }), E("ray", { p: [0, 0], dir: [0, 1] }),
       E("text", { p: [10, 10], h: 3.5, rot: 0.2, text: "Ğüç %Ø20", anno: true }), E("text", { p: [10, 30], h: 5, rot: 0, text: "iki\nsatır {a}\\b", align: "center", st: "DAR" }), E("text", { p: [10, 60], h: 5, rot: 0, text: "uzun bir yazı burada satırlara bölünür", wrap: 40 }),
       E("text", { p: [10, 80], h: 5, rot: 0, text: "Ad: %<ad>%" }),
+      { id: "rich1", type: "text", rich: true, layer: "0", color: "BYLAYER", p: [10, 90], h: 5, rot: 0, wrap: 60, text: "{\\fArial|b1|i0;Not:} \\C1;yüzey\\C7; \\S1/2; \\Lkaynak\\l\nM8 \\{A\\}" },
+      { id: "rich2", type: "text", rich: true, layer: "0", color: "BYLAYER", p: [10, 99], h: 3.5, rot: 0, anno: true, text: "Ø20\\S+0,1^-0,2;" },
       E("hatch", { loops: [[[0, 0], [40, 0], [40, 40], [0, 40]], [[10, 10], [20, 10], [20, 20], [10, 20]]], pattern: "ANSI31", scale: 2, angle: 0.1, anno: true }), E("hatch", { loops: [[[0, 0], [9, 0], [9, 9]]], pattern: "SOLID", tr: 50 }),
       E("hatch", { loops: [[[0, 0], [9, 0], [9, 9]]], pattern: "SOLID", grad: { c1: "#ff0000", c2: "#0000ff", a: 0.5 } }), E("hatch", { loops: [[[0, 0], [90, 0], [90, 90]]], pattern: "AR-CONC", scale: 1, angle: 0 }),
       E("wipeout", { pts: [[0, 0], [10, 0], [10, 10]] }),

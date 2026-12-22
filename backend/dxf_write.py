@@ -202,17 +202,17 @@ class Writer:
         if e.get("st") and self.clean(e["st"]) in self.doc.styles:
             a["style"] = self.clean(e["st"])
         al = {"center": 1, "right": 2}.get(e.get("align"), 0)
-        if "\n" in text or (e.get("own") or {}).get("wrap"):
+        if e.get("rich") or "\n" in text or (e.get("own") or {}).get("wrap"):
             c, s = math.cos(math.radians(rot)), math.sin(math.radians(rot))
             wrap = (e["own"].get("wrap") or 0) * (h / e["own"]["h"] if e["own"].get("h") else 1) if e.get("own") else 0
-            x = sp.add_mtext(text.replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}").replace("\n", "\\P"), {**a, "char_height": h, "insert": (e["p"][0] - s * h, e["p"][1] + c * h), "rotation": rot, "attachment_point": 1 + al, "width": wrap * 1.02, "line_spacing_factor": 0.84})
+            x = sp.add_mtext((text if e.get("rich") else text.replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}")).replace("^", "^ ").replace("\n", "\\P"), {**a, "char_height": h, "insert": (e["p"][0] - s * h, e["p"][1] + c * h), "rotation": rot, "attachment_point": 1 + al, "width": wrap * 1.02, "line_spacing_factor": 0.84})
         else:
             st = self.d["styles"].get(e.get("st")) or {}
             x = sp.add_text(text, dxfattribs={**a, "height": h, "rotation": rot, "insert": e["p"], "width": e.get("wf") or st.get("wf") or 1, "oblique": math.degrees(e.get("ob") or st.get("ob") or 0)})
             if al:
                 x.dxf.halign, x.dxf.align_point = al, e["p"]
         own = e.get("own")
-        if own and (own.get("anno") or own.get("text") != own.get("shown")):
+        if own and (own.get("anno") or own.get("wrap") or own.get("text") != own.get("shown")):
             xdata(x, {"t": "text", **own})
         return x
 

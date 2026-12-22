@@ -1,4 +1,5 @@
 // Paper-space rendering for the layout tab and plotting (vector PDF, PNG, SVG).
+import { plainRich, richFonts } from "./richtext";
 import { makeView, drawEntity, renderOpts, widthOf } from "./render2d";
 import { getState, log, entColor, layerOf, layerShown } from "./store";
 import { entBox, bbox, samplePts, fmt, expandInsert, gctx, eff } from "./geom";
@@ -66,7 +67,8 @@ export async function plot(format = "PDF", all = false) {
   const { doc } = getState(), sheet = layoutSheet(doc), { W, H } = sheetGeom(sheet), pages = all ? layoutsOf(doc).map((l) => [layoutSheet(doc, l), l]) : undefined;
   const name = `${(doc.name || "cizim").replace(/\s+/g, "_")}_${all ? "tum-paftalar" : sheet.paper}`;
   try {
-    const used = [...new Set(Object.values(doc.styles || {}).map((s) => s.font))].filter((f) => f && f !== FONT && FILES[f]), more = {};
+    const inText = [doc.entities, doc.model || [], ...(doc.layouts || []).map((l) => l.entities || []), ...Object.values(doc.blocks || {}).map((b) => b.entities)].flat().filter((e) => e.rich).flatMap((e) => richFonts(e.text));
+    const used = [...new Set([...Object.values(doc.styles || {}).map((s) => s.font), ...inText])].filter((f) => f && f !== FONT && FILES[f]), more = {};
     for (const f of used) { if (format === "PNG") await document.fonts.load(`10px "${f}"`); else more[f] = await fontData(f); }
     if (format === "PNG") {
       const dpmm = W * H > 3e5 ? 8 : 12, c = document.createElement("canvas"); // about 200 or 300 dpi
@@ -90,7 +92,7 @@ export function exportSVG() {
   const out = [];
   const one = (ent) => {
     const e = eff(ent), col = entColor(doc, e);
-    if (e.type === "text") return out.push(`<text x="${X(e.p[0])}" y="${Y(e.p[1])}" font-size="${fmt(e.h / CAP)}" fill="${col}" font-family="osifont, sans-serif">${String(e.text).replace(/[<&]/g, "")}</text>`);
+    if (e.type === "text") return out.push(`<text x="${X(e.p[0])}" y="${Y(e.p[1])}" font-size="${fmt(e.h / CAP)}" fill="${col}" font-family="osifont, sans-serif">${(e.rich ? plainRich(e.text) : String(e.text)).replace(/[<&]/g, "")}</text>`);
     if (e.type === "insert") return expandInsert(e).forEach(one);
     if (e.type === "table") return explodeEnt(e).forEach(one);
     if (e.type === "circle") return out.push(`<circle cx="${X(e.c[0])}" cy="${Y(e.c[1])}" r="${e.r}" fill="none" stroke="${col}" stroke-width="${widthOf(doc, e)}"/>`);

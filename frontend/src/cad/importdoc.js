@@ -1,5 +1,5 @@
 // Turns the answer of the DXF reader on the server into a drawing document.
-import { uid, add, sub, mul, dist, gctx, transform, mMul, wrapText } from "./geom";
+import { uid, add, sub, mul, dist, gctx, transform, mMul, wrapText, richOf, eff } from "./geom";
 import { dimGeom } from "./dims";
 import { textWidth } from "./font";
 import { FIRST } from "./spaces";
@@ -18,7 +18,7 @@ function entity(raw, anno, styles, st) {
   e.color = e.color || "BYLAYER";
   if (thm) e.th = thm / anno;
   if (vat) { // the attachment point of the text lies at its middle or bottom row
-    const n = wrapText(e).split("\n").length, H = e.h * (1 + (n - 1) * 1.4), k = vat === 1 ? H / 2 : H;
+    const g = e.rich && richOf(eff(e)), n = g ? 0 : wrapText(e).split("\n").length, H = g ? g.low + e.h : e.h * (1 + (n - 1) * 1.4), k = vat === 1 ? H / 2 : H;
     e.p = add(e.p, [-Math.sin(e.rot) * k, Math.cos(e.rot) * k]);
   }
   if (fitw) { const w = textWidth(e.text, e.h); if (w > 0) e.wf = fitw / w; }
