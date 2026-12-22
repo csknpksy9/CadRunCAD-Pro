@@ -13,7 +13,7 @@ import { API } from "./io";
 const doc = () => getState().doc;
 const inSketch = () => (doc().space?.kind === "sketch" ? doc().space.id : null);
 
-function* number(msg, def) {
+export function* number(msg, def) {
   const r = yield { kind: "number", msg: `${msg} <${def}>` };
   return r.type === "number" ? r.v : r.type === "enter" ? def : null;
 }
@@ -120,7 +120,7 @@ register("CONVERTEDGES", function* () {
 const sketches = () => doc().features.filter((f) => f.type === "sketch");
 const unused = () => { const F = doc().features; return sketches().filter((s) => !F.some((f) => f.id !== s.id && needs(f, F).includes(s.id))); };
 // The sketch to use: the open one, the selected one, the only free one, or the one picked. "2D": shapes of the drawing
-function* chooseSketch(msg, drawing) {
+export function* chooseSketch(msg, drawing) {
   const open = closeSketch();
   if (open) return open;
   const sel = sketchOf(doc(), getState().selectedFeature), free = unused();
@@ -132,7 +132,7 @@ function* chooseSketch(msg, drawing) {
   return q === "2" ? "2D" : q?.ref?.sketch || null;
 }
 const hasBodies = () => getState().bodies.length > 0;
-const curvesIn = (id) => sketchData(sketchOf(doc(), id).params.ents || []).curves;
+export const curvesIn = (id) => sketchData(sketchOf(doc(), id).params.ents || []).curves;
 const closed = (id) => {
   if (sketchData(sketchOf(doc(), id).params.ents || []).curves.length) return true;
   log("Bu taslakta profil yok; kapalı bir şekil çizin", "err");
@@ -188,20 +188,22 @@ const extrude = (op) => function* () {
   addFeature("extrude", { sketch: s, op, end, h: Math.abs(h), flip: h < 0 ? 1 : 0, ...more }, name(op === "cut" ? "Kesme" : "Extrude"));
 };
 // Name with the next free number
+export const freeName = (base) => name(base);
 const name = (base) => { let n = 1; while (doc().features.some((f) => f.name === `${base}${n}`)) n++; return `${base}${n}`; };
 register("EXTRUDE", extrude("add"), { alias: ["EXT", "UZATMA", "PRESSPULL", "BOSS"] });
 register("EXTRUDECUT", extrude("cut"), { alias: ["CUT3D", "KES3B", "POCKET"] });
+// What to turn around: undefined when the sketch has one axis line of its own, null when nothing was picked
+export function* pickAxis(s) {
+  if (sketchData(sketchOf(doc(), s).params.ents).axes.length === 1) return undefined;
+  return (yield* pick("Dönme eksenini seçin: taslak çizgisi, kenar veya eksen", ["axis"], { fresh: true }))?.ref || null;
+}
 const revolve = (op) => function* () {
   const s = yield* chooseSketch("Döndürülecek taslağı seçin", op === "add");
   if (!s) return;
   if (s === "2D") { yield* revolveDrawing(); return; }
   if (!closed(s)) return;
-  let axis = null;
-  if (sketchData(sketchOf(doc(), s).params.ents).axes.length !== 1) {
-    const q = yield* pick("Dönme eksenini seçin: taslak çizgisi, kenar veya eksen", ["axis"], { fresh: true });
-    if (!q) return;
-    axis = q.ref;
-  }
+  const axis = yield* pickAxis(s);
+  if (axis === null) return;
   const angle = yield* number("Dönme açısı°", 360);
   if (angle == null) return;
   addFeature("revolve", { sketch: s, op, angle: Math.abs(angle) || 360, flip: angle < 0 ? 1 : 0, ...(axis ? { axis } : {}) }, name(op === "cut" ? "DönelKesme" : "Revolve"));
@@ -215,7 +217,7 @@ const sweep = (op) => function* () {
   const round = a === "D";
   const b = yield* pick("Yolu seçin: bir taslak, helis veya model kenarları (kenarlardan sonra Enter)", ["path", "edge"], { fresh: true, multi: true });
   if (!b) return;
-  const path = b.find((q) => q.ref.sketch), way = path ? { path: path.ref.sketch } : { refs: b.map((q) => q.ref) }, title = name(op === "cut" ? "SüpürerekKesme" : "Süpürme");
+  const path = b.find((q) => q.ref.sketch), way = path ? { path: path.ref.sketch } : { refs: b.map((q) => q.ref) }, title = name({ cut: "SüpürerekKesme", surf: "SüpürmeYüzey" }[op] || "Süpürme");
   if (round) {
     const d = yield* number("Dış çap", 10);
     if (!(d > 0)) return;
@@ -227,15 +229,24 @@ const sweep = (op) => function* () {
   addFeature("sweep", { sketch: a.ref.sketch, op, ...way }, title);
 };
 register("SWEEP", sweep("add"), { alias: ["SUPUR"] });
+register("SURFSWEEP", sweep("surf"), { alias: ["SUPURYUZEY"] });
 register("SWEEPCUT", sweep("cut"), { alias: ["SUPURKES"] });
 const loft = (op) => function* () {
   closeSketch();
   const L = yield* pick("Kesit taslaklarını sırayla seçin, sonra Enter", ["sketch"], { multi: true });
   if (!L) return;
   if (L.length < 2) return log("Loft için en az iki taslak seçin", "err");
-  addFeature("loft", { sketches: L.map((q) => q.ref.sketch), op }, name(op === "cut" ? "LoftKesme" : "Loft"));
+  const ids = L.map((q) => q.ref.sketch);
+  let guides = [];
+  if (sketches().some((f) => !ids.includes(f.id))) { // another sketch may lead the sides
+    const r = yield { kind: "pick", msg: "Kılavuz eğri taslaklarını seçin, sonra Enter <kılavuzsuz>", accept: ["sketch"], multi: true, fresh: true };
+    if (r.type === "cancel") return;
+    guides = (r.picks || []).map((q) => q.ref.sketch).filter((g) => !ids.includes(g));
+  }
+  addFeature("loft", { sketches: ids, ...(guides.length ? { guides } : {}), op }, name({ cut: "LoftKesme", surf: "LoftYüzey" }[op] || "Loft"));
 };
 register("LOFT", loft("add"), {});
+register("SURFLOFT", loft("surf"), { alias: ["LOFTYUZEY"] });
 register("LOFTCUT", loft("cut"), { alias: ["LOFTKES"] });
 register("RIB", function* () {
   const s = yield* chooseSketch("Nervürün çizgisi olan taslağı seçin");

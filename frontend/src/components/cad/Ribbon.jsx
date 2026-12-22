@@ -71,7 +71,7 @@ export const Ribbon = () => {
   const tab = useStore((s) => s.ribbon);
   const panels = RIBBON[tab].panels;
   const sketch = useStore((s) => s.doc.space?.kind === "sketch");
-  const pick = (k) => setState({ ribbon: k, mode: ["3b", "montaj"].includes(k) ? "3d" : "2d", ...(["3b", "montaj"].includes(k) ? { ghost: null } : {}) });
+  const pick = (k) => setState({ ribbon: k, mode: ["3b", "yuzey", "montaj"].includes(k) ? "3d" : "2d", ...(["3b", "yuzey", "montaj"].includes(k) ? { ghost: null } : {}) });
   return (
     <div className="z-20 flex select-none flex-col border-b border-[#1A1D24] bg-[#252B37] shadow-md" data-testid="ribbon">
       <div className="flex h-[28px] items-end gap-0.5 bg-[#1E222B] px-2">

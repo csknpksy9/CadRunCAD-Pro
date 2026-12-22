@@ -7,6 +7,7 @@ import { applyValues, isPar, makeCon, parsOf, swapName, syncCons, usedNames, val
 import { modelEnts, outOfSpace } from "./spaces";
 import { everyFeature, isComponent, mapFeatures } from "./parts";
 import { calc } from "./calc";
+import { variant } from "./configs";
 
 // ---------- sketches ----------
 export const CONSTRUCTION = "Konstrüksiyon";
@@ -92,11 +93,16 @@ export function payload(open, o = {}) {
   const doc = outOfSpace(open), names = namesOf(doc), all = activeFeatures(doc), i = o.upTo ? doc.features.findIndex((f) => f.id === o.upTo) : -1;
   return listed(doc, i < 0 ? all : doc.features.slice(0, i), names, o);
 }
+// A part is sent once for each of its variants in use.
+const partKey = (doc, f) => (variant(doc, f.params.part, f.params.cfg) ? `${f.params.part}@${f.params.cfg}` : f.params.part);
 // Each part that is placed comes first, once, however often it is placed.
 function listed(doc, features, names, o) {
-  const L = features.filter((f) => !f.suppressed && (o.mesh || f.type !== "mesh")), used = [...new Set(L.filter(isComponent).map((f) => f.params.part))].filter((id) => doc.parts?.[id]);
-  return [...used.map((id) => ({ id, type: "part", name: doc.parts[id].name, params: { features: listed(doc, doc.parts[id].features, names, o) } })), ...L.map((f) => {
-    if (isComponent(f)) return { id: f.id, type: f.type, name: f.name, params: { part: f.params.part, m: f.params.m } };
+  const L = features.filter((f) => !f.suppressed && (o.mesh || f.type !== "mesh")), used = new Map(L.filter((f) => isComponent(f) && doc.parts?.[f.params.part]).map((f) => [partKey(doc, f), f.params]));
+  return [...[...used].map(([key, { part, cfg }]) => {
+    const own = variant(doc, part, cfg) || doc;
+    return { id: key, type: "part", name: doc.parts[part].name, params: { features: listed(own, own.parts[part].features, own === doc ? names : namesOf(own), o) } };
+  }), ...L.map((f) => {
+    if (isComponent(f)) return { id: f.id, type: f.type, name: f.name, params: { part: partKey(doc, f), m: f.params.m } };
     if (f.type === "mate") return { id: f.id, type: f.type, name: f.name, params: { a: f.params.a, b: f.params.b } };
     const { src, link, ents, ...p } = f.params;
     if (f.type === "sketch") return { id: f.id, type: f.type, name: f.name, params: { plane: deep(p.plane, names), ...sketchData(ents || []) } };
@@ -112,7 +118,7 @@ export const linked = (doc) => everyFeature(doc).some((f) => f.params.link);
 const strings = (v, out) => { if (typeof v === "string") out.push(v); else if (Array.isArray(v)) v.forEach((x) => strings(x, out)); else if (v && typeof v === "object") Object.values(v).forEach((x) => strings(x, out)); return out; };
 // Features that f needs. Names of faces start with the feature that made them, so they count too.
 export function needs(f, feats) {
-  const { ents, profiles, brep, positions, src, ...p } = f.params, words = new Set(strings([p, (ents || []).map((e) => e.xr)], []).flatMap((s) => s.split(/[/|]/)));
+  const { ents, profiles, brep, positions, src, ...p } = f.params, words = new Set(strings([p, (ents || []).map((e) => e.xr)], []).flatMap((s) => s.split(/[/|.]/)));
   return feats.filter((x) => x.id !== f.id && words.has(x.id)).map((x) => x.id);
 }
 export function dependents(id, feats) {

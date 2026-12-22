@@ -9,6 +9,7 @@ import "./commands2d";
 import "./commands3d";
 import "./commandsSketch";
 import "./commandsAsm";
+import "./commandsSurf";
 import { freedoms, placesOf, solveMates, withPlaces } from "./mates";
 import "./commands2dx";
 import "./commandsAnno";

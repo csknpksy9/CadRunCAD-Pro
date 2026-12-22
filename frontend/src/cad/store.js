@@ -69,7 +69,7 @@ export function setState(patch) {
   subs.forEach((f) => f());
 }
 // The ribbon that goes with the 3D view: an assembly keeps its own
-export const tab3d = (s = state) => (s.ribbon === "montaj" && s.doc.features.some((f) => f.type === "component") ? "montaj" : "3b");
+export const tab3d = (s = state) => (s.ribbon === "yuzey" ? "yuzey" : s.ribbon === "montaj" && s.doc.features.some((f) => f.type === "component") ? "montaj" : "3b");
 export const subscribe = (f) => { subs.add(f); return () => subs.delete(f); };
 export const useStore = (sel) => useSyncExternalStore(subscribe, () => sel(state));
 

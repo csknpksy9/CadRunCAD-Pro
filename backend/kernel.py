@@ -440,10 +440,11 @@ def mesh(body):
     v, a = GProp_GProps(), GProp_GProps()
     BRepGProp.VolumeProperties_s(shape, v)
     BRepGProp.SurfaceProperties_s(shape, a)
-    cog, whole = v.CentreOfMass(), cq.Shape.cast(shape)
+    whole = cq.Shape.cast(shape)
+    cog = (v if whole.Solids() else a).CentreOfMass()  # a sheet balances on its surface
     body._mesh = {
         "positions": pos, "normals": nor, "indices": idx, "edges": lines, "faces": faces, "edgeGroups": groups,
-        "volume": round(v.Mass(), 3), "area": round(a.Mass(), 3), "cog": [_r(cog.X()), _r(cog.Y()), _r(cog.Z())],
+        "volume": round(v.Mass(), 3) if whole.Solids() else 0, "area": round(a.Mass(), 3), "cog": [_r(cog.X()), _r(cog.Y()), _r(cog.Z())],
         "bbox": [bb.xmin, bb.ymin, bb.zmin, bb.xmax, bb.ymax, bb.zmax],
         "solid": whole.isValid() and len(whole.Solids()) > 0,
     }

@@ -18,6 +18,7 @@ from OCP.IFSelect import IFSelect_RetDone
 import assembly
 import features
 import kernel
+import sheet
 from kernel import Body, Frame, boolean, mirroring, rotation, transformed, translation
 
 
@@ -288,6 +289,11 @@ def every_ext(st):
 def clashes(feats, clearance=0.0):
     with _lock:
         return assembly.clashes(build_state(feats), clearance)
+
+
+def flat_pattern(feats, p):
+    with _lock:
+        return sheet.drawing(build_state(feats), p)
 
 
 def areas(feats, sketch):

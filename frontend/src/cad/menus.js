@@ -50,7 +50,12 @@ export const MENUS = [
     { l: "Extrude", c: "EXTRUDE", k: "EXT" }, { l: "Kes", c: "EXTRUDECUT" }, { l: "Revolve", c: "REVOLVE", k: "REV" }, { l: "Dönel Kes", c: "REVOLVECUT" }, { l: "Süpürme (Sweep)", c: "SWEEP" }, { l: "Süpürerek Kes", c: "SWEEPCUT" }, { l: "Loft", c: "LOFT" }, { l: "Loft Kes", c: "LOFTCUT" }, { l: "Nervür (Rib)", c: "RIB" }, { l: "Helis", c: "HELIX" }, { l: "Yay", c: "SPRING" }, { l: "Delik", c: "HOLE" }, "-",
     { l: "Fillet", c: "FILLETEDGE" }, { l: "Pah", c: "CHAMFEREDGE" }, { l: "Kabuk", c: "SHELL" }, { l: "Eğim (Draft)", c: "DRAFT" }, { l: "Yüzü İt / Çek", c: "MOVEFACE" }, { l: "Yüzü Sil", c: "DELETEFACE" }, { l: "Gövdeyi Böl", c: "SPLITBODY" }, { l: "Gövdeyi Ölçekle", c: "SCALEBODY" }, "-",
     { l: "Doğrusal Desen", c: "LINEARPATTERN" }, { l: "Dairesel Desen", c: "CIRCULARPATTERN" }, { l: "Eğri Boyunca Desen", c: "CURVEPATTERN" }, { l: "Noktalara Desen", c: "POINTPATTERN" }, { l: "Özellik Aynala", c: "MIRRORFEATURE" }, "-",
-    { l: "Yardımcı Düzlem", c: "PLANE" }, { l: "Düzlemleri Göster / Gizle", c: "SHOWPLANES" }, { l: "Parametreler ve Formüller...", c: "PARAMETERS" }, { l: "Ölç", c: "MEASURE3D" }, { l: "3B Kesit Görünüşü", c: "SECTION3D" },
+    { l: "Yardımcı Düzlem", c: "PLANE" }, { l: "Düzlemleri Göster / Gizle", c: "SHOWPLANES" }, { l: "Parametreler ve Formüller...", c: "PARAMETERS" }, { l: "Çeşitler (Konfigürasyon)...", c: "CONFIGS" }, { l: "Ölç", c: "MEASURE3D" }, { l: "3B Kesit Görünüşü", c: "SECTION3D" },
+  ] },
+  { id: "yuzeysac", label: "Yüzey ve Sac", items: [
+    { l: "Yüzey Uzat", c: "SURFEXTRUDE", strong: true }, { l: "Yüzey Döndür", c: "SURFREVOLVE" }, { l: "Yüzey Süpür", c: "SURFSWEEP" }, { l: "Yüzey Loft", c: "SURFLOFT" }, { l: "Yama (kenarları kapat)", c: "SURFPATCH" }, { l: "Yüzey Ötele / Kopyala", c: "SURFOFFSET" }, "-",
+    { l: "Yüzey Kırp", c: "SURFTRIM" }, { l: "Yüzeyleri Dik", c: "SURFKNIT" }, { l: "Kalınlaştır", c: "THICKEN" }, "-",
+    { l: "Sac Taban", c: "SHEETBASE", strong: true }, { l: "Kenar Bük", c: "SHEETFLANGE" }, { l: "Açınım", c: "SHEETFLAT" },
   ] },
   { id: "montaj", label: "Montaj", items: [
     { l: "Bu Modeli Montaja Çevir", c: "ASSEMBLY" }, { l: "Yeni Parça", c: "NEWPART" }, { l: "Parça Ekle (kopya veya dosya)", c: "INSERTPART", strong: true }, { l: "Parçayı Aç", c: "EDITPART" }, { l: "Montaja Dön", c: "CLOSEPART" }, "-",
@@ -141,7 +146,7 @@ export const RIBBON = {
     { title: "Katıya Geç", tools: [["EXTRUDE", "Extrude", "ArrowUpFromLine", 1], ["EXTRUDECUT", "Kes", "SquaresSubtract", 1], ["REVOLVE", "Revolve", "Rotate3d", 1]] },
   ] },
   "3b": { label: "3B Modelleme", panels: [
-    { title: "Taslak", tools: [["SKETCH3D", "Taslak", "PencilRuler", 1], ["SKETCHEDIT", "Taslağı Düzenle", "PencilLine"], ["PLANE", "Düzlem", "SquareDashed"], ["PARAMETERS", "Parametreler", "Variable"]] },
+    { title: "Taslak", tools: [["SKETCH3D", "Taslak", "PencilRuler", 1], ["SKETCHEDIT", "Taslağı Düzenle", "PencilLine"], ["PLANE", "Düzlem", "SquareDashed"], ["PARAMETERS", "Parametreler", "Variable"], ["CONFIGS", "Çeşitler", "TableProperties"]] },
     { title: "Ekle", tools: [["EXTRUDE", "Extrude", "ArrowUpFromLine", 1], ["REVOLVE", "Revolve", "Rotate3d", 1], ["SWEEP", "Süpürme", "Spline"], ["LOFT", "Loft", "Combine"], ["RIB", "Nervür", "TriangleRight"], ["HELIX", "Helis", "Tornado"], ["SPRING", "Yay", "Activity"]] },
     { title: "Kes", tools: [["EXTRUDECUT", "Kes", "SquaresSubtract", 1], ["HOLE", "Delik", "CircleDot", 1], ["REVOLVECUT", "Dönel Kes", "Rotate3d"], ["SWEEPCUT", "Süpürerek Kes", "Spline"], ["LOFTCUT", "Loft Kes", "Combine"]] },
     { title: "Yüz", tools: [["MOVEFACE", "İt / Çek", "MoveUp", 1], ["DELETEFACE", "Yüzü Sil", "Eraser"]] },
@@ -151,6 +156,13 @@ export const RIBBON = {
     { title: "Çıktı", tools: [["EXPORTSTEP", "STEP (.stp)", "PackageCheck", 1], ["VIEWBASE", "Teknik Resim", "FileText"], ["EXPORTSTL", "STL", "Printer"]] },
     { title: "Hazır Katılar", tools: [["BOX", "Kutu", "Box"], ["CYLINDER", "Silindir", "Cylinder"], ["SPHERE", "Küre", "Globe"], ["CONE", "Koni", "Cone"], ["TORUS", "Torus", "Donut"], ["WEDGE", "Kama", "Triangle"]] },
     { title: "Gövde", tools: [["UNION", "Birleştir", "SquaresUnite"], ["SUBTRACT", "Çıkar", "SquaresSubtract"], ["INTERSECT", "Kesiştir", "SquaresIntersect"], ["MOVE3D", "Taşı", "Move3d"], ["ROTATE3D", "Döndür", "Rotate3d"], ["MIRROR3D", "Aynala", "FlipHorizontal2"], ["SPLITBODY", "Böl", "Scissors"], ["SCALEBODY", "Ölçekle", "Scaling"]] },
+  ] },
+  yuzey: { label: "Yüzey ve Sac", panels: [
+    { title: "Taslak", tools: [["SKETCH3D", "Taslak", "PencilRuler", 1], ["PLANE", "Düzlem", "SquareDashed"], ["HELIX", "Helis", "Tornado"]] },
+    { title: "Yüzey", tools: [["SURFEXTRUDE", "Uzat", "ArrowUpFromLine", 1], ["SURFREVOLVE", "Döndür", "Rotate3d", 1], ["SURFSWEEP", "Süpür", "Spline"], ["SURFLOFT", "Loft", "Combine"], ["SURFPATCH", "Yama", "Bandage"], ["SURFOFFSET", "Ötele", "Layers2"]] },
+    { title: "Yüzeyi İşle", tools: [["SURFTRIM", "Kırp", "Scissors", 1], ["SURFKNIT", "Dik", "Link", 1], ["THICKEN", "Kalınlaştır", "Layers", 1]] },
+    { title: "Sac Metal", tools: [["SHEETBASE", "Sac Taban", "Square", 1], ["SHEETFLANGE", "Kenar Bük", "CornerDownRight", 1], ["SHEETFLAT", "Açınım", "Maximize", 1]] },
+    { title: "Parça", tools: [["CONFIGS", "Çeşitler", "TableProperties", 1], ["PARAMETERS", "Parametreler", "Variable"], ["MEASURE3D", "Ölç", "Ruler"], ["SECTION3D", "Kesit", "SquareSplitHorizontal"]] },
   ] },
   montaj: { label: "Montaj", panels: [
     { title: "Parça", tools: [["INSERTPART", "Parça Ekle", "PackagePlus", 1], ["NEWPART", "Yeni Parça", "Package", 1], ["EDITPART", "Parçayı Aç", "PackageOpen"], ["CLOSEPART", "Montaja Dön", "Undo2"], ["ASSEMBLY", "Montaja Çevir", "Boxes"]] },

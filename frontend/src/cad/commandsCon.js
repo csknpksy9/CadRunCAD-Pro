@@ -1,4 +1,5 @@
 // Commands of the Parametrik tab: constraints between objects, dimensions that hold their value, named values.
+import { renameInConfs } from "./configs";
 import { mapFeatures } from "./parts";
 import { setState, log, commit, layerOf } from "./store";
 import { register, commandFn, ucs } from "./engine";
@@ -155,7 +156,7 @@ export function setParam(i, name, expr) {
   const re = (x) => (old ? swapName(x, old.name, name) : x), p = { name, expr }, params = (i == null ? [...L, p] : L.map((q, j) => (j === i ? p : { ...q, expr: re(q.expr) })));
   const next = { ...(old && old.name !== name ? mapFeatures(d, (F) => rewrite(F, re)) : d), params, entities: d.entities.map((e) => (isPar(e) ? { ...e, par: { ...e.par, expr: re(e.par.expr) } } : e)) };
   if (valuesOf(next)[name.toLowerCase()] == null) return say(`"${expr}" hesaplanamıyor`);
-  return commit(() => next);
+  return commit(() => (old ? renameInConfs(next, old.name, name) : next));
 }
 export function dropParam(i) {
   const d = doc(), p = d.params[i], v = valuesOf(d)[p.name.toLowerCase()], re = (x) => swapName(x, p.name, String(+(v ?? 0).toFixed(6)));

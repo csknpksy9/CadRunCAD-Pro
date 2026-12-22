@@ -104,6 +104,18 @@ async def cad_areas(body: AreasIn):
         raise HTTPException(400, str(e))
 
 
+class FlatIn(FeaturesIn):
+    params: dict
+
+
+@api_router.post("/cad/flat")
+async def cad_flat(body: FlatIn):
+    try:
+        return await run_in_threadpool(cad_engine.flat_pattern, body.features, body.params)
+    except (ValueError, KeyError) as e:
+        raise HTTPException(400, str(e))
+
+
 class ClashIn(FeaturesIn):
     clearance: float = 0
 

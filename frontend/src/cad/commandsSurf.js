@@ -1,0 +1,140 @@
+// Surfaces, sheet metal and variants of a part.
+import axios from "axios";
+import { register } from "./engine";
+import { getState, setState, commit, setEntities, log } from "./store";
+import { fmt, uid, sub, add, gctx } from "./geom";
+import { addFeature } from "./commands3d";
+import { API } from "./io";
+import { addRow, confOf, applyRow } from "./configs";
+import { areasOf, extEntity, payload } from "./solid";
+import { sketchOf } from "./spaces";
+import { chooseSketch, closeSketch, curvesIn, freeName, number, pick, pickAxis } from "./commandsSketch";
+
+const doc = () => getState().doc;
+const isSheet = (id) => { const b = getState().bodies.find((q) => q.id === id); return !!b && !b.solid; };
+const bodiesOf = (L) => [...new Set(L.map((q) => q.body))];
+
+// ---------- surfaces ----------
+register("SURFEXTRUDE", function* () {
+  const s = yield* chooseSketch("Yüzey olarak uzatılacak taslağı seçin (açık çizgi de olur)");
+  if (!s) return;
+  if (!curvesIn(s).length) return log("Bu taslakta çizgi yok", "err");
+  const h = yield* number("Boy", 20);
+  if (h) addFeature("extrude", { sketch: s, op: "surf", end: "blind", h: Math.abs(h), flip: h < 0 ? 1 : 0 }, freeName("Yüzey"));
+}, { alias: ["YUZEYUZAT", "EXTRUDEDSURFACE"] });
+register("SURFREVOLVE", function* () {
+  const s = yield* chooseSketch("Yüzey olarak döndürülecek taslağı seçin");
+  if (!s) return;
+  if (!curvesIn(s).length) return log("Bu taslakta çizgi yok", "err");
+  const axis = yield* pickAxis(s);
+  if (axis === null) return;
+  const a = yield* number("Dönme açısı°", 360);
+  if (a) addFeature("revolve", { sketch: s, op: "surf", angle: Math.abs(a), flip: a < 0 ? 1 : 0, ...(axis ? { axis } : {}) }, freeName("DönelYüzey"));
+}, { alias: ["YUZEYDONDUR", "REVOLVEDSURFACE"] });
+register("SURFPATCH", function* () {
+  closeSketch();
+  const L = yield* pick("Kapalı bir halka yapan kenarları veya kapalı bir taslağı seçin, sonra Enter", ["edge", "sketch"], { multi: true });
+  if (!L) return;
+  const s = L.find((q) => q.ref.sketch);
+  if (s) return void addFeature("patch", { sketch: s.ref.sketch }, freeName("Yama"));
+  const r = yield { kind: "text", msg: "Komşu yüzeylere yumuşak geçsin mi? [Evet/Hayır] <Hayır>" };
+  if (r.type !== "cancel") addFeature("patch", { refs: L.map((q) => q.ref), smooth: /^e/i.test(r.s || "") ? 1 : 0 }, freeName("Yama"));
+}, { alias: ["YAMA", "FILLSURFACE"], mode: "3d" });
+register("SURFOFFSET", function* () {
+  const L = yield* pick("Ötelenecek yüzleri seçin, sonra Enter", ["face"], { multi: true });
+  if (!L) return;
+  const d = yield* number("Mesafe (0: yüzün kopyası, eksi: ters yön)", 5);
+  if (d != null) addFeature("offsurf", { refs: L.map((q) => q.ref), d: Math.abs(d), flip: d < 0 ? 1 : 0 }, freeName("Öteleme"));
+}, { alias: ["YUZEYOTELE", "OFFSETSURFACE"], mode: "3d" });
+register("SURFTRIM", function* () {
+  const t = yield* pick("Kesen yüzeyi, düzlemi veya düz yüzü seçin", ["plane", "face"], { fresh: true });
+  if (!t) return;
+  if (t.ref.f && !t.flat && !isSheet(t.body)) return log("Katının eğri yüzüyle kırpılamaz; önce YUZEYOTELE ile 0 mesafede kopyasını alın", "err");
+  const k = yield* pick("Kırpılacak gövdenin KALACAK tarafına tıklayın", ["face"], { fresh: true, options: [] });
+  if (!k) return;
+  if (k.body === t.body && isSheet(t.body)) return log("Bir yüzey kendisiyle kırpılamaz", "err");
+  addFeature("trim", { target: k.body, tool: t.ref, keep: k.p.map((v) => +v.toFixed(5)) }, freeName("Kırpma"));
+}, { alias: ["YUZEYKIRP", "TRIMSURFACE"], mode: "3d" });
+register("SURFKNIT", function* () {
+  const L = yield* pick("Dikilecek yüzeyleri seçin, sonra Enter", ["face"], { multi: true, fresh: true });
+  if (!L) return;
+  const ids = bodiesOf(L);
+  if (ids.some((b) => !isSheet(b))) return log("Yalnızca yüzey gövdeleri dikilir; katılar için UNION kullanın", "err");
+  addFeature("knit", { targets: ids, tol: 0.01, solid: 1 }, freeName("Dikiş"));
+}, { alias: ["DIK3B", "KNITSURFACE", "SURFSCULPT"], mode: "3d" });
+register("THICKEN", function* () {
+  const q = yield* pick("Kalınlaştırılacak yüzeyi seçin", ["face"], { fresh: true });
+  if (!q) return;
+  if (!isSheet(q.body)) return log("Bu bir yüzey gövdesi değil", "err");
+  const t = yield* number("Kalınlık (eksi: öbür yön)", 2);
+  if (t) addFeature("thicken", { target: q.body, t: Math.abs(t), side: t < 0 ? "in" : "out", op: "new" }, freeName("Kalınlaştırma"));
+}, { alias: ["KALINLASTIR"], mode: "3d" });
+
+// ---------- sheet metal ----------
+const lastBase = () => [...doc().features].reverse().find((f) => f.type === "smbase")?.params;
+register("SHEETBASE", function* () {
+  const s = yield* chooseSketch("Sacın taslağını seçin: kapalı şekil düz sac, açık çizgi bükümlü sac olur");
+  if (!s) return;
+  if (!curvesIn(s).length) return log("Bu taslakta çizgi yok", "err");
+  const open = !areasOf(sketchOf(doc(), s).params.ents).length, t = yield* number("Sac kalınlığı", 2);
+  if (!(t > 0)) return t != null && log("Kalınlık sıfırdan büyük olmalı", "err");
+  const r = yield* number("Büküm iç yarıçapı", t);
+  if (!(r > 0)) return r != null && log("Yarıçap sıfırdan büyük olmalı", "err");
+  const w = open ? yield* number("Genişlik", 50) : 0;
+  if (open && !(w > 0)) return;
+  addFeature("smbase", { sketch: s, t, r, op: "new", ...(open ? { w } : {}) }, freeName("Sac"));
+}, { alias: ["SAC", "SACTABAN", "BASEFLANGE"] });
+register("SHEETFLANGE", function* () {
+  const L = yield* pick("Bükülecek kenarları seçin (sacın düz yüzünün kenarları), sonra Enter", ["edge"], { multi: true });
+  if (!L) return;
+  const h = yield* number("Bükülen kenarın dıştan boyu (eksi: öbür yöne)", 20);
+  if (!h) return;
+  const angle = yield* number("Büküm açısı°", 90);
+  if (!(angle > 0 && angle <= 180)) return angle != null && log("Açı 0 ile 180 arasında olmalı", "err");
+  addFeature("smflange", { refs: L.map((q) => q.ref), h: Math.abs(h), angle, r: lastBase()?.r ?? 2, flip: h < 0 ? 1 : 0 }, freeName("Büküm"));
+}, { alias: ["SACBUK", "KENARBUK", "EDGEFLANGE"], mode: "3d" });
+const last = { k: 0.44 };
+// Puts the flat pattern into the 2D drawing: the outline on layer 0, bend lines on a layer of their own
+export async function drawFlat(params, features) {
+  const { data: q } = await axios.post(`${API}/cad/flat`, { features, params });
+  const L = "Büküm", o = [0, 0], all = [...q.curves].flatMap((c) => (c.t === "line" ? [c.p1, c.p2] : c.t === "poly" ? c.pts : [sub(c.c, [c.r, c.r]), add(c.c, [c.r, c.r])])), right = Math.max(0, ...(doc().model || doc().entities).flatMap((e) => (e.p1 && e.p2 ? [e.p1[0], e.p2[0]] : e.pts ? e.pts.map((p) => p[0]) : e.c ? [e.c[0] + (e.r || e.rx || 0)] : [])));
+  o[0] = (right ? right + 20 * gctx.anno : 0) - Math.min(...all.map((p) => p[0])); o[1] = -Math.min(...all.map((p) => p[1]));
+  const at = (p) => add(p, o), move = (c) => ({ ...c, ...(c.p1 ? { p1: at(c.p1), p2: at(c.p2) } : {}), ...(c.c ? { c: at(c.c) } : {}), ...(c.pts ? { pts: c.pts.map(at) } : {}) }), g = uid("g");
+  const out = q.curves.map((c) => extEntity(move(c), { id: uid(), layer: "0", color: "BYLAYER", group: g }));
+  for (const b of q.bends) {
+    const p1 = at(b.p1), p2 = at(b.p2), a = Math.atan2(p2[1] - p1[1], p2[0] - p1[0]), rot = a > Math.PI / 2 + 1e-6 ? a - Math.PI : a <= -Math.PI / 2 + 1e-6 ? a + Math.PI : a, h = doc().settings.dimtxt;
+    out.push({ id: uid(), type: "line", layer: L, color: "BYLAYER", group: g, p1, p2 });
+    out.push({ id: uid(), type: "text", anno: true, layer: L, color: "BYLAYER", group: g, h: h * 0.8, rot, align: "center", p: add([(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2], [-Math.sin(rot) * h * 0.4 * gctx.anno, Math.cos(rot) * h * 0.4 * gctx.anno]), text: `${b.up ? "YUKARI" : "AŞAĞI"} ${fmt(b.angle, 1)}° R${fmt(b.r, 2)}` });
+  }
+  if (!doc().layers.some((l) => l.name === L)) commit((d) => ({ ...d, layers: [...d.layers, { name: L, color: "#ff9f0a", ltype: "Center", on: true, locked: false, lw: 0.25 }] }));
+  setEntities((l) => [...l, ...out]);
+  setState({ mode: "2d", ribbon: "giris", zoomFit2d: Date.now() });
+  log(`Açınım çizildi: ${fmt(q.w, 2)} × ${fmt(q.h, 2)} mm, kalınlık ${fmt(q.t, 2)}, ${q.bends.length} büküm. Büküm çizgileri "${L}" katmanında; lazer kesim için DXF alırken bu katmanı kapatabilirsiniz`, "result");
+}
+register("SHEETFLAT", function* () {
+  const F = doc().features, old = F.find((f) => f.type === "smflat" && !f.suppressed);
+  const q = old ? { ref: old.params.face } : yield* pick("Açınımda yerinde kalacak düz yüzü seçin", ["face"]);
+  if (!q) return;
+  const k = old ? old.params.k ?? 0.44 : yield* number("K katsayısı (nötr eksenin yeri, çoğu sac için 0.4 ile 0.5 arası)", last.k);
+  if (!(k > 0 && k < 1)) return k != null && log("K katsayısı 0 ile 1 arasında olmalı", "err");
+  last.k = k;
+  const r = yield { kind: "text", msg: `Açınım nereye? [Çizim (2B)/Model (3B)${old ? "/Geri katla" : ""}] <Çizim>` };
+  if (r.type === "cancel") return;
+  const a = (r.s || "").trim().toLocaleLowerCase("tr");
+  if (old && a[0] === "g") { commit((d) => ({ ...d, features: d.features.map((f) => (f.id === old.id ? { ...f, suppressed: true } : f)) })); return log("Parça yeniden bükülü", "result"); }
+  if (a[0] === "m") {
+    if (old) return log("Parça zaten açık gösteriliyor", "warn");
+    addFeature("smflat", { face: q.ref, k }, freeName("Açınım"));
+    return log("Parça açık gösteriliyor. Geri katlamak için ACINIM komutunu yeniden verin ya da listede Açınım'ı bastırın");
+  }
+  drawFlat({ face: q.ref, k }, payload(doc(), old ? { upTo: old.id } : {})).catch((e) => log(`Açınım yapılamadı: ${e.response?.data?.detail || e.message}`, "err"));
+}, { alias: ["ACINIM", "FLATPATTERN", "UNFOLD"], mode: "3d" });
+
+// ---------- variants of a part ----------
+register("CONFIGS", () => setState({ dialog: "configs" }), { alias: ["CESITLER", "KONFIGURASYON", "CONFIGURATIONS", "DESIGNTABLE"] });
+export function switchTo(id, part = doc().part) {
+  const row = confOf(doc(), part)?.rows.find((r) => r.id === id), err = row && commit((d) => applyRow(d, part, id));
+  if (row && !err) log(`${row.name} çeşidi kullanılıyor`, "result");
+  return err;
+}
+export const newRow = (part = doc().part) => commit((d) => addRow(d, part));
