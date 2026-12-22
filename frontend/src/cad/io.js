@@ -5,7 +5,7 @@ import { exportDoc } from "./exportdoc";
 import { toDoc } from "./importdoc";
 import { pack, everyEnt } from "./spaces";
 import { payload } from "./solid";
-import { extOf, isPicture, kindOf, refusal } from "./formats";
+import { extOf, isNative, isPicture, kindOf, mayHoldParts, refusal } from "./formats";
 import { loadMesh } from "./meshfiles";
 import { getState, setState, log, setFeatures, resetDoc, newDoc, commit, runtime, newTab } from "./store";
 
@@ -218,8 +218,8 @@ const READ = {
 };
 
 // A file of solids: { parts, components, notes }, and `one` where it holds a single part that stands in its own place
-export async function readSolid(file) {
-  const fd = new FormData(); fd.append("file", file);
+export async function readSolid(file, beside = []) {
+  const fd = new FormData(); fd.append("file", file); beside.forEach((f) => fd.append("beside", f));
   const got = (await axios.post(`${API}/cad/assembly`, fd)).data, [c, more] = got.components, F = got.parts[c.params.part].features;
   const home = c.params.m.every((v, i) => Math.abs(v - (i % 5 ? 0 : 1)) < 1e-12);
   return { ...got, one: !more && home && F.length === 1 && F[0].type === "imported" ? F[0].params : null };
@@ -236,12 +236,14 @@ export async function importFile(file, open = false, beside = []) {
   try {
     if (kind === "brep") {
       log(`${file.name} okunuyor...`);
-      const got = await readSolid(file), d = getState().doc;
+      const parts = isNative(file.name) ? beside.filter((f) => isNative(f.name)) : [];
+      const got = await readSolid(file, parts), d = getState().doc;
       if (open && (d.entities.length || d.features.length)) { newTab(); log("Önceki çizim öbür sekmede duruyor"); }
-      if (got.one) addFeature("imported", got.one, base);
-      else { const { addAssembly } = await import("./commandsAsm"); addAssembly(got, base); }
+      if (got.one) addFeature("imported", got.one, got.name || base);
+      else { const { addAssembly } = await import("./commandsAsm"); addAssembly(got, got.name || base); }
       if (got.notes.length) log(got.notes.join(", "), "warn");
       fit3d();
+      return got.used;
     } else if (kind === "mesh") {
       const positions = await loadMesh(file, ext), tris = positions.length / 9;
       if (!tris) throw new Error("Dosyada üçgen bulunamadı");
@@ -291,11 +293,24 @@ export async function importFile(file, open = false, beside = []) {
   }
 }
 
-// Files picked or dropped together: a drawing with its pictures, or several files one after the other
+// Files picked or dropped together: a drawing with its pictures, an assembly with its parts, or several files one after the other
 export async function openFiles(files, open) {
-  const pics = files.filter((f) => isPicture(f.name)), rest = files.filter((f) => !isPicture(f.name));
+  const zips = files.filter((f) => extOf(f.name) === "zip");
+  for (const z of zips) { // a ZIP is a drawing with its pictures, unless there are models in it
+    const inside = await unpack([z]).catch(() => []);
+    if (inside.some((f) => kindOf(f.name) === "brep")) files = [...files.filter((f) => f !== z), ...inside.filter((f) => kindOf(f.name))];
+  }
+  const pics = files.filter((f) => isPicture(f.name));
+  let rest = files.filter((f) => !isPicture(f.name)), first = true;
   if (!rest.length) { if (files.length > 1) log("Resimler tek tek eklenir; ilki yerleştiriliyor", "warn"); return importFile(files[0], false); }
-  for (let i = 0; i < rest.length; i++) await importFile(rest[i], open && i === 0, pics);
+  const native = rest.filter((f) => isNative(f.name)), main = native.find((f) => mayHoldParts(f.name) && extOf(f.name) !== "prt") || native.find((f) => mayHoldParts(f.name));
+  if (main && native.length > 1) {
+    const used = await importFile(main, open, native.filter((f) => f !== main));
+    first = false;
+    // what the assembly did not take in is opened on its own, but not the loose parts of one that could not be read
+    rest = rest.filter((f) => f !== main && (used ? !used.includes(f.name) : extOf(main.name) === "prt" || !isNative(f.name)));
+  }
+  for (const f of rest) { await importFile(f, open && first, pics); first = false; }
 }
 
 export async function authHeaders() {

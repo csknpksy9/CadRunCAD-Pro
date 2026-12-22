@@ -22,6 +22,7 @@ import drawing
 import dxf_read
 import dxf_write
 import exchange
+import native_cad
 import pdf_read
 
 try:  # launched as `backend.server` (the default)
@@ -153,10 +154,12 @@ async def cad_import(file: UploadFile = File(...)):
 
 
 @api_router.post("/cad/assembly")
-async def cad_assembly(file: UploadFile = File(...)):
-    """Parts and where they stand: { parts, components, notes }"""
+async def cad_assembly(file: UploadFile = File(...), beside: List[UploadFile] = File([])):
+    """Parts and where they stand: { parts, components, notes }. The assemblies of closed programs come with their part files `beside`."""
     ext, data = file.filename.rsplit(".", 1)[-1].lower(), await file.read()
     try:
+        if ext in native_cad.EXT:
+            return await run_in_threadpool(native_cad.read, [(file.filename, data), *[(f.filename, await f.read()) for f in beside]])
         return await run_in_threadpool(exchange.import_assembly, data, ext)
     except Exception as e:
         logging.info("assembly import: %r", e)

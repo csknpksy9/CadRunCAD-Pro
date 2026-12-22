@@ -46,6 +46,12 @@ Root: HKA; Subkey: "Software\Classes\.stl\OpenWithProgids"; ValueType: string; V
 Root: HKA; Subkey: "Software\Classes\.3mf\OpenWithProgids"; ValueType: string; ValueName: "OpenCADPro.File"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.obj\OpenWithProgids"; ValueType: string; ValueName: "OpenCADPro.File"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.plt\OpenWithProgids"; ValueType: string; ValueName: "OpenCADPro.File"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.sldprt\OpenWithProgids"; ValueType: string; ValueName: "OpenCADPro.File"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.sldasm\OpenWithProgids"; ValueType: string; ValueName: "OpenCADPro.File"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.catpart\OpenWithProgids"; ValueType: string; ValueName: "OpenCADPro.File"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.prt\OpenWithProgids"; ValueType: string; ValueName: "OpenCADPro.File"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.x_t\OpenWithProgids"; ValueType: string; ValueName: "OpenCADPro.File"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.x_b\OpenWithProgids"; ValueType: string; ValueName: "OpenCADPro.File"; ValueData: ""; Flags: uninsdeletevalue
 [Icons]
 Name: "{group}\OpenCAD Pro"; Filename: "{app}\OpenCAD Pro.exe"
 Name: "{autodesktop}\OpenCAD Pro"; Filename: "{app}\OpenCAD Pro.exe"; Tasks: desktopicon

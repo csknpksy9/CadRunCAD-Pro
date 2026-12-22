@@ -21,6 +21,16 @@ jobs:
         working-directory: frontend
       - run: yarn build
         working-directory: frontend
+      - uses: actions/cache/restore@v4
+        id: cadmpeg
+        with: { path: backend/bin, key: "cadmpeg-${{ runner.os }}-${{ hashFiles('backend/cadmpeg.sh') }}" }
+      - name: Reader for SolidWorks, CATIA and NX files
+        if: steps.cadmpeg.outputs.cache-hit != 'true'
+        shell: bash
+        run: sh backend/cadmpeg.sh
+      - uses: actions/cache/save@v4
+        if: steps.cadmpeg.outputs.cache-hit != 'true'
+        with: { path: backend/bin, key: "${{ steps.cadmpeg.outputs.cache-primary-key }}" }
       - run: pip install -r backend/requirements.txt
       - name: Backend tests
         working-directory: backend

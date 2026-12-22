@@ -100,6 +100,13 @@ try {
   app = await start(path.join(out, fs.readdirSync(out).find((f) => f.endsWith(".pdf"))));
   await until(async () => /\.pdf açıldı/.test(await text(app.page)), "PDF file the program was started with");
   check(true, "a PDF given at the start is opened as a drawing");
+  const data = path.join(import.meta.dirname, "..", "backend", "tests", "data");
+  for (const f of ["plaka.sldprt", "pim.prt"]) {
+    await stop(app);
+    app = await start(path.join(data, f));
+    await until(async () => (await text(app.page)).includes(`${f.split(".")[0]} oluşturuldu`), `${f} the program was started with`);
+    check(true, `${f} is opened`);
+  }
 } finally {
   app.proc.kill();
   await Promise.race([app.browser.disconnect(), sleep(3000)]);

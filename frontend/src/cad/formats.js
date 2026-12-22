@@ -14,21 +14,30 @@ export const OPENS = [
   { l: "IGES", ext: ["iges", "igs"], kind: "brep" },
   { l: "BREP (OpenCASCADE)", ext: ["brep", "brp"], kind: "brep" },
   { l: "FreeCAD belgesi", ext: ["fcstd"], kind: "brep" },
+  { l: "SolidWorks parça ve montaj", ext: ["sldprt", "sldasm"], kind: "brep" },
+  { l: "CATIA V5 parça", ext: ["catpart"], kind: "brep" },
+  { l: "NX parça ve montaj", ext: ["prt"], kind: "brep" },
+  { l: "Inventor, Solid Edge, Rhino", ext: ["ipt", "iam", "par", "psm", "asm", "3dm"], kind: "brep" },
+  { l: "Parasolid ve ACIS", ext: ["x_t", "x_b", "xmt_txt", "xmt_bin", "sat", "sab"], kind: "brep" },
   { l: "Üçgen ağ (mesh)", ext: MESH_EXT, kind: "mesh" },
 ];
 export const extOf = (n) => n.split(".").pop().toLowerCase();
 export const kindOf = (name) => OPENS.find((f) => f.ext.includes(extOf(name)))?.kind;
 export const IMPORT_ACCEPT = OPENS.flatMap((f) => f.ext).map((e) => `.${e}`).join(",");
+// Files of closed programs, read on the server; an assembly among them needs its part files with it
+const NATIVE = ["sldprt", "sldasm", "catpart", "prt", "ipt", "iam", "par", "psm", "asm", "3dm", "x_t", "x_b", "xmt_txt", "xmt_bin", "sat", "sab"];
+export const isNative = (name) => NATIVE.includes(extOf(name));
+export const mayHoldParts = (name) => ["sldasm", "iam", "asm", "prt"].includes(extOf(name));
 export const isPicture = (name) => kindOf(name) === "image";
 
 // Files of other programs that keep their contents to themselves: what to do instead
 export const CLOSED = {
-  sldprt: "SolidWorks", sldasm: "SolidWorks", slddrw: "SolidWorks", catpart: "CATIA", catproduct: "CATIA", catdrawing: "CATIA", cgr: "CATIA", model: "CATIA V4", prt: "NX ya da Creo", asm: "Creo ya da Solid Edge", par: "Solid Edge", psm: "Solid Edge",
-  ipt: "Inventor", iam: "Inventor", idw: "Inventor", f3d: "Fusion", x_t: "Parasolid", x_b: "Parasolid", xmt_txt: "Parasolid", sat: "ACIS", sab: "ACIS", jt: "JT", "3dm": "Rhino", "3dxml": "3DXML", skp: "SketchUp", z3prt: "ZW3D", z3asm: "ZW3D", z3: "ZW3D",
+  slddrw: "SolidWorks", catproduct: "CATIA", catdrawing: "CATIA", cgr: "CATIA", model: "CATIA V4", idw: "Inventor", f3d: "Fusion", jt: "JT", "3dxml": "3DXML", skp: "SketchUp", z3prt: "ZW3D", z3asm: "ZW3D", z3: "ZW3D",
 };
 const FLAT = { dwf: "DWF", dwfx: "DWF", dgn: "MicroStation DGN" };
 export function refusal(name) {
   const e = extOf(name), app = CLOSED[e];
+  if (e === "catproduct") return "CATIA montajının (.CATProduct) yerleşimi okunamıyor. Parçalarını (.CATPart) tek tek açabilir ya da montajı CATIA'da STEP (.stp) olarak kaydedip yerleşimiyle açabilirsiniz.";
   if (app) return `.${e} (${app}) dosyaları henüz doğrudan açılmıyor. Kendi programında ${/drw$|drawing$|^idw$/.test(e) ? "DWG ya da DXF" : "STEP (.stp)"} olarak kaydedip o dosyayı açın; STEP'te parça ve montaj yerleşimi korunur.`;
   if (FLAT[e]) return `.${e} (${FLAT[e]}) dosyaları açılmıyor. DWG, DXF ya da PDF olarak kaydedip o dosyayı açın.`;
   return `Desteklenmeyen biçim: .${e}`;

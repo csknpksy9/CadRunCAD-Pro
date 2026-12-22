@@ -60,6 +60,6 @@ test("point lists", () => {
 
 test("OFF and names of files", () => {
   expect(parseOFF("OFF\n4 1 0\n0 0 0\n1 0 0\n1 1 0\n0 1 0\n4 0 1 2 3 255 0 0\n")).toHaveLength(18);
-  expect(kindOf("a.b.DWT")).toBe("drawing"); expect(kindOf("part.SLDPRT")).toBeUndefined();
-  expect(refusal("part.SLDPRT")).toMatch("STEP"); expect(refusal("x.CATDrawing")).toMatch("DWG"); expect(IMPORT_ACCEPT).toMatch(".fcstd");
+  expect(kindOf("a.b.DWT")).toBe("drawing"); expect(kindOf("part.SLDPRT")).toBe("brep"); expect(kindOf("a.CATProduct")).toBeUndefined();
+  expect(refusal("a.CATProduct")).toMatch("STEP"); expect(refusal("x.CATDrawing")).toMatch("DWG"); expect(IMPORT_ACCEPT).toMatch(".fcstd");
 });

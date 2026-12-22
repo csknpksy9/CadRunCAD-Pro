@@ -3,10 +3,12 @@ from pathlib import Path
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 ROOT = Path(SPECPATH).parent
+reader = [(str(p), "bin") for p in (ROOT / "backend" / "bin").glob("cadmpeg*")]  # from backend/cadmpeg.sh; without it SolidWorks, CATIA and NX files do not open
 a = Analysis(
     [str(ROOT / "desktop" / "main.py")],
     pathex=[str(ROOT / "backend")],
-    datas=[(str(ROOT / "frontend" / "build"), "frontend/build"), (str(ROOT / "backend" / "native"), "native"), (str(ROOT / "LICENSE"), "."), *collect_data_files("pdfminer")],
+    binaries=reader,
+    datas=[(str(ROOT / "frontend" / "build"), "frontend/build"), (str(ROOT / "backend" / "native"), "native"), (str(ROOT / "LICENSE"), "."), (str(ROOT / "backend" / "cadmpeg-LICENSE"), "."), *collect_data_files("pdfminer")],
     hiddenimports=["server", "cad_engine", "clerk_auth", *collect_submodules("uvicorn")],
     excludes=["tkinter", "matplotlib", "IPython", "pytest", "PyQt5", "PyQt6", "PySide6"],
 )
