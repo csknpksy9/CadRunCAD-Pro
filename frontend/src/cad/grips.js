@@ -1,5 +1,5 @@
 // Grip definitions: each grip has a position and a function producing the edited entity.
-import { add, sub, mid, dist, ang, polar, span, mTranslate, transform, ellipseAt, ellipseOpen, curveOf, curveParam } from "./geom";
+import { add, sub, mid, dist, ang, polar, span, mTranslate, transform, ellipseAt, ellipseOpen, curveOf, curveParam, imageCorners } from "./geom";
 
 const mv = (e, from) => (p) => transform(e, mTranslate(p[0] - from[0], p[1] - from[1]));
 
@@ -30,6 +30,7 @@ export function gripsOf(e) {
     ];
     case "dim": return [e.p1 && { p: e.p1, to: (p) => ({ ...e, p1: p }) }, e.p2 && { p: e.p2, to: (p) => ({ ...e, p2: p }) }, { p: e.off, to: (p) => ({ ...e, off: p }) }].filter(Boolean);
     case "xline": case "ray": return [{ p: e.p, to: (p) => ({ ...e, p }) }, { p: add(e.p, e.dir), to: (p) => ({ ...e, dir: sub(p, e.p).map((v, _, a) => v / (Math.hypot(...a) || 1)) }) }];
+    case "image": return [{ p: e.p, to: mv(e, e.p) }, ...(e.fl ? [] : [{ p: imageCorners(e)[2], to: (p) => { const k = Math.max(0.01, dist(p, e.p) / Math.hypot(e.w, e.h)); return { ...e, w: e.w * k, h: e.h * k }; } }])];
     case "point": case "text": case "insert": case "table": return [{ p: e.p, to: (p) => ({ ...e, p }) }];
     case "viewport": {
       if (e.clip) return [{ p: e.p, to: mv(e, e.p) }, ...e.clip.map((q, i) => ({ p: q, to: (p) => ({ ...e, clip: e.clip.map((x, j) => (j === i ? p : x)) }) }))];

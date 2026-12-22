@@ -1,16 +1,17 @@
 // Extended 2D command set: blocks, groups, clipboard, layer tools, advanced draw/modify/dims, output.
 import { register, run } from "./engine";
 import { getState, setState, setEntities, commit, log, runtime, expandGroups, layerOf, selectable, goSpace } from "./store";
-import { layoutsOf } from "./spaces";
+import { layoutsOf, pack } from "./spaces";
 import {
   uid, add, sub, mul, dist, ang, polar, rad, deg, norm, perp, dot, fmt, TAU, span, normA,
   transform, mTranslate, mRotate, mScale, mMul, samplePts, entLength, entBox, bbox, isClosed, dimGeom, hitDist, segInter, catmull, gctx, eff, colX, polySegs, bulgeOf, distToSeg, distToArc,
 } from "./geom";
 import { num as numText } from "./dims";
 import { explodeEnt, joinEnts } from "./modify";
-import { pointsAlong, setPathLength, setCurveLength, breakPath, pieceAt } from "./paths";
+import { pointsAlong, setPathLength, setCurveLength, breakPath, pieceAt, widthsOf } from "./paths";
 import { curveOf, reverseNurbs, splineNurbs } from "./nurbs";
-import { findBoundary } from "./commands2d";
+import { findBoundary, dimStyle } from "./commands2d";
+import { askAttrs, mergeDefs } from "./commandsDraft";
 import { plot, exportSVG } from "./plot";
 
 const num2 = (v) => numText(v, gctx.prec);
@@ -19,7 +20,7 @@ const byId = (id) => doc().entities.find((e) => e.id === id);
 const mk = (e) => { const d = doc(); return { id: uid(), layer: d.currentLayer, color: d.curColor || "BYLAYER", ...(d.curLw ? { lw: d.curLw } : {}), ...e }; };
 const addEnts = (...es) => setEntities((l) => [...l, ...es.map(mk)]);
 const replace = (map) => setEntities((l) => l.map((e) => map[e.id] || e));
-const opts = (s) => s.split(" ").map((x) => { const [key, label] = x.split(":"); return { key, label }; });
+const opts = (s) => s.split(" ").map((x) => { const [key, label] = x.split(":"); return { key, label: label.replace(/_/g, " ") }; });
 const setDoc = (patch) => commit((d) => ({ ...d, ...(typeof patch === "function" ? patch(d) : patch) }));
 
 function* pt(msg, o = {}) { const r = yield { kind: "point", msg, ...o }; return r.type === "point" ? r.p : null; }
@@ -66,12 +67,26 @@ function cloud(poly, arc) {
   return out;
 }
 register("REVCLOUD", function* () {
-  const arc = (yield* num("Yay uzunluğu", 10)) || 10;
-  const a = yield* pt("İlk köşe (dikdörtgen bulut)");
-  if (!a) return;
-  const R = (c) => [a, [c[0], a[1]], c, [a[0], c[1]]];
-  const b = yield* pt("Karşı köşe", { base: a, preview: (c) => [{ type: "polyline", closed: true, pts: cloud(R(c), arc) }] });
-  if (b) addEnts({ type: "polyline", closed: true, pts: cloud(R(b), arc) });
+  let arc = doc().settings.cloudArc || 10;
+  const R = (a, c) => [a, [c[0], a[1]], c, [a[0], c[1]]], put = (pts) => addEnts({ type: "polyline", closed: true, pts: cloud(pts, arc) });
+  for (;;) {
+    const r = yield { kind: "point", msg: `İlk köşe (yay uzunluğu ${fmt(arc)})`, options: opts("A:Yay_uzunluğu P:Çokgen O:Nesne") };
+    if (r.type === "keyword" && r.key === "A") { arc = (yield* num("Yay uzunluğu", arc)) || arc; const v = arc; setDoc((d) => ({ settings: { ...d.settings, cloudArc: v } })); continue; }
+    if (r.type === "keyword" && r.key === "O") {
+      const q = yield* ent("Buluta çevrilecek kapalı nesneyi seçin"), e = q && byId(q.id);
+      if (!e || !isClosed(e)) return log("Kapalı bir nesne seçin", "err");
+      const P = samplePts(e).slice(0, -1), n = Math.max(3, Math.round(entLength(e) / arc)), pts = e.type === "polyline" && !e.bulges ? e.pts : Array.from({ length: n }, (_, i) => P[Math.floor((i * P.length) / n)]);
+      return setEntities((l) => l.map((x) => (x.id === e.id ? { ...mk({ type: "polyline", closed: true, pts: cloud(pts, arc) }), id: e.id, layer: e.layer, color: e.color } : x)));
+    }
+    if (r.type === "keyword") {
+      const pts = [];
+      for (;;) { const p = yield* pt("Köşe (Enter ile bitir)", { base: pts[pts.length - 1], preview: (c) => (pts.length > 1 ? [{ type: "polyline", closed: true, pts: cloud([...pts, c], arc) }] : []) }); if (!p) break; pts.push(p); }
+      return pts.length > 2 ? put(pts) : undefined;
+    }
+    if (r.type !== "point") return;
+    const b = yield* pt("Karşı köşe", { base: r.p, preview: (c) => [{ type: "polyline", closed: true, pts: cloud(R(r.p, c), arc) }] });
+    return b ? put(R(r.p, b)) : undefined;
+  }
 }, { alias: ["REVBULUT", "BULUT"] });
 
 register("DIVIDE", function* () {
@@ -133,11 +148,24 @@ register("TEXTEDIT", function* () {
   const e = r && byId(r.id);
   if (!e) return;
   if (e.type === "table") return log("Tablo hücreleri için TABLEDIT kullanın veya hücreye çift tıklayın", "warn");
-  if (!["text", "dim", "leader"].includes(e.type)) return log("Metin, ölçü veya kılavuz seçin", "err");
-  const cur = e.type === "dim" ? e.text || "<>" : e.text;
-  const t = yield* txt("Yeni metin (| = yeni satır)", cur);
-  if (t != null) replace({ [e.id]: { ...e, text: e.type === "text" ? t.split("|").join("\n") : t } });
+  if (!["text", "dim", "leader", "attdef"].includes(e.type)) return log("Metin, ölçü veya kılavuz seçin", "err");
+  setState({ dialog: "text", editId: e.id, textDraft: null });
 }, { alias: ["ED", "DDEDIT", "METINDUZENLE"] });
+register("TABLEMODIFY", function* () {
+  const r = yield* ent("Tabloda bir hücreye tıklayın"), e = r && byId(r.id);
+  if (e?.type !== "table") return log("Bir tablo seçin", "err");
+  const t = eff(e), j = Math.max(0, Array.from({ length: e.cols }, (_, k) => k).findIndex((k) => r.p[0] - e.p[0] < colX(t, k + 1))), i = Math.max(0, Math.min(e.rows - 1, Math.floor((e.p[1] - r.p[1]) / t.rh)));
+  const o = yield { kind: "point", msg: `Satır ${i + 1}, sütun ${j + 1}`, options: opts("RA:Alta_satır RD:Satırı_sil CA:Sağa_sütun CD:Sütunu_sil CW:Sütun_genişliği RH:Satır_yüksekliği") };
+  if (o.type !== "keyword") return;
+  const cells = Array.from({ length: e.rows }, (_, a) => Array.from({ length: e.cols }, (_, b) => e.cells?.[a]?.[b] || "")), cws = e.cws || Array(e.cols).fill(e.cw), n = { ...e, cws };
+  if (o.key === "RA") { cells.splice(i + 1, 0, Array(e.cols).fill("")); n.rows++; }
+  if (o.key === "RD" && e.rows > 1) { cells.splice(i, 1); n.rows--; }
+  if (o.key === "CA") { cells.forEach((c) => c.splice(j + 1, 0, "")); n.cws = [...cws.slice(0, j + 1), cws[j], ...cws.slice(j + 1)]; n.cols++; }
+  if (o.key === "CD" && e.cols > 1) { cells.forEach((c) => c.splice(j, 1)); n.cws = cws.filter((_, k) => k !== j); n.cols--; }
+  if (o.key === "CW") { const w = yield* num("Genişlik (mm)", cws[j]); if (w > 0) n.cws = cws.map((x, k) => (k === j ? w : x)); }
+  if (o.key === "RH") { const h = yield* num("Satır yüksekliği (mm)", e.rh); if (h > 0) n.rh = h; }
+  replace({ [e.id]: { ...n, cells } });
+}, { alias: ["TABLODUZENLE"] });
 
 // ---------- DIMENSIONS ----------
 const lastDim = () => [...doc().entities].reverse().find((e) => e.type === "dim" && (e.kind === "linear" || e.kind === "aligned"));
@@ -164,10 +192,9 @@ register("DIMBASELINE", () => dimChain(true), { alias: ["DBA", "DIMBASE"] });
 register("DIMORDINATE", function* () {
   const p = yield* pt("Detay noktasını belirtin");
   if (!p) return;
-  const th = doc().settings.dimtxt;
-  const q = yield* pt("Kılavuz bitiş noktası", { base: p, preview: (c) => [{ type: "leader", anno: true, pts: [p, c], text: Math.abs(c[0] - p[0]) > Math.abs(c[1] - p[1]) ? num2(p[1]) : num2(p[0]), th }] });
+  const q = yield* pt("Kılavuz bitiş noktası", { base: p, preview: (c) => [{ type: "leader", anno: true, pts: [p, c], text: Math.abs(c[0] - p[0]) > Math.abs(c[1] - p[1]) ? num2(p[1]) : num2(p[0]), ...dimStyle() }] });
   if (!q) return;
-  addEnts({ type: "leader", anno: true, pts: [p, q], text: Math.abs(q[0] - p[0]) > Math.abs(q[1] - p[1]) ? num2(p[1]) : num2(p[0]), th });
+  addEnts({ type: "leader", anno: true, pts: [p, q], text: Math.abs(q[0] - p[0]) > Math.abs(q[1] - p[1]) ? num2(p[1]) : num2(p[0]), ...dimStyle() });
 }, { alias: ["DOR", "DIMORD"] });
 
 register("DIMCENTER", function* () {
@@ -228,7 +255,7 @@ register("ALIGN", function* () {
 // Reversed polylines keep their arcs: piece i becomes piece n-2-i (or wraps for closed ones) with the opposite bulge.
 export function reversePts(e) {
   const n = e.pts.length, b = e.bulges;
-  return { ...e, pts: [...e.pts].reverse(), ...(b ? { bulges: e.pts.map((_, i) => -(b[(2 * n - 2 - i) % n] || 0)) } : {}) };
+  return { ...e, pts: [...e.pts].reverse(), ...(e.wd ? { wd: polySegs(e).map((_, i) => widthsOf(e, i)).reverse().map(([a, c]) => [c, a]) } : {}), ...(b ? { bulges: e.pts.map((_, i) => -(b[(2 * n - 2 - i) % n] || 0)) } : {}) };
 }
 register("REVERSE", function* () {
   const ids = yield* sel();
@@ -243,6 +270,7 @@ register("REVERSE", function* () {
   log(`${Object.keys(map).length} nesnenin yönü ters çevrildi`);
 }, {});
 
+const segGap = (s, p) => (s.t === "line" ? distToSeg(p, s.a, s.b) : distToArc(p, s));
 register("PEDIT", function* () {
   const r = yield* ent("Çoklu çizgi seçin");
   let e = r && byId(r.id);
@@ -250,13 +278,21 @@ register("PEDIT", function* () {
   if (e.type === "line") { e = { ...e, type: "polyline", pts: [e.p1, e.p2], closed: false }; delete e.p1; delete e.p2; replace({ [e.id]: e }); log("Çizgi çoklu çizgiye dönüştürüldü"); }
   if (e.type !== "polyline" && e.type !== "spline") return log("Çoklu çizgi seçin", "err");
   for (;;) {
-    const o = yield { kind: "point", msg: "Seçenek", options: opts(`${e.closed ? "O:Aç" : "C:Kapat"} J:Birleştir S:Spline D:Düzleştir R:TersÇevir`) };
+    const cur0 = byId(e.id);
+    const o = yield { kind: "point", msg: "Seçenek", options: opts(`${e.closed ? "O:Aç" : "C:Kapat"} J:Birleştir S:Spline D:Düzleştir R:TersÇevir W:Genişlik${cur0.pts.length > 2 ? " A:Köşe_ekle X:Köşe_sil" : ""}`) };
     if (o.type !== "keyword") return;
     const cur = byId(e.id);
     if (o.key === "C" || o.key === "O") e = { ...cur, closed: o.key === "C" };
     else if (o.key === "S") e = { ...cur, type: "spline" };
     else if (o.key === "D") e = { ...cur, type: "polyline" };
     else if (o.key === "R") e = reversePts(cur);
+    else if (o.key === "W") { const w = yield* num("Bütün parçaların genişliği", cur.wd?.[0]?.[0] || 0); e = { ...cur, wd: w > 0 ? [[w, w]] : undefined }; }
+    else if (o.key === "A" || o.key === "X") {
+      const p = yield* pt(o.key === "A" ? "Yeni köşenin yeri" : "Silinecek köşeye yakın tıklayın");
+      if (!p) continue;
+      const P = cur.pts, B = cur.bulges || P.map(() => 0), S = polySegs(cur), i = o.key === "X" ? P.reduce((b, q, k) => (dist(q, p) < dist(P[b], p) ? k : b), 0) : S.reduce((b, q, k) => (segGap(q, p) < segGap(S[b], p) ? k : b), 0);
+      e = o.key === "X" ? { ...cur, pts: P.filter((_, k) => k !== i), bulges: cur.bulges && B.filter((_, k) => k !== i) } : { ...cur, pts: [...P.slice(0, i + 1), p, ...P.slice(i + 1)], bulges: cur.bulges && [...B.slice(0, i), 0, 0, ...B.slice(i + 1)] };
+    }
     else if (o.key === "J") {
       const ids = yield* sel("Birleştirilecek çizgileri seçin", { fresh: true });
       if (!ids) continue;
@@ -326,12 +362,14 @@ register("MATCHPROP", function* () {
   const r = yield* ent("Kaynak nesneyi seçin");
   const src = r && byId(r.id);
   if (!src) return;
-  const P = { layer: src.layer, color: src.color, ltype: src.ltype, lw: src.lw, ...(src.h ? { h: src.h } : {}), ...(src.th ? { th: src.th } : {}) };
+  const P = { layer: src.layer, color: src.color, ltype: src.ltype, lw: src.lw, lts: src.lts, tr: src.tr, ...(src.h ? { h: src.h } : {}), ...(src.th ? { th: src.th } : {}) };
+  const same = { text: ["h", "st", "wrap"], dim: ["th", "ds", "prec", "arrow"], leader: ["th", "ds", "arrow"], hatch: ["pattern", "scale", "angle", "pat", "grad"], polyline: ["wd"], viewport: ["scale"] };
   for (;;) {
-    const t = yield* ent("Hedef nesneyi seçin (Enter ile bitir)");
-    if (!t) return;
-    const e = byId(t.id);
-    replace({ [e.id]: { ...e, layer: P.layer, color: P.color, ltype: P.ltype, lw: P.lw, ...(e.type === "text" && P.h ? { h: P.h } : {}), ...((e.type === "dim" || e.type === "leader") && P.th ? { th: P.th } : {}) } });
+    const t = yield { kind: "entity", msg: "Hedef nesneyi seçin (Enter ile bitir)", options: opts("S:Topluca_seç") };
+    let ids = t.type === "entity" ? [t.id] : null;
+    if (t.type === "keyword") { ids = yield* sel(undefined, { fresh: true }); setState({ selection: [] }); }
+    if (!ids) return;
+    setEntities((l) => l.map((e) => (!ids.includes(e.id) ? e : { ...e, layer: P.layer, color: P.color, ltype: P.ltype, lw: P.lw, lts: P.lts, tr: P.tr, ...(e.type === src.type ? Object.fromEntries((same[e.type] || []).map((k) => [k, src[k]])) : {}) })));
   }
 }, { alias: ["MA", "PAINTER", "OZELLIKESLE"] });
 
@@ -355,34 +393,41 @@ register("BLOCK", function* () {
 }, { alias: ["B", "BMAKE", "BLOK"] });
 
 register("INSERT", function* () {
-  const names = Object.keys(doc().blocks || {});
+  const names = Object.keys(doc().blocks || {}).filter((n) => n[0] !== "*");
   if (!names.length) return log("Tanımlı blok yok. Önce BLOCK ile blok oluşturun.", "err");
   log(`Bloklar: ${names.join(", ")}`);
-  const name = (yield* txt("Eklenecek blok adı", names[names.length - 1]))?.trim();
+  const given = runtime.insertName; runtime.insertName = null;
+  const name = given && names.includes(given) ? given : (yield* txt("Eklenecek blok adı", names[names.length - 1]))?.trim();
   if (!name || !doc().blocks[name]) return name && log(`"${name}" bulunamadı`, "err");
   const mkI = (p, s = 1, r = 0) => ({ type: "insert", name, p, sx: s, sy: s, rot: r });
   const p = yield* pt("Ekleme noktası", { preview: (c) => [mkI(c)] });
   if (!p) return;
-  const s = (yield* num("Ölçek", 1)) || 1;
-  const r = (yield* num("Döndürme açısı", 0)) || 0;
-  addEnts(mkI(p, s, rad(r)));
+  const q = yield { kind: "number", msg: "Ölçek <1>", options: opts("XY:Ayrı_X_ve_Y") };
+  let sx = q.type === "number" ? q.v || 1 : 1, sy = sx;
+  if (q.type === "keyword") { sx = (yield* num("X ölçeği (eksi: ayna)", 1)) || 1; sy = (yield* num("Y ölçeği", sx)) || 1; }
+  const a = yield { kind: "point", msg: "Döndürme açısı <0>", base: p, acceptNumber: true, preview: (c) => [{ ...mkI(p, sx, ang(p, c)), sy }] };
+  const attrs = yield* askAttrs(name);
+  addEnts({ ...mkI(p, sx, a.type === "number" ? rad(a.v) : a.type === "point" ? ang(p, a.p) : 0), sy, ...(Object.keys(attrs).length ? { attrs } : {}) });
 }, { alias: ["I", "DDINSERT", "EKLE"] });
 
 register("BURST", function* () {
   const ids = yield* sel("Patlatılacak blokları seçin");
   if (!ids) return;
-  setEntities((l) => l.flatMap((e) => (ids.includes(e.id) && e.type === "insert" ? explodeEnt(e) : [e])));
+  setEntities((l) => l.flatMap((e) => (ids.includes(e.id) && e.type === "insert" ? explodeEnt(e, true) : [e])));
   setState({ selection: [] });
 }, {});
 
 register("PURGE", () => {
-  const d = doc(), usedL = new Set(d.entities.map((e) => e.layer)), usedB = new Set(d.entities.filter((e) => e.type === "insert").map((e) => e.name));
-  Object.values(d.blocks || {}).forEach((b) => b.entities.forEach((e) => { usedL.add(e.layer); if (e.type === "insert") usedB.add(e.name); }));
-  const layers = d.layers.filter((l) => l.name === "0" || l.name === d.currentLayer || usedL.has(l.name));
-  const blocks = Object.fromEntries(Object.entries(d.blocks || {}).filter(([n]) => usedB.has(n)));
-  const nl = d.layers.length - layers.length, nb = Object.keys(d.blocks || {}).length - Object.keys(blocks).length;
-  setDoc({ layers, blocks });
-  log(`Temizlendi: ${nl} katman, ${nb} blok`, "result");
+  const d = doc(), all = pack(d), lists = [all.entities, ...(all.layouts || []).map((l) => l.entities || [])], usedB = new Set(), seen = [];
+  const walk = (l) => l.forEach((e) => { seen.push(e); if (e.type === "insert" && !usedB.has(e.name) && all.blocks[e.name]) { usedB.add(e.name); walk(all.blocks[e.name].entities); } });
+  lists.forEach(walk);
+  const has = (k) => new Set(seen.map((e) => e[k]).filter(Boolean)), L = has("layer"), T = new Set([...has("ltype"), ...d.layers.map((l) => l.ltype)]), St = has("st"), Ds = has("ds");
+  if (d.space?.kind === "block") usedB.add(d.space.name);
+  const keep = (o, f) => Object.fromEntries(Object.entries(o || {}).filter(([n]) => f(n))), n = (o) => Object.keys(o || {}).length;
+  const layers = d.layers.filter((l) => l.name === "0" || l.name === d.currentLayer || L.has(l.name));
+  const blocks = keep(d.blocks, (k) => usedB.has(k)), ltypes = keep(d.ltypes, (k) => T.has(k)), styles = keep(d.styles, (k) => St.has(k) || k === d.curStyle), dimstyles = keep(d.dimstyles, (k) => Ds.has(k) || k === d.curDim);
+  setDoc({ layers, blocks, ltypes, styles, dimstyles });
+  log(`Temizlendi: ${d.layers.length - layers.length} katman, ${n(d.blocks) - n(blocks)} blok, ${n(d.ltypes) - n(ltypes)} çizgi tipi, ${n(d.styles) + n(d.dimstyles) - n(styles) - n(dimstyles)} stil`, "result");
 }, { alias: ["PU", "TEMIZLE"] });
 
 register("GROUP", function* () {
@@ -405,7 +450,8 @@ register("UNGROUP", function* () {
 function copyToClip(ids, base) {
   const ents = ids.map(byId).filter(Boolean);
   const b = bbox(ents.flatMap((e) => { const q = entBox(e); return [[q[0], q[1]], [q[2], q[3]]]; }));
-  runtime.clip = { ents, base: base || [b[0], b[1]] };
+  const d = doc();
+  runtime.clip = { ents, base: base || [b[0], b[1]], blocks: d.blocks, layers: d.layers, styles: d.styles, dimstyles: d.dimstyles, ltypes: d.ltypes };
   log(`${ents.length} nesne panoya kopyalandı`);
 }
 register("COPYCLIP", function* () { const ids = yield* sel(); if (ids) { copyToClip(ids); setState({ selection: [] }); } }, { alias: ["KOPYALA2"] });
@@ -417,18 +463,34 @@ register("CUTCLIP", function* () {
   setEntities((l) => l.filter((e) => !ids.includes(e.id)));
   setState({ selection: [] });
 }, { alias: ["KES"] });
+register("PASTEBLOCK", function* () {
+  const c = runtime.clip;
+  if (!c) return log("Pano boş", "warn");
+  const p = yield* pt("Ekleme noktası", { preview: (q) => c.ents.map((e) => transform(e, mTranslate(q[0] - c.base[0], q[1] - c.base[1]))) });
+  if (!p) return;
+  let i = 1; while (doc().blocks[`Blok${i}`]) i++;
+  setDoc((d) => ({ blocks: { ...d.blocks, [`Blok${i}`]: { base: c.base, entities: c.ents } } }));
+  addEnts({ type: "insert", name: `Blok${i}`, p, sx: 1, sy: 1, rot: 0 });
+}, { alias: ["BLOKYAPISTIR"] });
 register("PASTECLIP", function* () {
   const c = runtime.clip;
   if (!c) return log("Pano boş", "warn");
   const at = (p) => c.ents.map((e) => ({ ...transform(e, mTranslate(p[0] - c.base[0], p[1] - c.base[1])), id: uid() }));
   const p = yield* pt("Ekleme noktası", { preview: at });
-  if (p) setEntities((l) => [...l, ...at(p)]);
+  if (p) paste(c, at(p));
 }, { alias: ["YAPISTIR"] });
 register("PASTEORIG", () => {
   const c = runtime.clip;
   if (!c) return log("Pano boş", "warn");
-  setEntities((l) => [...l, ...c.ents.map((e) => ({ ...e, id: uid() }))]);
+  paste(c, c.ents.map((e) => ({ ...e, id: uid() })));
 }, {});
+// Block definitions, layers and styles come along when the copy was made in another drawing.
+function paste(c, ents) {
+  const used = new Set(), walk = (l) => l.forEach((e) => { if (e.type === "insert" && !used.has(e.name) && c.blocks[e.name]) { used.add(e.name); walk(c.blocks[e.name].entities); } });
+  walk(ents);
+  const parts = [...ents, ...[...used].flatMap((n) => c.blocks[n].entities)], names = new Set(parts.map((e) => e.layer));
+  commit((d) => { const m = mergeDefs(d, { ...c, blocks: Object.fromEntries([...used].map((n) => [n, c.blocks[n]])), layers: c.layers.filter((l) => names.has(l.name)) }, "kopya"); return { ...m.doc, entities: [...d.entities, ...m.fix(ents)] }; });
+}
 
 // ---------- LAYER TOOLS ----------
 const setLayers = (fn) => setDoc((d) => ({ layers: d.layers.map(fn) }));
@@ -450,8 +512,8 @@ register("LAYOFF", function* () {
     setLayers((l) => (l.name === L ? { ...l, on: false } : l));
     log(`"${L}" katmanı kapatıldı`);
   }
-}, { alias: ["LAYFRZ"] });
-register("LAYON", () => { setLayers((l) => ({ ...l, on: true })); log("Tüm katmanlar açıldı", "result"); }, { alias: ["LAYTHW"] });
+}, {});
+register("LAYON", () => { setLayers((l) => ({ ...l, on: true })); log("Tüm katmanlar açıldı", "result"); }, {});
 register("LAYLCK", function* () { const L = yield* layerOfPick("Kilitlenecek katmandaki nesneyi seçin"); if (L) { setLayers((l) => (l.name === L ? { ...l, locked: true } : l)); log(`"${L}" kilitlendi`); } }, {});
 register("LAYULK", function* () { const L = yield* layerOfPick("Kilidi açılacak katmandaki nesneyi seçin", { locked: true }); if (L) { setLayers((l) => (l.name === L ? { ...l, locked: false } : l)); log(`"${L}" kilidi açıldı`); } }, {});
 register("LAYISO", function* () {

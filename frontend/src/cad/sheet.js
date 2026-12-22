@@ -29,7 +29,7 @@ export function sheetGeom({ paper, orient }) {
   return { W, H, frame: { x: 20, y: 10, w: W - 30, h: H - 20 } };
 }
 
-export const visibleEnts = (doc) => (doc.model || doc.entities).filter((e) => layerShown(layerOf(doc, e.layer)));
+export const visibleEnts = (doc) => (doc.model || doc.entities).filter((e) => !e.hid && layerShown(layerOf(doc, e.layer)));
 
 // Drawing extents in model units when annotations are sized for `scale`.
 export function extentsAt(doc, scale) {

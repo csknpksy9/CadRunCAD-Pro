@@ -60,16 +60,21 @@ const clip = (s, t0, t1) => {
   return { ...s, p1: pointAt(s, t0), p2: pointAt(s, t1), ...(s.cw ? { a0: s.a1 - t1 * S, a1: s.a1 - t0 * S } : { a0: s.a0 + t0 * S, a1: s.a0 + t1 * S }) };
 };
 const nearest = (S, p) => S.reduce((b, s, i) => (segDist(p, s) < segDist(p, S[b]) ? i : b), 0);
+// Start and end width of a polyline piece
+export const widthsOf = (e, i) => e.wd?.[i] || e.wd?.[e.wd.length - 1] || [0, 0];
 // Position on a polyline: piece number plus the fraction of that piece.
 export const paramOf = (e, p) => { const S = polySegs(e), i = nearest(S, p); return i + segT(S[i], p); };
 
 // Open polyline between two positions; on a closed one u1 may run past the start (u1 up to 2n).
 export function subPath(e, u0, u1) {
-  const S = polySegs(e), n = S.length, out = [];
-  for (let i = Math.floor(u0 + 1e-9); i < u1 - 1e-9; i++) out.push(clip(S[i % n], Math.max(0, u0 - i), Math.min(1, u1 - i)));
+  const S = polySegs(e), n = S.length, out = [], wd = [];
+  for (let i = Math.floor(u0 + 1e-9); i < u1 - 1e-9; i++) {
+    if (e.wd) { const [a, b] = widthsOf(e, i % n), at = (t) => a + (b - a) * t; wd.push([at(Math.max(0, u0 - i)), at(Math.min(1, u1 - i))]); }
+    out.push(clip(S[i % n], Math.max(0, u0 - i), Math.min(1, u1 - i)));
+  }
   if (!out.length) return null;
   const bulges = out.map(bulgeOf);
-  return { ...e, id: uid(), closed: false, pts: [out[0].p1, ...out.map((s) => s.p2)], bulges: bulges.some((b) => b) ? bulges : undefined };
+  return { ...e, id: uid(), closed: false, pts: [out[0].p1, ...out.map((s) => s.p2)], bulges: bulges.some((b) => b) ? bulges : undefined, ...(e.wd ? { wd } : {}) };
 }
 
 // Removes the piece of a polyline or curve around the picked point, up to the nearest crossings.

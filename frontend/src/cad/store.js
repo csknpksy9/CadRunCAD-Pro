@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { gctx } from "./geom";
 import { syncDims } from "./assoc";
+import { fieldValue } from "./fields";
 import { settle, paperDims, enter, activeLayout, activeVp, layoutsOf, autoViewport, layoutSheet } from "./spaces";
 
 export const DEFAULT_LAYERS = [
@@ -52,6 +53,7 @@ export function setState(patch) {
   state = { ...state, ...(typeof patch === "function" ? patch(state) : patch) };
   if (state.mode === "3d" && state.doc.space) state = { ...state, doc: enter(state.doc, null), selection: [] }; // solids are built from the model
   gctx.blocks = state.doc.blocks || {};
+  gctx.styles = state.doc.styles || {}; gctx.dimstyles = state.doc.dimstyles || {}; gctx.stamp = state.doc; gctx.field = fieldValue;
   const sp = state.doc.space?.kind;
   state.space = sp === "layout" || sp === "vp" ? "layout" : "model";
   gctx.anno = sp === "layout" ? 1 : 1 / (activeVp(state.doc)?.scale || state.doc.sheet?.scale || 1);
@@ -115,7 +117,7 @@ export function setSheet(patch) {
 export const entColor = (doc, e) => (e.color && e.color !== "BYLAYER" ? e.color : layerOf(doc, e.layer).color);
 
 // Objects the user can pick: on a visible, unlocked layer.
-export const selectable = () => state.doc.entities.filter((e) => { const l = layerOf(state.doc, e.layer); return layerShown(l) && !l.locked; });
+export const selectable = () => state.doc.entities.filter((e) => { const l = layerOf(state.doc, e.layer); return !e.hid && layerShown(l) && !l.locked; });
 
 export function expandGroups(ids) {
   const ents = state.doc.entities, set = new Set(ids);

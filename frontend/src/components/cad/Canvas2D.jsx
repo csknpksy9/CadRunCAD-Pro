@@ -9,7 +9,7 @@ import { drawSheetFurniture, sheetGeom } from "@/cad/sheet";
 import { activeLayout, activeVp, layoutEnts, layoutSheet, modelEnts, patchVp, vpToModel, vpToPaper } from "@/cad/spaces";
 import { boxOf, snapPoints, entInter, perpFoot, tangentPts, hitDist, dist, ang, polar, rad, deg, fmt, segs, segInter, samplePts, bbox, pointInPoly, isClosed, polyArea, add, sub, mul, dot, cross, norm } from "@/cad/geom";
 
-const visible = (doc) => doc.entities.filter((e) => layerShown(layerOf(doc, e.layer)));
+const visible = (doc) => doc.entities.filter((e) => !e.hid && layerShown(layerOf(doc, e.layer)));
 const endless = (e) => e.type === "xline" || e.type === "ray";
 
 function gridStep(scale) {
@@ -273,7 +273,7 @@ export const Canvas2D = () => {
     const back = () => { const b = (S.back || []).pop(); if (!b || b[0] !== S.key) return false; [, S.cx, S.cy, S.scale] = b; redraw(); return true; };
     const place = () => ({ key: S.key, cx: S.cx, cy: S.cy, scale: S.scale });
     const restore = (p) => { remember(); S.cx = p.cx; S.cy = p.cy; S.scale = p.scale; redraw(); };
-    const self = { fit, redraw, zoom, pan, window: window_, back, place, restore, scaleTo: (k) => zoom(k / view().scale) };
+    const self = { fit, redraw, refresh: () => { S.sig = null; redraw(); }, zoom, pan, window: window_, back, place, restore, scaleTo: (k) => zoom(k / view().scale) };
     runtime.view2d = self;
     canvas.addEventListener("mouseenter", () => { runtime.view2d = self; });
 
@@ -341,7 +341,7 @@ export const Canvas2D = () => {
         onMove(ev);
         return respond(pr.kind === "point3d" ? { type: "point3d", p: [...S.world, 0] } : { type: "point", p: S.world });
       }
-      if (pr?.kind === "entity") { const e = pickEnt(w, pr.locked); if (e) respond({ type: "entity", id: e.id, p: w }); return; }
+      if (pr?.kind === "entity") { const e = pickEnt(w, pr.locked); if (e) respond({ type: "entity", id: e.id, p: w, shift: ev.shiftKey }); return; }
       if (pr && pr.kind !== "select") return;
       if (S.win) return finishWindow(m);
       if (!pr && s.selection.length && !ev.shiftKey) {

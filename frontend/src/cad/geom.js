@@ -1,5 +1,5 @@
 // 2D geometry kernel: entity sampling, hit-testing, transforms, intersections, snaps.
-import { textWidth } from "./font";
+import { styledWidth } from "./font";
 import { linearDir } from "./dims";
 import { annoGeom, isAnno, arrowPoly } from "./symbols";
 import { nurbsPts, splineNurbs, ellipseAt, ellipseOpen, ellipseEnd, curveOf, curveParam, curveLength } from "./nurbs";
@@ -29,18 +29,30 @@ export const fmt = (v, d = 4) => (Math.abs(v) < 1e-10 ? 0 : +v.toFixed(d)).toStr
 
 // Document context (set by the store on every document change): block definitions, `anno` = model units per
 // paper millimetre at the drawing scale (10 at 1:10), and the decimal sign and precision of dimensions.
-export const gctx = { blocks: {}, anno: 1, dec: ",", prec: 2 };
+export const gctx = { blocks: {}, anno: 1, dec: ",", prec: 2, styles: {}, dimstyles: {}, field: null, stamp: 0 };
 // Annotative entities store paper sizes; eff() returns them sized for the model at the current scale.
-const ANNO_KEYS = ["h", "th", "cw", "rh", "scale"];
+const ANNO_KEYS = ["h", "th", "cw", "rh", "scale", "exo", "exe"];
 const effCache = new WeakMap();
+const live = (e) => (e.type === "text" ? e.wrap || String(e.text).includes("%<") : e.ds && gctx.dimstyles[e.ds]);
+export const styleOf = (e) => gctx.styles[e.st] || {};
+// Breaks the lines of a paragraph text at its width.
+function wrapped(s, h, w, st) {
+  return s.split("\n").map((l) => l.split(" ").reduce((o, word) => { const t = o.length ? `${o[o.length - 1]} ${word}` : word; if (o.length && styledWidth(t, h, st) > w) o.push(word); else if (o.length) o[o.length - 1] = t; else o.push(t); return o; }, []).join("\n")).join("\n");
+}
+// Besides sizing, eff() applies the dimension style and fills in the fields and line breaks of a text.
 export function eff(e) {
-  if (!e.anno || gctx.anno === 1) return e;
-  const hit = effCache.get(e);
-  if (hit && hit.k === gctx.anno) return hit.n;
-  const n = { ...e, anno: false };
-  for (const k of ANNO_KEYS) if (e[k]) n[k] = e[k] * gctx.anno;
-  if (e.cws) n.cws = e.cws.map((w) => w * gctx.anno);
-  effCache.set(e, { k: gctx.anno, n });
+  const own = live(e);
+  if (!own && (!e.anno || gctx.anno === 1)) return e;
+  const hit = effCache.get(e), stamp = own ? gctx.stamp : 0;
+  if (hit && hit.k === gctx.anno && hit.stamp === stamp) return hit.n;
+  const n = { ...(own && e.type !== "text" ? own : {}), ...(own ? Object.fromEntries(Object.entries(e).filter(([, v]) => v !== undefined)) : e), anno: false, ds: undefined };
+  if (e.anno) for (const k of ANNO_KEYS) if (n[k]) n[k] *= gctx.anno;
+  if (own && e.type === "text") {
+    n.text = String(e.text).replace(/%<(.*?)>%/g, (_, f) => gctx.field?.(f) ?? "####");
+    if (e.wrap) { n.text = wrapped(n.text, n.h, e.wrap, styleOf(e)); n.wrap = undefined; }
+  }
+  if (e.cws && e.anno) n.cws = e.cws.map((w) => w * gctx.anno);
+  effCache.set(e, { k: gctx.anno, stamp, n });
   return n;
 }
 export const mMul = (m1, m2) => [m1[0] * m2[0] + m1[2] * m2[1], m1[1] * m2[0] + m1[3] * m2[1], m1[0] * m2[2] + m1[2] * m2[3], m1[1] * m2[2] + m1[3] * m2[3], m1[0] * m2[4] + m1[2] * m2[5] + m1[4], m1[1] * m2[4] + m1[3] * m2[5] + m1[5]];
@@ -49,15 +61,23 @@ export function expandInsert(e) {
   const b = gctx.blocks?.[e.name];
   if (!b) return [];
   const hit = expCache.get(e);
-  if (hit && hit.b === b) return hit.list;
+  if (hit && hit.b === b && hit.all === gctx.blocks) return hit.list;
   const co = Math.cos(e.rot || 0), si = Math.sin(e.rot || 0), sx = e.sx ?? 1, sy = e.sy ?? 1;
   const m = mMul([co * sx, si * sx, -si * sy, co * sy, e.p[0], e.p[1]], [1, 0, 0, 1, -b.base[0], -b.base[1]]);
-  const list = b.entities.map((c) => {
-    const t = c.type === "insert" ? { ...c, p: apply(m, c.p), rot: (c.rot || 0) + (e.rot || 0), sx: (c.sx ?? 1) * sx, sy: (c.sy ?? 1) * sy } : transform(c, m);
+  const even = Math.abs(Math.abs(sx) - Math.abs(sy)) < 1e-9 * Math.abs(sx);
+  const parts = b.entities.flatMap((c) => {
+    if (c.type === "attdef") { // shows the value given to this insert
+      const text = e.attrs?.[c.tag] ?? c.def ?? "";
+      return c.inv || !String(text).trim() ? [] : [{ ...c, type: "text", text }];
+    }
+    return c.type === "insert" && !even ? expandInsert(c) : [c]; // unequal scaling reaches the parts of nested blocks
+  });
+  const list = parts.map((c) => {
+    const t = transform(c, m);
     const byBlock = c.layer === "0" || !c.layer;
     return { ...t, id: `${e.id}:${c.id}`, layer: byBlock ? e.layer : c.layer, color: (!c.color || c.color === "BYLAYER") && byBlock ? e.color : c.color === "BYBLOCK" ? e.color : c.color };
   });
-  expCache.set(e, { b, list });
+  expCache.set(e, { b, all: gctx.blocks, list });
   return list;
 }
 // Left edge of column j; `cws` holds individual column widths where a table has them.
@@ -177,6 +197,8 @@ export function samplePts(ent) {
     case "point": return [e.p];
     case "viewport": return [...vpOutline(e), vpOutline(e)[0]];
     case "text": return textBox(e);
+    case "attdef": return textBox({ ...e, text: e.tag });
+    case "image": return [...imageCorners(e), e.p];
     case "hatch": return e.loops.flat();
     case "xline": case "ray": return [e.p];
     case "insert": { const l = expandInsert(e).flatMap(samplePts); return l.length ? l : [e.p]; }
@@ -190,9 +212,11 @@ export function samplePts(ent) {
   }
 }
 
+// Lower left, lower right, upper right, upper left; fl = mirrored
+export const imageCorners = (e) => [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y]) => { const a = e.rot || 0, u = x * e.w, v = (e.fl ? -y : y) * e.h; return [e.p[0] + u * Math.cos(a) - v * Math.sin(a), e.p[1] + u * Math.sin(a) + v * Math.cos(a)]; });
 export function textBox(ent) {
   const e = eff(ent), lines = String(e.text || "").split("\n");
-  const w = textWidth(e.text || "", e.h), x0 = { center: -w / 2, right: -w }[e.align] || 0, y0 = -(lines.length - 1) * e.h * 1.4;
+  const w = styledWidth(e.text || "", e.h, styleOf(e)), x0 = { center: -w / 2, right: -w }[e.align] || 0, y0 = -(lines.length - 1) * e.h * 1.4;
   const c = Math.cos(e.rot || 0), s = Math.sin(e.rot || 0);
   return [[x0, y0], [x0 + w, y0], [x0 + w, e.h], [x0, e.h]].map(([x, y]) => [e.p[0] + x * c - y * s, e.p[1] + x * s + y * c]);
 }
@@ -279,7 +303,10 @@ export function pointInPoly(p, poly) {
 
 export function hitDist(e, p) {
   if (e.type === "point") return dist(p, e.p);
+  if (e.type === "attdef") return hitDist({ ...e, type: "text", text: e.tag }, p);
+  if (e.type === "image") { const c = imageCorners(e); return pointInPoly(p, c) ? 0 : Math.min(...c.map((q, i) => distToSeg(p, q, c[(i + 1) % 4]))); }
   if (e.type === "text") return pointInPoly(p, textBox(e)) ? 0 : Math.min(...textBox(e).map((q) => dist(q, p)));
+  if (e.type === "insert" && e.clip && !pointInPoly(p, e.clip)) return Infinity;
   if (e.type === "hatch") return e.loops.reduce((n, l) => n ^ pointInPoly(p, l), 0) ? 0 : Infinity;
   if (e.type === "insert") return Math.min(dist(p, e.p) + 1e-6, ...expandInsert(e).map((c) => hitDist(c, p)));
   let best = Infinity;
@@ -349,7 +376,10 @@ export function transform(e, m) {
   if (e.type === "viewport") Object.assign(n, { w: e.w * s, h: e.h * s });
   if (e.loops) n.loops = e.loops.map((l) => l.map(P));
   if (e.dir) n.dir = norm(sub(P(add(e.p, e.dir)), n.p));
-  if (e.type === "insert") Object.assign(n, { rot: (e.rot || 0) + rot, sx: (e.sx ?? 1) * s, sy: (e.sy ?? 1) * s * (det < 0 ? -1 : 1) });
+  if (e.type === "image") Object.assign(n, { w: e.w * s, h: e.h * s, rot: det < 0 ? rot - (e.rot || 0) : (e.rot || 0) + rot, fl: det < 0 ? !e.fl : e.fl });
+  if (e.wd) n.wd = e.wd.map((q) => q.map((x) => x * s));
+  if (e.brk) n.brk = e.brk.map(P);
+  if (e.type === "insert") Object.assign(n, { rot: det < 0 ? rot - (e.rot || 0) : (e.rot || 0) + rot, sx: (e.sx ?? 1) * s, sy: (e.sy ?? 1) * s * (det < 0 ? -1 : 1) });
   if (e.type === "table") Object.assign(n, { cw: e.cw * s, rh: e.rh * s, h: e.h * s, ...(e.cws ? { cws: e.cws.map((w) => w * s) } : {}) });
   if (e.tOff) n.tOff = sub(P(e.tOff), P([0, 0]));
   if (e.type === "dim" && e.kind === "linear" && e.rotated != null) {
@@ -372,7 +402,7 @@ export function transform(e, m) {
     const ax = sub(P(polar(e.c, e.rx, e.rot || 0)), n.c);
     Object.assign(n, { rx: e.rx * s, ry: e.ry * s, rot: Math.atan2(ax[1], ax[0]) }, ellipseOpen(e) && det < 0 ? { t0: -e.t1, t1: -e.t0 } : {});
   }
-  if (e.type === "text") Object.assign(n, { h: e.h * s, rot: (e.rot || 0) + (det < 0 ? 0 : rot) });
+  if (e.type === "text" || e.type === "attdef") Object.assign(n, { h: e.h * s, ...(e.wrap ? { wrap: e.wrap * s } : {}), rot: (e.rot || 0) + (det < 0 ? 0 : rot) });
   return n;
 }
 
@@ -452,7 +482,8 @@ export function snapPoints(e) {
     case "insert": P(e.p, "ins"); expandInsert(e).forEach((c) => out.push(...snapPoints(c))); break;
     case "table": tableLines(e).forEach(([a, b]) => { P(a, "end"); P(b, "end"); }); break;
     case "ray": P(e.p, "end"); break;
-    case "text": P(e.p, "ins"); break;
+    case "text": case "attdef": P(e.p, "ins"); break;
+    case "image": imageCorners(e).forEach((p) => P(p, "end")); break;
     case "sym": P(e.p || e.q, "ins"); break;
     default:
   }

@@ -1,9 +1,10 @@
-import { boxOf, gctx, samplePts, arcPts, TAU, expandInsert, tableLines, tableTexts, hatchLines, polySegs, eff } from "./geom";
+import { boxOf, styleOf, imageCorners, polar, perp, norm, sub, add, mul, gctx, samplePts, arcPts, TAU, expandInsert, tableLines, tableTexts, hatchLines, polySegs, eff } from "./geom";
 import { annoGeom, arrowPoly } from "./symbols";
 import { gripsOf } from "./grips";
-import { entColor, layerOf, layerShown } from "./store";
+import { entColor, layerOf, layerShown, runtime } from "./store";
 import { modelEnts, vpToPaper, vpToModel, vpOutline } from "./spaces";
-import { FONT, CAP } from "./font";
+import { FONT, CAP, FONTS } from "./font";
+import { widthsOf } from "./paths";
 
 // paper: the context is in paper millimetres (sheets and plots) instead of screen pixels.
 // sheet: a layout on screen, white paper drawn in pixels.
@@ -42,14 +43,15 @@ function path(ctx, v, pts) {
   pts.forEach((p, i) => { const [x, y] = v.toS(p); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
 }
 
-function text(ctx, v, p, s, h, rot, align = "left") {
+function text(ctx, v, p, s, h, rot, align = "left", { font = FONT, wf = 1, ob = 0 } = {}) {
   const px = h * v.scale;
   if (px < 2 && !renderOpts.paper) return;
   const [x, y] = v.toS(p);
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(-(rot || 0));
-  ctx.font = `${px / CAP}px ${FONT}, sans-serif`;
+  if (wf !== 1 || ob) ctx.transform(wf, 0, -Math.tan(ob), 1, 0, 0);
+  ctx.font = `${px / (FONTS[font]?.cap || CAP)}px ${font === FONT ? FONT : `"${font}"`}, sans-serif`;
   ctx.textAlign = align;
   ctx.textBaseline = "alphabetic";
   String(s).split("\n").forEach((l, i) => ctx.fillText(l, 0, i * px * 1.4));
@@ -58,12 +60,64 @@ function text(ctx, v, p, s, h, rot, align = "left") {
 
 const blend = (hex, k) => `#${[1, 3, 5].map((i) => Math.round(255 - (255 - parseInt(hex.slice(i, i + 2), 16)) * k).toString(16).padStart(2, "0")).join("")}`;
 
+const grey = (c) => { const v = Math.round(0.3 * parseInt(c.slice(1, 3), 16) + 0.59 * parseInt(c.slice(3, 5), 16) + 0.11 * parseInt(c.slice(5, 7), 16)).toString(16).padStart(2, "0"); return `#${v}${v}${v}`; };
+// grad: { c1, c2, a }, a colour change across the hatched area
+function gradient(ctx, v, e) {
+  const a = e.grad.a || 0, u = [Math.cos(a), Math.sin(a)], T = e.loops[0].map((p) => p[0] * u[0] + p[1] * u[1]), lo = Math.min(...T), hi = Math.max(...T), n = e.loops[0][0][0] * -u[1] + e.loops[0][0][1] * u[0];
+  const P = (t) => v.toS([u[0] * t - u[1] * n, u[1] * t + u[0] * n]), g = ctx.createLinearGradient(...P(lo), ...P(hi)), ok = (c) => (renderOpts.paper && renderOpts.mono ? grey(c) : c);
+  g.addColorStop(0, ok(e.grad.c1)); g.addColorStop(1, ok(e.grad.c2));
+  return g;
+}
+// The same in a PDF, as narrow strips inside the outline
+function strips(ctx, v, e) {
+  const a = e.grad.a || 0, u = [Math.cos(a), Math.sin(a)], pts = e.loops[0], A = pts.map((p) => p[0] * u[0] + p[1] * u[1]), B = pts.map((p) => p[1] * u[0] - p[0] * u[1]), lo = Math.min(...A), hi = Math.max(...A), b0 = Math.min(...B), b1 = Math.max(...B), n = 96;
+  const P = (s, t) => [u[0] * s - u[1] * t, u[1] * s + u[0] * t], rgb = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), tone = renderOpts.mono ? grey : (c) => c, c1 = rgb(tone(e.grad.c1)), c2 = rgb(tone(e.grad.c2));
+  ctx.clip("evenodd");
+  for (let i = 0; i < n; i++) {
+    const s = lo + ((hi - lo) * i) / n, t = lo + ((hi - lo) * Math.min(n, i + 1.2)) / n;
+    ctx.fillStyle = `#${c1.map((x, k) => Math.round(x + ((c2[k] - x) * (i + 0.5)) / n).toString(16).padStart(2, "0")).join("")}`;
+    ctx.beginPath(); path(ctx, v, [P(s, b0), P(t, b0), P(t, b1), P(s, b1)]); ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+}
+const pictures = new Map();
+function image(ctx, v, e, opt) {
+  const c = imageCorners(e).map(v.toS), box = () => { ctx.beginPath(); [...c, c[0]].forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p))); };
+  if (opt.outline) { box(); ctx.stroke(); return; }
+  let img = pictures.get(e.src);
+  if (!img) { img = new Image(); img.onload = () => runtime.view2d?.refresh?.(); img.src = e.src; pictures.set(e.src, img); }
+  if (img.complete && img.naturalWidth) {
+    ctx.save();
+    if (e.clip) { ctx.beginPath(); path(ctx, v, e.clip); ctx.closePath(); ctx.clip(); }
+    // image pixels run from the upper left corner to the right and down
+    const [ll, , ur, ul] = c;
+    ctx.transform((ur[0] - ul[0]) / img.naturalWidth, (ur[1] - ul[1]) / img.naturalWidth, (ll[0] - ul[0]) / img.naturalHeight, (ll[1] - ul[1]) / img.naturalHeight, ul[0], ul[1]);
+    ctx.drawImage(img, 0, 0);
+    ctx.restore();
+  }
+  if (opt.color || !img.complete) { box(); ctx.stroke(); }
+}
+// A polyline with width: every piece is a filled band
+function bands(ctx, v, e) {
+  polySegs(e).forEach((s, i) => {
+    const [w0, w1] = widthsOf(e, i), pts = s.t === "line" ? [s.p1, s.p2] : arcPts(s.c, s.r, s.a0, s.a1), L = [], R = [];
+    if (s.cw) pts.reverse();
+    pts.forEach((p, k) => {
+      const n = s.t === "line" ? perp(norm(sub(s.p2, s.p1))) : mul(norm(sub(p, s.c)), s.cw ? 1 : -1), w = (w0 + ((w1 - w0) * k) / (pts.length - 1)) / 2;
+      L.push(add(p, mul(n, w))); R.unshift(sub(p, mul(n, w)));
+    });
+    ctx.beginPath(); path(ctx, v, [...L, ...R]); ctx.closePath(); ctx.fill();
+  });
+}
+
 function hatch(ctx, v, e, color) {
   if (e.pattern === "SOLID") {
     ctx.save();
     ctx.beginPath();
     e.loops.forEach((l) => { path(ctx, v, l); ctx.closePath(); });
-    if (renderOpts.paper) ctx.fillStyle = blend(color, 0.45);
+    if (e.grad && !ctx.createLinearGradient) return strips(ctx, v, e);
+    if (e.grad) ctx.fillStyle = gradient(ctx, v, e);
+    else if (renderOpts.paper) ctx.fillStyle = blend(color, 0.45);
     else { ctx.globalAlpha = 0.45; ctx.fillStyle = color; }
     ctx.fill("evenodd");
     ctx.restore();
@@ -92,12 +146,16 @@ function viewport(ctx, v, doc, e, color, opt) {
 }
 // False only for objects that lie wholly outside the shown area
 export function inWindow(e, [x0, y0, x1, y1]) {
+  if (e.hid) return false;
   if (e.type === "xline" || e.type === "ray") return true;
   const b = boxOf(e);
   return b[2] >= x0 && b[0] <= x1 && b[3] >= y0 && b[1] <= y1;
 }
 
 export function drawEntity(ctx, v, doc, ent, opt = {}) {
+  if (ent.hid) return;
+  const tr = ent.tr ?? layerOf(doc, ent.layer).tr;
+  if (tr && !opt.solid) { ctx.save(); ctx.globalAlpha = 1 - tr / 100; drawEntity(ctx, v, doc, ent, { ...opt, solid: true }); ctx.restore(); return; }
   const e = eff(ent), u = px();
   const layer = layerOf(doc, e.layer);
   let color = opt.color || entColor(doc, e);
@@ -114,12 +172,23 @@ export function drawEntity(ctx, v, doc, ent, opt = {}) {
   }
   switch (e.type) {
     case "point": {
-      const [x, y] = v.toS(e.p);
+      const [x, y] = v.toS(e.p), mode = doc.settings.pdmode ?? 34, r = (doc.settings.pdsize || 0) > 0 ? (doc.settings.pdsize / 2) * v.scale : 4 * u, L = (...p) => { ctx.beginPath(); p.forEach(([a, b], i) => (i % 2 ? ctx.lineTo(x + a * r, y + b * r) : ctx.moveTo(x + a * r, y + b * r))); ctx.stroke(); }, shape = mode % 32;
+      if (mode !== 34) { // PDMODE figures; 34 is the program's own dotted cross
+        if (shape === 0) { ctx.beginPath(); ctx.arc(x, y, u, 0, TAU); ctx.fill(); }
+        if (shape === 2) L([-1, 0], [1, 0], [0, -1], [0, 1]);
+        if (shape === 3) L([-0.7, -0.7], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7]);
+        if (shape === 4) L([0, 0], [0, -1]);
+        if (mode & 32) { ctx.beginPath(); ctx.arc(x, y, r / 1.5, 0, TAU); ctx.stroke(); }
+        if (mode & 64) L([-0.67, -0.67], [0.67, -0.67], [0.67, -0.67], [0.67, 0.67], [0.67, 0.67], [-0.67, 0.67], [-0.67, 0.67], [-0.67, -0.67]);
+        break;
+      }
       ctx.beginPath(); ctx.arc(x, y, 2 * u, 0, TAU); ctx.fill();
       ctx.beginPath(); ctx.moveTo(x - 4 * u, y); ctx.lineTo(x + 4 * u, y); ctx.moveTo(x, y - 4 * u); ctx.lineTo(x, y + 4 * u); ctx.stroke();
       break;
     }
-    case "text": text(ctx, v, e.p, e.text, e.h, e.rot, e.align || "left"); break;
+    case "text": text(ctx, v, e.p, e.text, e.h, e.rot, e.align || "left", styleOf(e)); break;
+    case "attdef": if (!renderOpts.paper) text(ctx, v, e.p, e.tag, e.h, e.rot, e.align || "left", styleOf(e)); break;
+    case "image": image(ctx, v, e, opt); break;
     case "wipeout": {
       ctx.beginPath(); path(ctx, v, e.pts); ctx.closePath();
       ctx.fillStyle = renderOpts.paper || renderOpts.sheet ? "#ffffff" : "#0B0D10"; ctx.fill();
@@ -142,7 +211,11 @@ export function drawEntity(ctx, v, doc, ent, opt = {}) {
       g.texts.forEach((t) => text(ctx, v, t.p, t.s, t.h, t.rot));
       break;
     }
-    case "insert": expandInsert(e).forEach((c) => drawEntity(ctx, v, doc, c, opt)); break;
+    case "insert":
+      if (e.clip) { ctx.save(); ctx.beginPath(); path(ctx, v, e.clip); ctx.closePath(); ctx.clip(); }
+      expandInsert(e).forEach((c) => { const l = layerOf(doc, c.layer); if (layerShown(l) && !(renderOpts.paper && l.plot === false)) drawEntity(ctx, v, doc, c, opt); });
+      if (e.clip) ctx.restore();
+      break;
     case "table": {
       ctx.beginPath(); tableLines(e).forEach((l) => path(ctx, v, l)); ctx.stroke();
       tableTexts(e).forEach((t) => text(ctx, v, t.p, t.s, e.h, 0, "center"));
@@ -169,6 +242,7 @@ export function drawEntity(ctx, v, doc, ent, opt = {}) {
       break;
     }
     case "polyline": {
+      if (e.wd?.some((w) => Math.max(...w) * v.scale > (renderOpts.paper ? 0.05 : 1.5))) { bands(ctx, v, e); if (!opt.color) break; }
       ctx.beginPath();
       polySegs(e).forEach((s, i) => {
         if (!i) ctx.moveTo(...v.toS(s.p1));
@@ -210,7 +284,7 @@ export function drawSnapMarker(ctx, v, s) {
   else if (s.k === "tan") { ctx.arc(x, y, r * 0.7, 0, TAU); ctx.moveTo(x - r, y - r); ctx.lineTo(x + r, y - r); }
   else { ctx.arc(x, y, r * 0.6, 0, TAU); ctx.moveTo(x - r, y); ctx.lineTo(x + r, y); }
   ctx.stroke();
-  const labels = { end: "Uç nokta", mid: "Orta nokta", cen: "Merkez", quad: "Çeyrek", int: "Kesişim", perp: "Dik", tan: "Teğet", node: "Düğüm", ins: "Ekleme" };
+  const labels = { end: "Uç nokta", mid: "Orta nokta", cen: "Merkez", quad: "Çeyrek", int: "Kesişim", perp: "Dik", tan: "Teğet", node: "Düğüm", ins: "Ekleme", near: "En yakın", gcen: "Geometrik merkez" };
   ctx.font = '11px "IBM Plex Sans", sans-serif';
   ctx.fillStyle = "#1E222B";
   const t = labels[s.k] || s.k, w = ctx.measureText(t).width + 10;

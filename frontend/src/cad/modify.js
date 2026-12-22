@@ -6,12 +6,13 @@ import { eff, polyArea, pointInPoly, bbox, polySegs, bulgeOf, distToSeg, distToA
 import { trimPath, breakPath, cutInfinite, endPiece, withEndPiece, faceAt, extendEllipse } from "./paths";
 import { curveOf } from "./nurbs";
 import { annoGeom, isAnno, arrowPoly } from "./symbols";
+import { gctx } from "./geom";
 
-const base = (e) => ({ layer: e.layer, color: e.color, ...(e.lw ? { lw: e.lw } : {}), ...(e.ltype ? { ltype: e.ltype } : {}) });
+const base = (e) => ({ layer: e.layer, color: e.color, ...(e.lts ? { lts: e.lts } : {}), ...(e.tr ? { tr: e.tr } : {}), ...(e.lw ? { lw: e.lw } : {}), ...(e.ltype ? { ltype: e.ltype } : {}) });
 const lineT = (e, p) => { const d = sub(e.p2, e.p1); return dot(sub(p, e.p1), d) / (dot(d, d) || 1); };
 const arcT = (e, p) => normA(ang(e.c, p) - e.a0);
 
-export function explodeEnt(ent) {
+export function explodeEnt(ent, keepText = false) {
   const e = eff(ent);
   if (e.type === "polyline") {
     return polySegs(e).map((s) => ({ ...base(e), id: uid(), ...(s.t === "line" ? { type: "line", p1: s.p1, p2: s.p2 } : { type: "arc", c: s.c, r: s.r, a0: s.a0, a1: s.a1 }) }));
@@ -24,7 +25,8 @@ export function explodeEnt(ent) {
       ...[...g.fills, ...g.arrows.map((a) => arrowPoly(a, g.T))].map((l) => mk({ type: "hatch", pattern: "SOLID", loops: [l] })),
       ...g.texts.map((t) => mk({ type: "text", p: t.p, h: t.h, text: t.s, rot: t.rot }))];
   }
-  if (e.type === "insert") return expandInsert(e).map((c) => ({ ...c, id: uid() }));
+  // EXPLODE gives the attribute definitions back, BURST (keepText) leaves the values as text
+  if (e.type === "insert") return (keepText || !gctx.blocks[e.name]?.entities.some((c) => c.type === "attdef") ? expandInsert(e) : expandInsert(e).map((c) => { const d = gctx.blocks[e.name].entities.find((q) => q.type === "attdef" && c.id === `${e.id}:${q.id}`); return d ? { ...c, type: "attdef", tag: d.tag, text: undefined } : c; })).map((c) => ({ ...c, id: uid() }));
   if (e.type === "table") return [...tableLines(e).map(([a, b]) => ({ ...base(e), id: uid(), type: "line", p1: a, p2: b })),
     ...tableTexts(e).map((t) => ({ ...base(e), id: uid(), type: "text", text: t.s, h: e.h, rot: 0, align: "center", p: t.p }))];
   if (e.type === "spline" || e.type === "ellipse") return explodeEnt({ ...e, type: "polyline", pts: samplePts(e).slice(0, isClosed(e) ? -1 : undefined), closed: isClosed(e) });

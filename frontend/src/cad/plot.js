@@ -33,27 +33,29 @@ export function drawSheet(ctx, doc, sheet = layoutSheet(doc), layout = current(d
 }
 
 // Fits the sheet into a pixel area of a canvas (layout tab and plot preview).
-export function renderSheet(ctx, W, H, doc, sheet = layoutSheet(doc)) {
+export function renderSheet(ctx, W, H, doc, sheet = layoutSheet(doc), layout = current(doc)) {
   const g = sheetGeom(sheet), k = Math.min(W / g.W, H / g.H) * 0.94, ox = (W - g.W * k) / 2, oy = (H - g.H * k) / 2;
   ctx.fillStyle = "#3A3F4B"; ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = "rgba(0,0,0,0.4)"; ctx.fillRect(ox + 4, oy + 4, g.W * k, g.H * k);
   ctx.save(); ctx.translate(ox, oy); ctx.scale(k, k);
-  try { return drawSheet(ctx, doc, sheet); } finally { ctx.restore(); }
+  try { return drawSheet(ctx, doc, sheet, layout); } finally { ctx.restore(); }
 }
 
 // One PDF page for every [sheet, layout] pair
-export async function sheetPDF(doc, sheet, fontBase64, pages = [[sheet, current(doc)]]) {
+export async function sheetPDF(doc, sheet, fontBase64, pages = [[sheet, current(doc)]], more = {}) {
   const { jsPDF } = await import("jspdf"), size = (s) => { const { W, H } = sheetGeom(s); return [[W, H], W > H ? "landscape" : "portrait"]; };
   const [format, orientation] = size(pages[0][0]);
   const pdf = new jsPDF({ orientation, unit: "mm", format, compress: true, putOnlyUsedFonts: true });
   pdf.addFileToVFS("osifont.ttf", fontBase64); pdf.addFont("osifont.ttf", FONT, "normal");
+  for (const [name, data] of Object.entries(more)) { pdf.addFileToVFS(`${name}.ttf`, data); pdf.addFont(`${name}.ttf`, name, "normal"); }
   pdf.setProperties({ title: sheet.title, subject: sheet.number || "", author: sheet.creator || "", creator: "OpenCAD Pro" });
   pages.forEach(([s, l], i) => { if (i) pdf.addPage(...size(s)); drawSheet(new PdfContext(pdf), doc, s, l); });
   return pdf;
 }
 
-async function fontData() {
-  const { default: url } = await import("../fonts/osifont.ttf");
+const FILES = { osifont: () => import("../fonts/osifont.ttf"), "Liberation Sans": () => import("../fonts/LiberationSans-Regular.ttf"), "Liberation Serif": () => import("../fonts/LiberationSerif-Regular.ttf") };
+async function fontData(name = FONT) {
+  const { default: url } = await FILES[name]();
   const b = new Uint8Array(await (await fetch(url)).arrayBuffer());
   let s = "";
   for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
@@ -64,6 +66,8 @@ export async function plot(format = "PDF", all = false) {
   const { doc } = getState(), sheet = layoutSheet(doc), { W, H } = sheetGeom(sheet), pages = all ? layoutsOf(doc).map((l) => [layoutSheet(doc, l), l]) : undefined;
   const name = `${(doc.name || "cizim").replace(/\s+/g, "_")}_${all ? "tum-paftalar" : sheet.paper}`;
   try {
+    const used = [...new Set(Object.values(doc.styles || {}).map((s) => s.font))].filter((f) => f && f !== FONT && FILES[f]), more = {};
+    for (const f of used) { if (format === "PNG") await document.fonts.load(`10px "${f}"`); else more[f] = await fontData(f); }
     if (format === "PNG") {
       const dpmm = W * H > 3e5 ? 8 : 12, c = document.createElement("canvas"); // about 200 or 300 dpi
       c.width = W * dpmm; c.height = H * dpmm;
@@ -73,7 +77,7 @@ export async function plot(format = "PDF", all = false) {
       drawSheet(ctx, doc, sheet);
       const blob = await new Promise((r) => c.toBlob(r, "image/png"));
       await download(blob, `${name}.png`);
-    } else await download((await sheetPDF(doc, sheet, await fontData(), pages)).output("blob"), `${name}.pdf`);
+    } else await download((await sheetPDF(doc, sheet, await fontData(), pages, more)).output("blob"), `${name}.pdf`);
   } catch (e) { console.error(e); return log(`Çıktı oluşturulamadı: ${e.message}`, "err"); }
   log(all ? `${pages.length} pafta tek PDF'e yazıldı` : `${sheet.paper} ${format} çıktısı oluşturuldu (ölçek ${scaleLabel(sheet.scale)})`, "result");
   if (!all && layoutEnts(doc, current(doc), sheet).some((e) => e.auto) && !placement(doc, sheet).fits) log("Çizim bu ölçekte kâğıda sığmıyor veya antetle çakışıyor. Daha küçük ölçek ya da daha büyük kâğıt seçin.", "warn");
