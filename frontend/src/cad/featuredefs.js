@@ -1,0 +1,47 @@
+// What the property panel shows for each kind of feature.
+// t: num (number or =formula) | len (more than 0) | sel (o: choices) | bool | ref (one thing) | refs (several) | text; acc: what may be picked; when: shown only if
+const JOIN = { k: "op", l: "İşlem", d: "add", t: "sel", o: [["add", "Ekle (birleştir)"], ["cut", "Kes"], ["common", "Kesişimi bırak"], ["new", "Ayrı gövde"]] };
+const SKETCH = { k: "sketch", l: "Taslak", t: "ref", acc: ["sketch"], id: true };
+const FLIP = { k: "flip", l: "Ters yön", d: 0, t: "bool" };
+const WHAT = { k: "feats", l: "Özellikler", t: "feats", acc: ["feature"] };
+
+export const SOLID = {
+  sketch: { label: "Taslak", icon: "PencilRuler", params: [{ k: "plane", l: "Düzlem", t: "ref", acc: ["plane"] }, { k: "d", in: "plane", l: "Düzlemden uzaklık", d: 0, t: "num", when: (p) => !!p.plane?.std }] },
+  extrude: { label: "Extrude", icon: "ArrowUpFromLine", params: [SKETCH, JOIN,
+    { k: "end", l: "Bitiş", d: "blind", t: "sel", o: [["blind", "Verilen boy"], ["sym", "Ortadan iki yana"], ["all", "Tümünden geç"], ["face", "Seçilen yüze kadar"]] },
+    { k: "h", l: "Boy", d: 20, t: "len", when: (p) => !["all", "face"].includes(p.end) },
+    { k: "h2", l: "Öbür yönde boy", d: 0, t: "num", when: (p) => (p.end || "blind") === "blind" },
+    { k: "upto", l: "Bitiş yüzü", t: "ref", acc: ["face"], when: (p) => p.end === "face" },
+    { k: "both", l: "İki yönde", d: 0, t: "bool", when: (p) => p.end === "all" },
+    { ...FLIP, when: (p) => !["sym", "face"].includes(p.end) }, { k: "taper", l: "Eğim açısı°", d: 0, t: "num", when: (p) => p.end !== "face" }] },
+  revolve: { label: "Revolve", icon: "Rotate3d", params: [SKETCH, JOIN, { k: "axis", l: "Eksen", t: "ref", acc: ["axis"], none: "Taslaktaki eksen çizgisi" }, { k: "angle", l: "Açı°", d: 360, t: "len" }, { k: "sym", l: "Ortadan iki yana", d: 0, t: "bool" }, FLIP] },
+  sweep: { label: "Süpürme", icon: "Spline", params: [{ ...SKETCH, l: "Profil" }, { k: "path", l: "Yol taslağı", t: "ref", acc: ["sketch"], id: true, when: (p) => !p.refs }, { k: "refs", l: "Yol kenarları", t: "refs", acc: ["edge"], when: (p) => !!p.refs }, JOIN, { k: "frenet", l: "Yolla birlikte burul", d: 0, t: "bool" }] },
+  loft: { label: "Loft", icon: "Combine", params: [{ k: "sketches", l: "Kesitler", t: "refs", acc: ["sketch"], id: true }, JOIN, { k: "ruled", l: "Düz geçiş", d: 0, t: "bool" }] },
+  fillet: { label: "Fillet", icon: "CornerDownRight", params: [{ k: "refs", l: "Kenarlar", t: "refs", acc: ["edge", "face"] }, { k: "r", l: "Yarıçap", d: 2, t: "len" }] },
+  chamfer: { label: "Pah", icon: "TriangleRight", params: [{ k: "refs", l: "Kenarlar", t: "refs", acc: ["edge", "face"] }, { k: "kind", l: "Tür", d: "equal", t: "sel", o: [["equal", "Eşit mesafe"], ["two", "İki mesafe"], ["angle", "Mesafe ve açı"]] }, { k: "d", l: "Mesafe", d: 2, t: "len" }, { k: "d2", l: "İkinci mesafe", d: 2, t: "len", when: (p) => p.kind === "two" }, { k: "angle", l: "Açı°", d: 45, t: "len", when: (p) => p.kind === "angle" }] },
+  shell: { label: "Kabuk", icon: "PackageOpen", params: [{ k: "refs", l: "Açık yüzler", t: "refs", acc: ["face"] }, { k: "t", l: "Et kalınlığı", d: 2, t: "len" }, { k: "out", l: "Dışa doğru", d: 0, t: "bool" }] },
+  draft: { label: "Eğim", icon: "Triangle", params: [{ k: "refs", l: "Eğilecek yüzler", t: "refs", acc: ["face"] }, { k: "neutral", l: "Sabit kalan düzlem", t: "ref", acc: ["plane"] }, { k: "angle", l: "Açı°", d: 3, t: "len" }, FLIP] },
+  hole: { label: "Delik", icon: "CircleDot", params: [{ ...SKETCH, l: "Noktalar", when: (p) => !!p.sketch }, { k: "face", l: "Yüz", t: "ref", acc: ["face"], when: (p) => !p.sketch }, { k: "u", l: "Yatay konum", d: 0, t: "num", when: (p) => !p.sketch }, { k: "v", l: "Düşey konum", d: 0, t: "num", when: (p) => !p.sketch },
+    { k: "size", l: "Vida", d: "", t: "sel", o: [["", "Yok"], ...["M3", "M4", "M5", "M6", "M8", "M10", "M12", "M16", "M20", "M24"].map((m) => [m, m])] },
+    { k: "kind", l: "Tür", d: "simple", t: "sel", o: [["simple", "Düz (geçiş deliği)"], ["tap", "Diş dibi (kılavuz)"], ["cbore", "Silindirik havşa"], ["csink", "Konik havşa"]] },
+    { k: "d", l: "Çap", d: 10, t: "len" }, { k: "depth", l: "Derinlik (0: boydan)", d: 0, t: "num" }, { k: "tip", l: "Uç açısı°", d: 118, t: "num", when: (p) => !!p.depth },
+    { k: "cd", l: "Havşa çapı", d: 18, t: "len", when: (p) => ["cbore", "csink"].includes(p.kind) }, { k: "ch", l: "Havşa derinliği", d: 11, t: "len", when: (p) => p.kind === "cbore" }, { k: "ca", l: "Havşa açısı°", d: 90, t: "len", when: (p) => p.kind === "csink" }, FLIP] },
+  linear: { label: "Doğrusal Desen", icon: "Grid2x2", params: [WHAT, { k: "dir", l: "Yön", t: "ref", acc: ["axis"] }, { k: "count", l: "Adet", d: 3, t: "len" }, { k: "step", l: "Aralık", d: 20, t: "num" }, FLIP, { k: "dir2", l: "İkinci yön", t: "ref", acc: ["axis"], none: "Yok" }, { k: "count2", l: "Adet (2)", d: 1, t: "len", when: (p) => !!p.dir2 }, { k: "step2", l: "Aralık (2)", d: 20, t: "num", when: (p) => !!p.dir2 }, { k: "flip2", l: "Ters yön (2)", d: 0, t: "bool", when: (p) => !!p.dir2 }] },
+  circular: { label: "Dairesel Desen", icon: "RotateCw", params: [WHAT, { k: "axis", l: "Eksen", t: "ref", acc: ["axis"] }, { k: "count", l: "Adet", d: 6, t: "len" }, { k: "angle", l: "Toplam açı°", d: 360, t: "num" }] },
+  mirror: { label: "Ayna", icon: "FlipHorizontal2", params: [WHAT, { k: "about", l: "Ayna düzlemi", t: "ref", acc: ["plane"] }] },
+  plane: { label: "Düzlem", icon: "Square", params: [{ k: "kind", l: "Tür", d: "offset", t: "sel", o: [["offset", "Uzaklıkta"], ["mid", "İki yüzün ortası"], ["angle", "Kenar etrafında açılı"]] }, { k: "base", l: "Dayanak", t: "ref", acc: ["plane"] }, { k: "other", l: "İkinci yüz", t: "ref", acc: ["plane"], when: (p) => p.kind === "mid" }, { k: "axis", l: "Kenar", t: "ref", acc: ["axis"], when: (p) => p.kind === "angle" }, { k: "d", l: "Uzaklık", d: 20, t: "num", when: (p) => (p.kind || "offset") === "offset" }, { k: "angle", l: "Açı°", d: 45, t: "num", when: (p) => p.kind === "angle" }, { ...FLIP, when: (p) => (p.kind || "offset") === "offset" }] },
+};
+// The same feature types also exist in files from before sketches, with other parameters.
+const MARK = { extrude: ["sketch"], revolve: ["sketch"], fillet: ["refs"], chamfer: ["refs"], shell: ["refs"], mirror: ["about"], hole: ["face", "sketch"] };
+export const isSolid = (f) => (MARK[f.type] ? MARK[f.type].some((k) => k in f.params) : f.type in SOLID);
+
+// Metric screws: [clearance hole (ISO 273 medium), tap drill (coarse pitch), counterbore for a socket head: diameter, depth, countersink diameter]
+export const SCREWS = {
+  M3: [3.4, 2.5, 6.5, 3.4, 6.6], M4: [4.5, 3.3, 8, 4.4, 9], M5: [5.5, 4.2, 10, 5.4, 11], M6: [6.6, 5, 11, 6.4, 13.2], M8: [9, 6.8, 15, 8.6, 17.2],
+  M10: [11, 8.5, 18, 10.6, 21.6], M12: [13.5, 10.2, 20, 12.6, 26], M16: [17.5, 14, 26, 16.6, 33], M20: [22, 17.5, 33, 20.6, 40], M24: [26, 21, 40, 24.8, 48],
+};
+export function screwed(p) {
+  const s = SCREWS[p.size];
+  if (!s) return p;
+  return { ...p, d: p.kind === "tap" ? s[1] : s[0], ...(p.kind === "cbore" ? { cd: s[2], ch: s[3] } : p.kind === "csink" ? { cd: s[4], ca: 90 } : {}) };
+}

@@ -3,7 +3,8 @@ import { getState, setState, log, commit, layerOf, runtime } from "./store";
 import { register, submitText, resolveName, isActive } from "./engine";
 import { dimGeom, num } from "./dims";
 import { measured } from "./drive";
-import { driveTied, freshName, baseName, nameOk, swapName, valuesOf } from "./constrain";
+import { driveTied, freshName, baseName, nameOk, sketchPars, swapName, usedNames, valuesOf } from "./constrain";
+import { rewrite } from "./solid";
 import { calc } from "./calc";
 import { add, mul } from "./geom";
 import { doc, ent, setSettings, yes } from "./ask";
@@ -23,12 +24,13 @@ export const closeValue = () => setState({ valueEdit: null });
 export const parText = (d) => `${d.par.name}=${d.par.expr}`;
 // Gives a dimension a name and a value or formula ("40", "d1/2", "genişlik=d1*2") that the drawing keeps from now on.
 export function setPar(d, raw) {
-  const cur = getState().doc, m = String(raw).match(/^\s*([^=]*?)\s*(?:=\s*(.*?)\s*)?$/), named = m[2] != null && m[1] !== "", now = cur.entities.find((e) => e.id === d.id) || d;
+  const cur = getState().doc, m = String(raw).match(/^\s*([^=]*?)\s*(?:=\s*(.*?)\s*)?$/), named = m[2] != null && m[1] !== "", now = [...cur.entities, ...sketchPars(cur)].find((e) => e.id === d.id) || d, here = cur.entities.some((e) => e.id === d.id);
   const expr = m[2] ?? m[1], name = named ? m[1] : now.par?.name || freshName(cur, baseName(now)), old = now.par?.name, bad = (t) => { log(t, "err"); return t; };
   if (!nameOk(name)) return bad(`"${name}" ad olamaz: harfle başlayın, boşluk kullanmayın`);
-  if ([...cur.entities.filter((e) => e.par && e.id !== d.id).map((e) => e.par.name), ...(cur.params || []).map((p) => p.name)].some((n) => n.toLowerCase() === name.toLowerCase())) return bad(`"${name}" adı kullanılıyor`);
+  if (old?.toLowerCase() !== name.toLowerCase() && usedNames(cur).has(name.toLowerCase())) return bad(`"${name}" adı kullanılıyor`);
   const re = (x) => (old && old.toLowerCase() !== name.toLowerCase() ? swapName(x, old, name) : x);
-  const next = { ...cur, params: cur.params?.map((p) => ({ ...p, expr: re(p.expr) })), entities: cur.entities.map((e) => (e.id === d.id ? { ...e, text: e.text && !e.text.includes("<>") ? undefined : e.text, par: { name, expr: re(expr) } } : e.par ? { ...e, par: { ...e.par, expr: re(e.par.expr) } } : e)) };
+  const own = (e) => (e.id === d.id ? { ...e, text: e.text && !e.text.includes("<>") ? undefined : e.text, par: { name, expr: re(expr) } } : e);
+  const next = { ...cur, features: rewrite(here ? cur.features : cur.features.map((f) => (f.params.ents?.some((e) => e.id === d.id) ? { ...f, params: { ...f.params, ents: f.params.ents.map(own) } } : f)), re), params: cur.params?.map((p) => ({ ...p, expr: re(p.expr) })), entities: cur.entities.map((e) => (e.id === d.id ? own(e) : e.par ? { ...e, par: { ...e.par, expr: re(e.par.expr) } } : e)) };
   const v = valuesOf(next)[name.toLowerCase()];
   if (v == null) return bad(`"${expr}" hesaplanamıyor`);
   const err = commit(() => next);

@@ -1,0 +1,311 @@
+// Sketches on planes and faces, and the features made from them.
+import axios from "axios";
+import { register } from "./engine";
+import { getState, setState, commit, goSpace, log } from "./store";
+import { uid } from "./geom";
+import { addFeature, extrudeDrawing, revolveDrawing } from "./commands3d";
+import { makeCon } from "./constrain";
+import { SOLID, screwed } from "./featuredefs";
+import { CONSTRUCTION, extEntity, isGuide, needs, payload, sketchData, toFrame } from "./solid";
+import { sketchOf } from "./spaces";
+import { API } from "./io";
+
+const doc = () => getState().doc;
+const inSketch = () => (doc().space?.kind === "sketch" ? doc().space.id : null);
+
+function* number(msg, def) {
+  const r = yield { kind: "number", msg: `${msg} <${def}>` };
+  return r.type === "number" ? r.v : r.type === "enter" ? def : null;
+}
+// One or several things of the model
+export function* pick(msg, accept, o = {}) {
+  const r = yield { kind: "pick", msg, accept, ...o };
+  if (r.type === "keyword") return r.key;
+  if (r.type !== "pick" || !r.picks.length) return null;
+  return o.multi ? r.picks : r.picks[0];
+}
+
+// ---------- sketches ----------
+function setLayers(d) {
+  return d.layers.some((l) => l.name === CONSTRUCTION) ? d.layers : [...d.layers, { name: CONSTRUCTION, color: "#64d2ff", ltype: "Dashed", on: true, locked: false, lw: 0.25 }];
+}
+const ORIGIN = (id) => ({ id, type: "point", layer: CONSTRUCTION, color: "#ff9f0a", p: [0, 0], org: true });
+
+export function openSketch(id) {
+  const s = sketchOf(doc(), id);
+  if (!s) return log("Taslak bulunamadı", "err");
+  setState({ selectedFeature: id, pick3d: [], ribbon: "taslak", ghost: null });
+  goSpace({ kind: "sketch", id });
+  if (!doc().entities.some((e) => !e.org)) setState({ zoomFit2d: Date.now() });
+  log(`${s.name} düzenleniyor. Bitince "Taslağı bitir".`);
+  loadGhost(id);
+}
+// The model as it is before the sketch, seen straight onto its plane
+async function loadGhost(id) {
+  const s = sketchOf(doc(), id), before = payload(doc(), { upTo: id });
+  try {
+    const { data } = await axios.post(`${API}/cad/build`, { features: [...before, { id, type: "sketch", params: { plane: payload({ ...doc(), rollback: null }).find((f) => f.id === id)?.params.plane || s.params.plane } }] });
+    const F = data.frames[id];
+    if (inSketch() !== id) return;
+    if (!F) return log(data.errors.find((e) => e.id === id)?.message || "Taslak düzlemi bulunamadı", "err");
+    const edges = data.bodies.flatMap((b) => b.edgeGroups.map((g) => {
+      const pts = [];
+      for (let i = g.s; i < g.s + g.c; i++) { if (i === g.s) pts.push(toFrame(F, b.edges.slice(i * 6, i * 6 + 3))); pts.push(toFrame(F, b.edges.slice(i * 6 + 3, i * 6 + 6))); }
+      return { ref: { e: g.e, i: g.i, n: g.n, p: g.p }, on: pts.every((p) => Math.abs(p[2]) < 1e-4), pts: pts.map((p) => [p[0], p[1]]) };
+    }));
+    setState({ ghost: { id, frame: F, edges } });
+    if (doc().entities.length < 2 && edges.length) setState({ zoomFit2d: Date.now() });
+  } catch (e) { log(`Model kenarları alınamadı: ${e.message}`, "warn"); }
+}
+export function closeSketch() {
+  const id = inSketch();
+  if (!id) return null;
+  goSpace(null);
+  setState({ mode: "3d", ribbon: "3b", selectedFeature: id, ghost: null, prompt: null });
+  return id;
+}
+
+register("SKETCH3D", function* () {
+  closeSketch();
+  const q = yield* pick("Taslağın çizileceği düzlemi veya düz yüzü seçin", ["plane"]);
+  if (!q) return;
+  const org = uid("o"), f = addFeature("sketch", { plane: q.ref, ents: [ORIGIN(org)] });
+  setState((s) => ({ doc: { ...s.doc, layers: setLayers(s.doc), currentLayer: s.doc.currentLayer === CONSTRUCTION ? "0" : s.doc.currentLayer, cons: [...(s.doc.cons || []), { id: uid("k"), k: "fix", a: [[org, "p"]], v: [0, 0] }] } }));
+  openSketch(f.id);
+}, { alias: ["TASLAK", "SK"] });
+register("SKETCHEDIT", function* () {
+  const f = sketchOf(doc(), getState().selectedFeature), own = !f && needsSketch(getState().selectedFeature);
+  if (f || own) return openSketch(f?.id || own);
+  const q = yield* pick("Düzenlenecek taslağı seçin", ["sketch"]);
+  if (q) openSketch(q.ref.sketch);
+}, { alias: ["TASLAKDUZENLE"] });
+const needsSketch = (id) => { const f = doc().features.find((x) => x.id === id); return f && needs(f, doc().features).find((n) => sketchOf(doc(), n)); };
+register("SKETCHCLOSE", () => { if (!closeSketch()) log("Açık bir taslak yok", "warn"); }, { alias: ["TASLAKBITIR", "SKETCHEXIT"] });
+register("CONSTRUCTION", function* () {
+  const r = yield { kind: "select", msg: "Konstrüksiyon çizgisi olacak (veya olmaktan çıkacak) nesneleri seçin" };
+  if (r.type !== "select" || !r.ids.length) return;
+  const own = new Set(r.ids), on = doc().entities.some((e) => own.has(e.id) && !isGuide(e));
+  commit((d) => ({ ...d, layers: setLayers(d), entities: d.entities.map((e) => (own.has(e.id) && !e.org ? { ...e, layer: on ? CONSTRUCTION : "0" } : e)) }));
+  setState({ selection: [] });
+  log(on ? "Seçilenler konstrüksiyon çizgisi oldu: profile girmez, eksen olarak kullanılabilir" : "Seçilenler profile girecek", "result");
+}, { alias: ["KONSTRUKSIYON"] });
+
+// Model edges as sketch objects that keep following the model
+register("CONVERTEDGES", function* () {
+  const id = inSketch();
+  if (!id) return log("Önce bir taslak açın", "err");
+  if (!getState().ghost?.edges.length) return log("Bu taslaktan önce modelde kenar yok", "warn");
+  const refs = [], plane = sketchOf(doc(), id).params.plane, opts = plane.f ? [{ key: "Y", label: "Yüzün bütün kenarları" }] : [];
+  for (;;) {
+    const r = yield { kind: "ghost", msg: refs.length ? `${refs.length} kenar. Sonraki kenar (bitirmek için Enter)` : "Taslağa alınacak model kenarını seçin", options: refs.length ? [] : opts };
+    if (r.type === "keyword") { refs.push(plane); break; }
+    if (r.type !== "ghost") break;
+    const k = JSON.stringify(r.ref.e) + r.ref.i;
+    if (!refs.some((q) => JSON.stringify(q.e) + q.i === k)) refs.push(r.ref);
+    setState({ ghostSel: [...refs] });
+  }
+  setState({ ghostSel: null });
+  if (!refs.length) return;
+  axios.post(`${API}/cad/project`, { features: payload(doc(), { upTo: id }), plane: payload({ ...doc(), rollback: null }).find((f) => f.id === id).params.plane, refs }).then(({ data }) => {
+    if (inSketch() !== id) return;
+    commit((d) => {
+      const born = data.map(({ ref, ...c }) => extEntity(c, { id: uid(), layer: "0", color: "#bf8cff", xr: ref })), entities = [...d.entities, ...born];
+      return { ...d, entities, cons: [...(d.cons || []), ...born.map((e) => makeCon("fix", [[e.id, "e"]], entities)).filter((c) => typeof c !== "string")] };
+    });
+    log(`${data.length} kenar taslağa alındı; model değişince onlar da değişir`, "result");
+  }).catch((e) => log(`Kenarlar alınamadı: ${e.response?.data?.detail || e.message}`, "err"));
+}, { alias: ["KENARAL", "PROJECTEDGES"] });
+
+// ---------- features from sketches ----------
+const sketches = () => doc().features.filter((f) => f.type === "sketch");
+const unused = () => { const F = doc().features; return sketches().filter((s) => !F.some((f) => f.id !== s.id && needs(f, F).includes(s.id))); };
+// The sketch to use: the open one, the selected one, the only free one, or the one picked. "2D": shapes of the drawing
+function* chooseSketch(msg, drawing) {
+  const open = closeSketch();
+  if (open) return open;
+  const sel = sketchOf(doc(), getState().selectedFeature), free = unused();
+  if (sel && !getState().selection.length) return sel.id;
+  if (drawing && (getState().selection.length || !sketches().length)) return "2D";
+  if (free.length === 1) return free[0].id;
+  if (!sketches().length) { log("Önce TASLAK ile bir taslak çizin", "err"); return null; }
+  const q = yield* pick(msg, ["sketch"], drawing ? { options: [{ key: "2", label: "2B çizimden" }] } : {});
+  return q === "2" ? "2D" : q?.ref?.sketch || null;
+}
+const hasBodies = () => getState().bodies.length > 0;
+const closed = (id) => {
+  if (sketchData(sketchOf(doc(), id).params.ents || []).curves.length) return true;
+  log("Bu taslakta profil yok; kapalı bir şekil çizin", "err");
+  return false;
+};
+const extrude = (op) => function* () {
+  const s = yield* chooseSketch(op === "cut" ? "Kesilecek profilin taslağını seçin" : "Yükseltilecek taslağı seçin", op === "add");
+  if (!s) return;
+  if (s === "2D") { yield* extrudeDrawing(); return; }
+  if (!closed(s)) return;
+  const r = yield { kind: "number", msg: op === "cut" ? "Kesme derinliği <boydan boya>" : "Yükseklik <20>", options: op === "cut" ? [] : [{ key: "O", label: "Ortadan iki yana" }] };
+  if (r.type === "cancel") return;
+  let end = "blind", h = 20;
+  if (r.type === "number") h = r.v;
+  else if (r.type === "keyword") { end = "sym"; h = (yield* number("Toplam boy", 20)) ?? 20; } else if (op === "cut") end = "all";
+  if (!h) return log("Boy sıfır olamaz", "err");
+  addFeature("extrude", { sketch: s, op, end, h: Math.abs(h), flip: h < 0 ? 1 : 0 }, name(op === "cut" ? "Kesme" : "Extrude"));
+};
+// Name with the next free number
+const name = (base) => { let n = 1; while (doc().features.some((f) => f.name === `${base}${n}`)) n++; return `${base}${n}`; };
+register("EXTRUDE", extrude("add"), { alias: ["EXT", "UZATMA", "PRESSPULL", "BOSS"] });
+register("EXTRUDECUT", extrude("cut"), { alias: ["CUT3D", "KES3B", "POCKET"] });
+const revolve = (op) => function* () {
+  const s = yield* chooseSketch("Döndürülecek taslağı seçin", op === "add");
+  if (!s) return;
+  if (s === "2D") { yield* revolveDrawing(); return; }
+  if (!closed(s)) return;
+  let axis = null;
+  if (sketchData(sketchOf(doc(), s).params.ents).axes.length !== 1) {
+    const q = yield* pick("Dönme eksenini seçin: taslak çizgisi, kenar veya eksen", ["axis"], { fresh: true });
+    if (!q) return;
+    axis = q.ref;
+  }
+  const angle = yield* number("Dönme açısı°", 360);
+  if (angle == null) return;
+  addFeature("revolve", { sketch: s, op, angle: Math.abs(angle) || 360, flip: angle < 0 ? 1 : 0, ...(axis ? { axis } : {}) }, name(op === "cut" ? "DönelKesme" : "Revolve"));
+};
+register("REVOLVE", revolve("add"), { alias: ["REV", "DONEL"] });
+register("REVOLVECUT", revolve("cut"), { alias: ["DONELKES"] });
+register("SWEEP", function* () {
+  closeSketch();
+  const a = yield* pick("Süpürülecek profilin taslağını seçin", ["sketch"]);
+  if (!a) return;
+  const b = yield* pick("Yolu seçin: bir taslak veya model kenarları (kenarlardan sonra Enter)", ["sketch", "edge"], { fresh: true, multi: true });
+  if (!b) return;
+  const path = b.find((q) => q.ref.sketch);
+  if (path?.ref.sketch === a.ref.sketch) return log("Yol, profilden ayrı bir taslak olmalı", "err");
+  addFeature("sweep", { sketch: a.ref.sketch, op: "add", ...(path ? { path: path.ref.sketch } : { refs: b.map((q) => q.ref) }) });
+}, { alias: ["SUPUR"] });
+register("LOFT", function* () {
+  closeSketch();
+  const L = yield* pick("Kesit taslaklarını sırayla seçin, sonra Enter", ["sketch"], { multi: true });
+  if (!L) return;
+  if (L.length < 2) return log("Loft için en az iki taslak seçin", "err");
+  addFeature("loft", { sketches: L.map((q) => q.ref.sketch), op: "add" });
+}, {});
+
+// ---------- features on the body ----------
+const edgeFeature = (type, k, msg) => function* () {
+  const L = yield* pick("Kenarları seçin (bir yüz, bütün kenarları demektir), sonra Enter", ["edge", "face"], { multi: true });
+  if (!L) return;
+  const v = yield* number(msg, 2);
+  if (v == null) return;
+  addFeature(type, { refs: L.map((q) => q.ref), [k]: v });
+};
+register("FILLETEDGE", edgeFeature("fillet", "r", "Kavis yarıçapı"), { alias: ["FILLET3D", "KAVIS3B"], mode: "3d" });
+register("CHAMFEREDGE", edgeFeature("chamfer", "d", "Pah mesafesi"), { alias: ["CHAMFER3D", "PAH3B"], mode: "3d" });
+register("SHELL", function* () {
+  const L = yield* pick("Açık kalacak yüzleri seçin, sonra Enter", ["face"], { multi: true });
+  if (!L) return;
+  const t = yield* number("Et kalınlığı", 2);
+  if (t != null) addFeature("shell", { refs: L.map((q) => q.ref), t });
+}, { alias: ["KABUK"], mode: "3d" });
+register("DRAFT", function* () {
+  const n = yield* pick("Ölçüsü sabit kalacak düzlemi veya yüzü seçin", ["plane"]);
+  if (!n) return;
+  const L = yield* pick("Eğilecek yüzleri seçin, sonra Enter", ["face"], { multi: true, fresh: true });
+  if (!L) return;
+  const a = yield* number("Eğim açısı°", 3);
+  if (a != null) addFeature("draft", { neutral: n.ref, refs: L.map((q) => q.ref), angle: Math.abs(a), flip: a < 0 ? 1 : 0 });
+}, { alias: ["EGIM"], mode: "3d" });
+register("HOLE", function* () {
+  const open = closeSketch(), sel = open || sketchOf(doc(), getState().selectedFeature)?.id;
+  let where = null;
+  if (sel && sketchData(sketchOf(doc(), sel).params.ents || []).points.length) where = { sketch: sel };
+  while (!where) {
+    const q = yield* pick("Deliğin yerini düz bir yüzde tıklayın veya nokta çizili bir taslak seçin", ["plane", "sketch"], { fresh: true });
+    if (!q) return;
+    if (q.ref.sketch) where = { sketch: q.ref.sketch };
+    else if (!q.ref.f) log("Orada modelin bir yüzü yok; deliğin açılacağı yüze tıklayın", "warn");
+    else { const [u, v] = toFrame(q.frame, q.p); where = { face: q.ref, u: +u.toFixed(2), v: +v.toFixed(2) }; }
+  }
+  const r = yield { kind: "text", msg: "Delik çapı veya vida (örn. 10 ya da M8) <10>" };
+  const t = (r.s || "").trim().toUpperCase().replace(",", "."), size = SOLID.hole.params.find((p) => p.k === "size").o.some((o) => o[0] && o[0] === t) ? t : "";
+  if (r.type === "cancel" || (t && !size && !(+t > 0))) return t && log(`"${t}" anlaşılamadı`, "err");
+  addFeature("hole", screwed({ ...where, kind: "simple", size, d: +t || 10, depth: 0 }));
+}, { alias: ["DELIK"], mode: "3d" });
+
+// ---------- repeating ----------
+const seedOk = ["extrude", "revolve", "sweep", "loft", "hole", "box", "cylinder", "sphere", "cone", "torus", "wedge"];
+function* seeds() {
+  const f = doc().features.find((x) => x.id === getState().selectedFeature);
+  if (f && seedOk.includes(f.type)) { log(`Çoğaltılacak: ${f.name}`); return { feats: [f.id] }; }
+  const L = yield* pick("Çoğaltılacak özellikleri modelde veya ağaçta seçin, sonra Enter", ["feature"], { multi: true, options: [{ key: "G", label: "Bütün gövde" }] });
+  if (L === "G") { const b = yield { kind: "body", msg: "Gövdeyi seçin" }; return b.type === "body" ? { target: b.id } : null; }
+  return L && { feats: L.map((q) => q.ref.feature) };
+}
+register("LINEARPATTERN", function* () {
+  const s = yield* seeds();
+  if (!s) return;
+  const d = yield* pick("Yön: bir kenar, düz yüz veya eksen seçin", ["axis"], { fresh: true });
+  if (!d) return;
+  const n = yield* number("Adet (ilkiyle birlikte)", 3);
+  if (n == null) return;
+  const step = yield* number("Aralık", 20);
+  if (step != null) addFeature("linear", { ...s, dir: d.ref, count: Math.round(n), step });
+}, { alias: ["DOGRUSALDESEN"], mode: "3d" });
+register("CIRCULARPATTERN", function* () {
+  const s = yield* seeds();
+  if (!s) return;
+  const d = yield* pick("Eksen: silindirik yüz, daire kenarı, düz kenar veya eksen seçin", ["axis"], { fresh: true });
+  if (!d) return;
+  const n = yield* number("Adet (ilkiyle birlikte)", 6);
+  if (n != null) addFeature("circular", { ...s, axis: d.ref, count: Math.round(n), angle: 360 });
+}, { alias: ["DAIRESELDESEN"], mode: "3d" });
+register("MIRRORFEATURE", function* () {
+  const s = yield* seeds();
+  if (!s) return;
+  const d = yield* pick("Ayna düzlemini veya yüzünü seçin", ["plane"], { fresh: true });
+  if (d) addFeature("mirror", { ...s, about: d.ref });
+}, { alias: ["AYNAOZELLIK"], mode: "3d" });
+
+register("PLANE", function* () {
+  const a = yield* pick("Dayanak düzlemi veya yüzü seçin", ["plane"], { options: [{ key: "O", label: "İki yüzün ortası" }, { key: "A", label: "Kenar etrafında açılı" }] });
+  if (!a) return;
+  if (a === "O" || a === "A") {
+    const p = yield* pick(a === "O" ? "Birinci yüzü seçin" : "Dayanak düzlemi veya yüzü seçin", ["plane"], { fresh: true });
+    const q = p && (yield* pick(a === "O" ? "İkinci yüzü seçin" : "Düzlemin döneceği kenarı seçin", [a === "O" ? "plane" : "axis"], { fresh: true }));
+    if (!q) return;
+    if (a === "O") return void addFeature("plane", { kind: "mid", base: p.ref, other: q.ref });
+    const g = yield* number("Açı°", 45);
+    if (g != null) addFeature("plane", { kind: "angle", base: p.ref, axis: q.ref, angle: g });
+    return;
+  }
+  const d = yield* number("Uzaklık", 20);
+  if (d != null) addFeature("plane", { kind: "offset", base: a.ref, d });
+}, { alias: ["DUZLEM", "REFPLANE"], mode: "3d" });
+register("SHOWPLANES", () => { setState((s) => ({ showPlanes: !s.showPlanes, mode: "3d" })); }, { alias: ["DUZLEMLER"] });
+
+// Sizes of what is picked in the model
+register("MEASURE3D", function* () {
+  const L = yield* pick("Ölçülecek kenar veya yüzleri seçin, sonra Enter", ["edge", "face"], { multi: true });
+  if (!L) return;
+  const f = (v) => +v.toFixed(4);
+  L.forEach((q) => log(q.ref.e ? `Kenar: uzunluk ${f(q.l)}${q.r ? `, yarıçap ${f(q.r)}` : ""}` : `Yüz: ${q.flat ? "düz" : q.round ? `silindirik${q.r ? `, çap ${f(2 * q.r)}` : ""}` : "eğri"}`, "result"));
+  if (L.length === 2) {
+    const [a, b] = L.map((q) => q.ref.p);
+    log(`Orta noktaları arası: ${f(Math.hypot(...a.map((v, i) => v - b[i])))} (ΔX ${f(Math.abs(a[0] - b[0]))}, ΔY ${f(Math.abs(a[1] - b[1]))}, ΔZ ${f(Math.abs(a[2] - b[2]))})`, "result");
+    const [m, n] = L.map((q) => q.frame?.n), k = m && n && m[0] * n[0] + m[1] * n[1] + m[2] * n[2];
+    if (k != null) Math.abs(Math.abs(k) - 1) < 1e-6 ? log(`Paralel yüzler arası: ${f(Math.abs(L[0].frame.o.reduce((s, v, i) => s + (v - L[1].frame.o[i]) * m[i], 0)))}`, "result") : log(`Yüzler arası açı: ${f((Math.acos(Math.max(-1, Math.min(1, -k))) * 180) / Math.PI)}°`, "result");
+  }
+}, { alias: ["OLC3B"], mode: "3d" });
+
+// Puts another pick into a parameter of an existing feature
+export function* repick(f, def) {
+  const cur = f.params[def.k], wrap = (v) => ({ ref: def.id ? { sketch: v } : def.t === "feats" ? { feature: v } : v });
+  const multi = def.t !== "ref";
+  let L;
+  setState({ before3d: f.id }); // the model as it is before this feature: an edge that it rounds can still be picked
+  try { L = yield* pick(`${f.name} → ${def.l}: ${multi ? "seçin, sonra Enter" : "seçin"}`, def.acc, { fresh: true, multi, start: multi ? (cur || []).map(wrap) : [] }); } finally { setState({ before3d: null }); }
+  if (!L) return;
+  const plain = (q) => (def.id ? q.ref.sketch : def.t === "feats" ? q.ref.feature : q.ref), v = multi ? L.map(plain) : plain(L);
+  commit((d) => ({ ...d, features: d.features.map((x) => (x.id === f.id ? { ...x, params: { ...x.params, [def.k]: v } } : x)) }));
+  setState({ selectedFeature: f.id, pick3d: [] });
+}
+register("REPICK", function* () { const { repickFor } = getState(), f = repickFor && doc().features.find((x) => x.id === repickFor.id); if (f) yield* repick(f, repickFor.def); }, {});
+

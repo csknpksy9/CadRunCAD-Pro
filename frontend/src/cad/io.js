@@ -6,6 +6,7 @@ import { toDXF } from "./dxf";
 import { exportDoc } from "./exportdoc";
 import { toDoc } from "./importdoc";
 import { pack, everyEnt } from "./spaces";
+import { payload } from "./solid";
 import { getState, setState, log, setEntities, setFeatures, resetDoc, newDoc, commit, runtime } from "./store";
 
 export const API = `${process.env.REACT_APP_BACKEND_URL || ""}/api`;
@@ -101,7 +102,7 @@ const safe = (s) => (s || "model").replace(/[^\w\-ğüşöçıİĞÜŞÖÇ ]/g, 
 
 export async function exportSolid(fmt) {
   const { doc } = getState();
-  const feats = doc.features.filter((f) => !f.suppressed);
+  const feats = payload(doc, { mesh: true });
   if (!feats.length) return log("Dışa aktarılacak 3B gövde yok. Önce EXTRUDE/BOX vb. ile katı oluşturun.", "err");
   log(`${fmt.toUpperCase()} oluşturuluyor (OpenCASCADE B-rep)...`);
   try {

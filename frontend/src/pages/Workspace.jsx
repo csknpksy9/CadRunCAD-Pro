@@ -11,12 +11,14 @@ import { StatusBar } from "@/components/cad/StatusBar";
 import { RightPanel } from "@/components/cad/RightPanel";
 import { Dialogs } from "@/components/cad/Dialogs";
 import { Icon } from "@/components/cad/Icon";
+import { SketchBar } from "@/components/cad/SketchBar";
 import { useStore, getState, setState, setSheet, runtime, goSpace, subscribe, resetDoc, log, switchTab, newTab, closeTab } from "@/cad/store";
 import { activeLayout, activeVp, layoutsOf, layoutSheet, pack, patchVp } from "@/cad/spaces";
 import { loadAutosave, storeAutosave } from "@/cad/autosave";
 import { dropCon } from "@/cad/commandsCon";
 import { PALETTE_MODIFY } from "@/cad/menus";
 import { PAPERS, SCALES, scaleLabel } from "@/cad/sheet";
+import { dropFeature } from "@/components/cad/FeaturePanel";
 import { run, cancel, isActive } from "@/cad/engine";
 import { watchXrefs } from "@/cad/xrefs";
 import { loadSet } from "@/cad/sheetset";
@@ -47,15 +49,16 @@ const DocTitle = () => {
 function useGlobalKeys() {
   useEffect(() => {
     const onKey = (e) => {
-      const inField = ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName);
+      const inField = ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName) && !(e.target.dataset.testid === "cmd-input" && !e.target.value && (e.ctrlKey || e.metaKey) && "zy".includes(e.key.toLowerCase()));
       const F = { F3: "osnap", F7: "grid", F8: "ortho", F9: "snap", F10: "polar", F11: "otrack", F12: "dyn" };
       if (F[e.key]) { e.preventDefault(); const k = F[e.key]; setState({ [k]: !getState()[k] }); log(`<${k.toUpperCase()} ${getState()[k] ? "açık" : "kapalı"}>`); return; }
       if (e.key === "F1") { e.preventDefault(); return run("HELP"); }
-      if (e.key === "Escape") { if (isActive()) cancel(); else { runtime.view2d?.dropWindow?.(); setState({ selection: [], selectedBody: null, hlBodies: [], conSel: null }); } return; }
+      if (e.key === "Escape") { if (isActive()) cancel(); else { runtime.view2d?.dropWindow?.(); setState({ selection: [], selectedBody: null, hlBodies: [], conSel: null, pick3d: [], selectedFeature: getState().mode === "3d" ? null : getState().selectedFeature }); } return; }
       if (inField) return;
       const mod = e.ctrlKey || e.metaKey;
       if (e.key === "Delete" && getState().conSel && !isActive()) return dropCon(getState().conSel);
       if (e.key === "Delete" && getState().selection.length && !isActive()) { return run("ERASE"); }
+      if (e.key === "Delete" && getState().mode === "3d" && getState().selectedFeature && !isActive()) return dropFeature(getState().selectedFeature);
       if (!mod) return;
       const map = { z: "U", y: "REDO", s: "QSAVE", a: "SELECTALL", n: "NEW", o: "OPEN", c: e.shiftKey ? "COPYBASE" : "COPYCLIP", x: "CUTCLIP", v: "PASTECLIP", p: "PLOT" };
       const c = map[e.key.toLowerCase()];
@@ -117,6 +120,7 @@ const SpaceTabs = () => {
       </div>
     );
   }
+  if (sp?.kind === "sketch") return <SketchBar />;
   const tab = (key, label, on, go, more = {}) => (
     <button key={key} data-testid={`space-tab-${key}`} onClick={go} {...more}
       className={`h-[20px] shrink-0 rounded-b px-3 text-[11px] ${on ? "bg-[#0B0D10] text-[#00E5FF]" : "text-[#8C97A7] hover:text-white"}`}>{label}</button>

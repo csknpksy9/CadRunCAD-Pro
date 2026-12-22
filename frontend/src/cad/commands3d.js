@@ -1,8 +1,9 @@
 // 3D solid modeling commands: produce parametric features rebuilt by the OpenCASCADE backend.
 import { register } from "./engine";
-import { getState, setState, setFeatures, log } from "./store";
+import { getState, setState, setFeatures, commit, log } from "./store";
 import { uid, dist, fmt } from "./geom";
 import { profilesFrom } from "./modify";
+import { SOLID, isSolid } from "./featuredefs";
 
 const POS = [["x", "X", 0], ["y", "Y", 0], ["z", "Z", 0], ["rx", "Döndür X°", 0], ["ry", "Döndür Y°", 0], ["rz", "Döndür Z°", 0]];
 export const FEATURES = {
@@ -12,7 +13,7 @@ export const FEATURES = {
   cone: { label: "Koni", params: [["r1", "Taban yarıçapı", 25], ["r2", "Üst yarıçap", 0], ["h", "Yükseklik", 50]], pos: true },
   torus: { label: "Torus", params: [["R", "Ana yarıçap", 40], ["r", "Boru yarıçapı", 10]], pos: true },
   wedge: { label: "Kama", params: [["l", "Uzunluk (X)", 60], ["w", "Genişlik (Y)", 40], ["h", "Yükseklik (Z)", 30]], pos: true },
-  extrude: { label: "Extrude", params: [["h", "Yükseklik", 20], ["z", "Taslak Z ofseti", 0], ["taper", "Eğim açısı°", 0], ["symmetric", "Simetrik (0/1)", 0]] },
+  extrude: { label: "Extrude", params: [["h", "Yükseklik", 20], ["z", "Taslak Z ofseti", 0], ["taper", "Eğim açısı°", 0], ["symmetric", "Simetrik (0/1)", 0], ["op", "İşlem (new/add/cut)", "new"]] },
   revolve: { label: "Revolve", params: [["angle", "Açı°", 360]] },
   fillet: { label: "Fillet", params: [["r", "Yarıçap", 2], ["edges", "Kenarlar (all, |Z, >Z, <Z)", "all"]], modifier: true },
   chamfer: { label: "Chamfer", params: [["d", "Mesafe", 2], ["edges", "Kenarlar (all, |Z, >Z, <Z)", "all"]], modifier: true },
@@ -25,18 +26,22 @@ export const FEATURES = {
   imported: { label: "İçe aktarılan", params: [] },
   mesh: { label: "Mesh", params: [] },
 };
+export const labelOf = (f) => (isSolid(f) ? SOLID[f.type] : FEATURES[f.type])?.label || f.type;
 export const paramsOf = (type) => [...(FEATURES[type]?.params || []), ...(FEATURES[type]?.pos ? POS : [])];
 
 export function addFeature(type, params, name) {
   const feats = getState().doc.features;
-  const label = FEATURES[type]?.label || type;
+  const label = labelOf({ type, params });
   let n = feats.filter((f) => f.type === type).length + 1;
   while (feats.some((f) => f.name === `${label}${n}`)) n++;
   let nm = name || `${label}${n}`;
   for (let k = 2; feats.some((f) => f.name === nm); k++) nm = `${name}_${k}`;
   const f = { id: uid("f"), type, name: nm, params, suppressed: false };
-  setFeatures((l) => [...l, f]);
-  setState({ selectedFeature: f.id, mode: "3d", ribbon: "3b" });
+  // a new feature goes where the list is rolled back to
+  const at = getState().doc.rollback, i = at ? feats.findIndex((q) => q.id === at) : -1;
+  if (i < 0) setFeatures((l) => [...l, f]);
+  else commit((d) => ({ ...d, rollback: f.id, features: [...d.features.slice(0, i + 1), f, ...d.features.slice(i + 1)] }));
+  setState({ selectedFeature: f.id, selectedBody: null, pick3d: [], mode: "3d", ribbon: "3b" });
   log(`${f.name} oluşturuldu`, "result");
   return f;
 }
@@ -81,7 +86,7 @@ function* pickProfiles() {
   return { profiles, src: r.ids };
 }
 
-register("EXTRUDE", function* () {
+export function* extrudeDrawing() {
   const pr = yield* pickProfiles();
   if (!pr) return;
   const r = yield { kind: "dist", msg: "Extrude yüksekliği <20>", options: [{ key: "T", label: "Eğim" }] };
@@ -89,11 +94,11 @@ register("EXTRUDE", function* () {
   if (r.type === "keyword") { taper = (yield* num("Eğim açısı°", 5)) ?? 0; h = (yield* num("Extrude yüksekliği", 20)) ?? 20; }
   else if (r.type === "number") h = r.v;
   else if (r.type !== "enter") return;
-  addFeature("extrude", { h, z: 0, taper, symmetric: 0, profiles: pr.profiles, src: pr.src });
+  addFeature("extrude", { h, z: 0, taper, symmetric: 0, op: "add", profiles: pr.profiles, src: pr.src, link: 1 });
   setState({ selection: [] });
-}, { alias: ["EXT", "UZATMA", "PRESSPULL"] });
+}
 
-register("REVOLVE", function* () {
+export function* revolveDrawing() {
   const pr = yield* pickProfiles();
   if (!pr) return;
   const r = yield { kind: "point", msg: "Eksen başlangıç noktası veya [X ekseni / Y ekseni]", options: [{ key: "X", label: "X ekseni" }, { key: "Y", label: "Y ekseni" }] };
@@ -106,9 +111,9 @@ register("REVOLVE", function* () {
   } else return;
   const angle = yield* num("Döndürme açısı°", 360);
   if (angle == null) return;
-  addFeature("revolve", { angle, axis, profiles: pr.profiles, src: pr.src });
+  addFeature("revolve", { angle, axis, op: "add", profiles: pr.profiles, src: pr.src, link: 1 });
   setState({ selection: [] });
-}, { alias: ["REV", "DONEL"] });
+}
 
 function* booleanCmd(op) {
   const target = yield* body(op === "subtract" ? "Çıkarılacağı (ana) gövdeyi seçin" : "Ana gövdeyi seçin");
@@ -126,46 +131,6 @@ function* booleanCmd(op) {
 register("UNION", () => booleanCmd("union"), { alias: ["UNI", "BIRLESIM"], mode: "3d" });
 register("SUBTRACT", () => booleanCmd("subtract"), { alias: ["SU", "FARK"], mode: "3d" });
 register("INTERSECT", () => booleanCmd("intersect"), { alias: ["IN", "KESISIM"], mode: "3d" });
-
-const EDGE_OPTS = [{ key: "T", label: "Tümü" }, { key: "D", label: "Dikey" }, { key: "U", label: "Üst" }, { key: "A", label: "Alt" }];
-const EDGE_SEL = { T: "all", D: "|Z", U: ">Z", A: "<Z" };
-function* edgeMod(type) {
-  const target = yield* body("Gövdeyi seçin");
-  clearHl();
-  if (!target) return;
-  const v = yield* num(type === "fillet" ? "Kavis yarıçapı" : "Pah mesafesi", 2);
-  if (v == null) return;
-  const e = yield { kind: "number", msg: "Kenarlar [Tümü (T) / Dikey (D) / Üst (U) / Alt (A)] <T>", options: EDGE_OPTS };
-  const edges = e.type === "keyword" ? EDGE_SEL[e.key] : "all";
-  addFeature(type, { target, [type === "fillet" ? "r" : "d"]: v, edges });
-}
-register("FILLETEDGE", () => edgeMod("fillet"), { alias: ["FILLET3D", "KAVIS3B"], mode: "3d" });
-register("CHAMFEREDGE", () => edgeMod("chamfer"), { alias: ["CHAMFER3D", "PAH3B"], mode: "3d" });
-
-register("HOLE", function* () {
-  const r = yield { kind: "point3d", msg: "Delik merkezini gövde yüzeyinde tıklayın (veya x,y,z yazın)" };
-  if (r.type !== "point3d") return;
-  let target = r.body;
-  if (!target) target = yield* body("Delinecek gövdeyi seçin");
-  clearHl();
-  if (!target) return;
-  const n = r.n || [0, 0, 1];
-  const d = yield* num("Delik çapı", 10);
-  if (d == null) return;
-  const depth = yield* num("Derinlik (0 = boydan boya)", 0);
-  if (depth == null) return;
-  addFeature("hole", { target, d, depth, x: r.p[0], y: r.p[1], z: r.p[2], nx: n[0], ny: n[1], nz: n[2] });
-}, { alias: ["DELIK"], mode: "3d" });
-
-register("SHELL", function* () {
-  const target = yield* body("Kabuk yapılacak gövdeyi seçin");
-  clearHl();
-  if (!target) return;
-  const t = yield* num("Et kalınlığı", 2);
-  if (t == null) return;
-  const f = yield { kind: "number", msg: "Açık yüz [Üst (U) / Alt (A) / Yok (Y)] <U>", options: [{ key: "U", label: "Üst" }, { key: "A", label: "Alt" }] };
-  addFeature("shell", { target, t, faces: f.type === "keyword" && f.key === "A" ? "<Z" : ">Z" });
-}, { alias: ["KABUK"], mode: "3d" });
 
 register("PATTERN3D", function* () {
   const target = yield* body("Desenlenecek gövdeyi seçin");

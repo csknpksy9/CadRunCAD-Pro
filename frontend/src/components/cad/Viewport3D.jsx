@@ -2,14 +2,19 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { getState, setState, subscribe, setCursor, entColor, layerOf, runtime } from "@/cad/store";
-import { respond, submitText } from "@/cad/engine";
+import { fits, isActive, respond, submitText } from "@/cad/engine";
+import { openSketch } from "@/cad/commandsSketch";
 import { samplePts } from "@/cad/geom";
+import { PLANES, STD_FRAMES, areasOf, fromFrame, needs, sameRef, sketchLines } from "@/cad/solid";
+import { modelEnts } from "@/cad/spaces";
 import { ViewCube } from "./ViewCube";
 
 const VIEWS = {
   top: [0, 0, 1], bottom: [0, 0, -1], front: [0, -1, 0], back: [0, 1, 0], left: [-1, 0, 0], right: [1, 0, 0],
   iso: [-1, -1, 1], iso2: [1, -1, 1],
 };
+const GHOST = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }); // wire frame: faces are not seen but can be picked
+GHOST.userData.cached = true;
 const SKETCH = new Set(["line", "arc", "circle", "polyline", "ellipse", "spline"]);
 
 export const Viewport3D = () => {
@@ -39,8 +44,8 @@ export const Viewport3D = () => {
     scene.add(grid);
     const axes = new THREE.AxesHelper(40);
     scene.add(axes);
-    const bodiesG = new THREE.Group(), sketchG = new THREE.Group(), meshG = new THREE.Group();
-    scene.add(bodiesG, sketchG, meshG);
+    const bodiesG = new THREE.Group(), sketchG = new THREE.Group(), meshG = new THREE.Group(), planeG = new THREE.Group(), markG = new THREE.Group(), hoverG = new THREE.Group();
+    scene.add(bodiesG, sketchG, meshG, planeG, markG, hoverG);
     const ray = new THREE.Raycaster();
     ray.params.Line.threshold = 2;
     const ground = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
@@ -58,26 +63,27 @@ export const Viewport3D = () => {
       return matCache[key];
     };
 
-    const clear = (g) => { while (g.children.length) { const c = g.children.pop(); c.geometry?.dispose(); if (c.material && !c.material.userData.cached) c.material.dispose(); } };
+    const clear = (g) => { while (g.children.length) { const c = g.children.pop(); c.material?.map?.dispose(); c.geometry?.dispose(); if (c.material && !c.material.userData.cached) c.material.dispose(); } };
 
     const buildBodies = () => {
       clear(bodiesG); clear(meshG);
-      const s = getState(), hl = new Set([...(s.hlBodies || []), s.selectedBody, ...bodyOfFeature(s)]);
+      const s = getState(), hl = new Set([...(s.hlBodies || []), s.selectedBody]);
       const wire = s.visual === "wire", edges = s.visual !== "shaded";
       for (const b of s.bodies) {
         const g = new THREE.BufferGeometry();
         g.setAttribute("position", new THREE.Float32BufferAttribute(b.positions, 3));
         g.setIndex(b.indices);
-        g.computeVertexNormals();
+        if (b.normals) g.setAttribute("normal", new THREE.Float32BufferAttribute(b.normals, 3)); else g.computeVertexNormals();
         const m = new THREE.Mesh(g, mat("solid", hl.has(b.id)));
-        m.userData.body = b.id;
-        m.visible = !wire;
+        m.userData.body = b.id; m.userData.b = b;
+        if (wire) m.material = GHOST;
         bodiesG.add(m);
-        if (edges || wire) {
+        {
           const eg = new THREE.BufferGeometry();
           eg.setAttribute("position", new THREE.Float32BufferAttribute(b.edges, 3));
           const l = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: hl.has(b.id) ? 0x00e5ff : wire ? 0xc9d1d9 : 0x0b0d10 }));
-          l.userData.body = b.id;
+          l.userData.body = b.id; l.userData.b = b;
+          l.visible = edges || wire;
           bodiesG.add(l);
         }
       }
@@ -92,15 +98,84 @@ export const Viewport3D = () => {
         meshG.add(m);
       }
     };
-    const bodyOfFeature = (s) => {
-      const f = s.doc.features.find((x) => x.id === s.selectedFeature);
-      return f ? [f.params?.target || f.id] : [];
+    // ---------- one face or edge of a body, drawn over it ----------
+    const faceGeo = (b, f) => { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(b.positions, 3)); g.setIndex(b.indices.slice(f.s, f.s + f.c)); return g; };
+    const edgeGeo = (b, q) => { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(b.edges.slice(q.s * 6, (q.s + q.c) * 6), 3)); return g; };
+    const paint = (group, ref, color) => {
+      const s = getState();
+      for (const b of s.bodies) {
+        if (ref.f) for (const f of b.faces || []) if (f.f === ref.f && (ref.n == null || ref.n !== f.n || f.i === ref.i)) {
+          const m = new THREE.Mesh(faceGeo(b, f), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false }));
+          group.add(m);
+        }
+        if (ref.e) for (const q of b.edgeGroups || []) if (q.e[0] === ref.e[0] && q.e[1] === ref.e[1] && (ref.n !== q.n || q.i === ref.i)) {
+          const l = new THREE.LineSegments(edgeGeo(b, q), new THREE.LineBasicMaterial({ color, depthTest: false }));
+          l.renderOrder = 5; group.add(l);
+          // WebGL draws lines one pixel wide, so a chosen edge also gets a thin tube
+          const pts = []; for (let i = q.s; i <= q.s + q.c; i++) { const k = i < q.s + q.c ? i * 6 : i * 6 - 3; pts.push(new THREE.Vector3(...b.edges.slice(k, k + 3))); }
+          const path = new THREE.CurvePath(); for (let i = 1; i < pts.length; i++) if (pts[i].distanceTo(pts[i - 1]) > 1e-9) path.add(new THREE.LineCurve3(pts[i - 1], pts[i]));
+          if (path.curves.length) { const t = new THREE.Mesh(new THREE.TubeGeometry(path, Math.max(8, path.curves.length * 2), pixel() * 1.6, 6), new THREE.MeshBasicMaterial({ color, depthTest: false })); t.renderOrder = 6; group.add(t); }
+        }
+      }
+    };
+    const pixel = () => (2 * camera.position.distanceTo(controls.target) * Math.tan((camera.fov * Math.PI) / 360)) / Math.max(1, renderer.domElement.clientHeight);
+    const buildMarks = () => {
+      clear(markG);
+      const s = getState();
+      for (const q of s.pick3d) paint(markG, q.ref, 0x00e5ff);
+      const F = new Set([s.selectedFeature, ...s.pick3d.map((q) => q.ref.feature)].filter(Boolean));
+      if (F.size) for (const b of s.bodies) for (const f of b.faces || []) if (F.has(f.f.split("/")[0]) && !s.pick3d.some((q) => q.ref.f === f.f)) paint(markG, { f: f.f, i: f.i, n: f.n }, 0x2f8fd6);
+    };
+    const buildHover = () => { clear(hoverG); const h = getState().hover3d; if (h && !getState().pick3d.some((q) => sameRef(q.ref, h.ref))) paint(hoverG, h.ref, 0xffb300); };
+
+    // ---------- reference planes ----------
+    const buildPlanes = () => {
+      clear(planeG);
+      const s = getState(), b = modelBox(), R = Math.max(30, b.getSize(new THREE.Vector3()).length() * 0.62), wants = s.prompt?.kind === "pick" && (s.prompt.accept.includes("plane") || s.prompt.accept.includes("axis"));
+      const list = [...Object.keys(PLANES).map((k) => ({ ref: { std: k }, F: STD_FRAMES[k], name: PLANES[k] })), ...s.doc.features.filter((f) => f.type === "plane" && !f.suppressed && s.frames[f.id]).map((f) => ({ ref: { plane: f.id }, F: s.frames[f.id], name: f.name }))];
+      for (const { ref, F, name } of list) {
+        const on = s.pick3d.some((q) => sameRef(q.ref, ref)) || (ref.plane && ref.plane === s.selectedFeature), hot = s.hover3d && sameRef(s.hover3d.ref, ref);
+        if (!on && !wants && (ref.std ? !(s.showPlanes && !s.bodies.length) : !s.showPlanes)) continue;
+        const c = b.getCenter(new THREE.Vector3()), d = [c.x - F.o[0], c.y - F.o[1], c.z - F.o[2]], dot = (a) => d[0] * a[0] + d[1] * a[1] + d[2] * a[2], u = ref.std && !s.bodies.length ? 0 : dot(F.x), v = ref.std && !s.bodies.length ? 0 : dot(F.y), P = [[-R, -R], [R, -R], [R, R], [-R, R]].map(([x, y]) => new THREE.Vector3(...fromFrame(F, u + x, v + y)));
+        const g = new THREE.BufferGeometry().setFromPoints([P[0], P[1], P[2], P[0], P[2], P[3]]), col = on ? 0x00e5ff : hot ? 0xffb300 : 0x5ab0ff;
+        const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: on || hot ? 0.22 : 0.07, side: THREE.DoubleSide, depthWrite: false }));
+        m.userData = { ref, F };
+        const l = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(P), new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.6 }));
+        const t = label(name, on ? "#00E5FF" : hot ? "#FFB300" : "#8CC0F0", R * 0.42); t.position.set(...fromFrame(F, u - R + R * 0.23, v + R - R * 0.05));
+        planeG.add(m, l, t);
+      }
+    };
+    const label = (text, color, w) => {
+      const c = document.createElement("canvas"); c.width = 256; c.height = 40;
+      const x = c.getContext("2d"); x.font = '600 26px "IBM Plex Sans", sans-serif'; x.fillStyle = color; x.fillText(text, 4, 29, 248);
+      const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false })); m.scale.set(w, (w * 40) / 256, 1); return m;
     };
 
     const buildSketch = () => {
       clear(sketchG);
       const s = getState(), sel = new Set(s.selection);
-      for (const e of s.doc.entities) {
+      // sketches of the model, on their planes: shown until a feature uses them, and while one is asked for
+      const F = s.doc.features, picking = s.prompt?.kind === "pick" && s.prompt.accept.some((k) => k === "sketch" || k === "axis"), used = new Set(F.flatMap((f) => needs(f, F)));
+      for (const f of F) {
+        const fr = s.frames[f.id], on = s.selectedFeature === f.id || s.pick3d.some((q) => q.ref.sketch === f.id), hot = s.hover3d?.ref.sketch === f.id;
+        if (f.type !== "sketch" || f.suppressed || !fr || !f.params.ents || (used.has(f.id) && !on && !picking)) continue;
+        const at = (p, w = 0) => new THREE.Vector3(...fromFrame(fr, p[0], p[1], w));
+        for (const q of sketchLines(f.params.ents)) {
+          const one = hot && s.hover3d.ref.line === q.id;
+          const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(q.pts.map((p) => at(p))), new THREE.LineBasicMaterial({ color: one || (hot && !s.hover3d.ref.line) ? 0xffb300 : on ? 0x00e5ff : q.guide ? 0x64d2ff : 0x5ab0ff, transparent: q.guide, opacity: q.guide ? 0.6 : 1 }));
+          l.userData = { sketch: f.id, line: q.id, straight: q.pts.length === 2 };
+          sketchG.add(l);
+        }
+        for (const a of areasOf(f.params.ents)) {
+          const shape = new THREE.Shape(a.outer.map((p) => new THREE.Vector2(...p))); shape.holes = a.holes.map((h) => new THREE.Path(h.map((p) => new THREE.Vector2(...p))));
+          const g = new THREE.ShapeGeometry(shape), P = g.attributes.position;
+          for (let i = 0; i < P.count; i++) P.setXYZ(i, ...at([P.getX(i), P.getY(i)]).toArray());
+          const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: hot ? 0xffb300 : on ? 0x00e5ff : 0x5ab0ff, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }));
+          m.userData = { sketch: f.id };
+          sketchG.add(m);
+        }
+      }
+      for (const e of modelEnts(s.doc)) {
         if (!SKETCH.has(e.type) || layerOf(s.doc, e.layer).on === false) continue;
         const pts = samplePts(e).map((p) => new THREE.Vector3(p[0], p[1], 0.02));
         const g = new THREE.BufferGeometry().setFromPoints(pts);
@@ -118,6 +193,7 @@ export const Viewport3D = () => {
     };
     const ro = new ResizeObserver(resize); ro.observe(el); resize();
 
+    const modelBox = () => { const b = new THREE.Box3(); getState().bodies.forEach((q) => { b.expandByPoint(new THREE.Vector3(...q.bbox.slice(0, 3))); b.expandByPoint(new THREE.Vector3(...q.bbox.slice(3))); }); return b.isEmpty() ? new THREE.Box3(new THREE.Vector3(-40, -40, -40), new THREE.Vector3(40, 40, 40)) : b; };
     const box = () => {
       const b = new THREE.Box3();
       [bodiesG, meshG, sketchG].forEach((g) => g.children.length && b.expandByObject(g));
@@ -142,12 +218,41 @@ export const Viewport3D = () => {
       return { list: ray.intersectObjects(groups, true), ray: ray.ray };
     };
 
+    // What of the model lies under the cursor, of the kinds asked for; an edge wins over the face behind it.
+    const pickAt = (ev, accept) => {
+      const { list } = hits(ev, [bodiesG, sketchG, planeG]), tol = pixel() * 7, out = [];
+      const solid = list.find((h) => h.object.isMesh && h.object.userData.b), near = solid ? solid.distance : Infinity;
+      if (accept.includes("edge") || accept.includes("axis")) {
+        const L = list.filter((h) => h.object.isLineSegments && h.object.userData.b && h.distance < near + tol * 3).map((h) => { const o = h.object.userData.b, i = h.index / 2, q = o.edgeGroups?.find((g) => i >= g.s && i < g.s + g.c); return q && { q, o, h, off: h.distanceToRay ?? hitGap(h) }; }).filter(Boolean).sort((a, b) => a.off - b.off);
+        if (L[0]) { const { q, o, h } = L[0]; out.push({ ref: { e: q.e, i: q.i, n: q.n, p: q.p }, shape: q.t, l: q.l, r: q.r, body: o.id, p: h.point.toArray() }); }
+      }
+      const sk = list.filter((h) => h.object.userData.sketch && h.distance < near + tol * 3), line = sk.find((h) => h.object.isLine);
+      if (line && accept.includes("axis") && line.object.userData.straight) out.push({ ref: { sketch: line.object.userData.sketch, line: line.object.userData.line } });
+      if (sk[0] && accept.includes("sketch")) out.push({ ref: { sketch: (line || sk[0]).object.userData.sketch } });
+      const face = solid?.object.userData.b.faces?.find((f) => solid.faceIndex * 3 >= f.s && solid.faceIndex * 3 < f.s + f.c);
+      if (face) {
+        const q = { flat: face.t === "plane", round: face.t === "cylinder" || face.t === "cone", r: face.r, frame: face.fr, body: solid.object.userData.body, p: solid.point.toArray() };
+        out.push(accept.includes("feature") ? { ...q, ref: { feature: face.f.split("/")[0] } } : { ...q, ref: { f: face.f, i: face.i, n: face.n, p: face.p } });
+      }
+      const pl = list.find((h) => h.object.isMesh && h.object.userData.ref);
+      if (pl) out.push({ ref: pl.object.userData.ref, flat: true, frame: pl.object.userData.F, p: pl.point.toArray() });
+      return out.find((q) => fits(q, accept)) || null;
+    };
+    const hitGap = (h) => ray.ray.distanceToPoint(h.point);
+    const IDLE = ["edge", "face", "plane", "sketch"];
+    const toggle = (L, q) => (L.some((x) => sameRef(x.ref, q.ref) && x.ref.feature === q.ref.feature) ? L.filter((x) => !(sameRef(x.ref, q.ref) && x.ref.feature === q.ref.feature)) : [...L, q]);
+
     let down = null;
     const onDown = (ev) => { down = [ev.clientX, ev.clientY]; };
     const onUp = (ev) => {
       if (!down || ev.button !== 0 || Math.hypot(ev.clientX - down[0], ev.clientY - down[1]) > 4) return;
       down = null;
       const s = getState(), pr = s.prompt;
+      if (pr?.kind === "pick") {
+        const q = pickAt(ev, pr.accept);
+        if (!q) return;
+        return pr.multi ? setState({ pick3d: toggle(s.pick3d, q) }) : respond({ type: "pick", picks: [q] });
+      }
       if (pr?.kind === "select" || (!pr && s.mode === "3d" && ev.altKey)) {
         const h = hits(ev, [sketchG]).list[0];
         if (h) { const id = h.object.userData.ent; setState({ selection: s.selection.includes(id) ? s.selection.filter((x) => x !== id) : [...s.selection, id] }); }
@@ -168,9 +273,22 @@ export const Viewport3D = () => {
       const h = hits(ev, [bodiesG, meshG]).list.find((x) => x.object.userData.body);
       const id = h?.object.userData.body || null;
       if (pr?.kind === "body") { if (id) respond({ type: "body", id }); return; }
-      if (!pr) setState({ selectedBody: id, selectedFeature: id || s.selectedFeature });
+      if (pr) return;
+      const q = pickAt(ev, IDLE), more = ev.ctrlKey || ev.shiftKey;
+      if (!q) return setState(id ? { selectedBody: id, selectedFeature: id, pick3d: [] } : { selectedBody: null, selectedFeature: null, pick3d: [] });
+      const own = q.ref.sketch || q.ref.plane || q.ref.f?.split("/")[0] || null, known = s.doc.features.some((f) => f.id === own);
+      setState({ pick3d: more ? toggle(s.pick3d, q) : [q], selectedBody: null, selectedFeature: known ? own : more ? s.selectedFeature : null });
+    };
+    const onDbl = (ev) => { if (isActive()) return; const q = pickAt(ev, ["sketch"]); if (q) openSketch(q.ref.sketch); };
+    let moved = 0;
+    const onHover = (ev) => {
+      if (ev.buttons || Date.now() - moved < 30) return;
+      moved = Date.now();
+      const s = getState(), pr = s.prompt, q = !pr ? pickAt(ev, IDLE) : pr.kind === "pick" ? pickAt(ev, pr.accept) : null, h = q && (q.ref.feature ? null : { ref: q.ref });
+      if (h ? !s.hover3d || !sameRef(h.ref, s.hover3d.ref) : s.hover3d) setState({ hover3d: h });
     };
     const onMove = (ev) => {
+      onHover(ev);
       const r = renderer.domElement.getBoundingClientRect();
       ray.setFromCamera(new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1), camera);
       const g = ray.ray.intersectPlane(ground, new THREE.Vector3());
@@ -181,13 +299,15 @@ export const Viewport3D = () => {
     renderer.domElement.addEventListener("pointerup", onUp);
     renderer.domElement.addEventListener("pointermove", onMove);
     renderer.domElement.addEventListener("contextmenu", onCtx);
+    renderer.domElement.addEventListener("dblclick", onDbl);
 
     let raf;
     const loop = () => {
       raf = requestAnimationFrame(loop);
       if (getState().mode !== "3d") return;
       controls.update();
-      sun.position.copy(camera.position).add(new THREE.Vector3(50, 80, 120));
+      sun.position.copy(camera.position).addScaledVector(camera.up, camera.position.distanceTo(controls.target) * 0.35);
+      sun.target.position.copy(controls.target); sun.target.updateMatrixWorld();
       renderer.render(scene, camera);
       cubeRef.current?.sync(camera, controls.target);
     };
@@ -197,15 +317,17 @@ export const Viewport3D = () => {
     const sync = () => {
       const s = getState();
       if (s.mode !== "3d") return; // caught up with when the 3D view is opened
-      if (s.bodies !== last.b || s.visual !== last.v || s.hlBodies !== last.h || s.selectedBody !== last.sb || s.selectedFeature !== last.sf || s.doc.features !== last.f) {
-        const first = !last.b?.length && s.bodies.length;
-        buildBodies();
-        if (first) setView([-1, -1, 0.8]);
-      }
-      if (s.doc.entities !== last.e || s.selection !== last.s || s.doc.layers !== last.l) buildSketch();
+      const now = { b: s.bodies, v: s.visual, h: s.hlBodies, sb: s.selectedBody, sf: s.selectedFeature, f: s.doc.features, e: modelEnts(s.doc), s: s.selection, l: s.doc.layers, vr: s.viewReq, zf: s.zoomFit3d, p: s.pick3d, o: s.hover3d, pr: s.prompt, fr: s.frames, sp: s.showPlanes };
+      const changed = (...k) => k.some((x) => now[x] !== last[x]), first = !last.b?.length && s.bodies.length;
+      if (changed("b", "v", "h", "sb", "f")) buildBodies();
+      if (changed("b", "p", "sf")) buildMarks();
+      if (changed("b", "p", "o")) buildHover();
+      if (changed("b", "f", "p", "o", "pr", "fr", "sf", "sp")) buildPlanes();
+      if (changed("e", "s", "l", "f", "fr", "sf", "p", "o", "pr")) buildSketch();
+      if (first) setView([-1, -1, 0.8]);
       if (s.viewReq !== last.vr && s.viewReq) setView(VIEWS[s.viewReq.v]);
       if (s.zoomFit3d !== last.zf && s.zoomFit3d) setTimeout(() => runtime.view3d.fit(), 50);
-      last = { b: s.bodies, v: s.visual, h: s.hlBodies, sb: s.selectedBody, sf: s.selectedFeature, f: s.doc.features, e: s.doc.entities, s: s.selection, l: s.doc.layers, vr: s.viewReq, zf: s.zoomFit3d };
+      last = now;
     };
     const unsub = subscribe(sync);
     sync();
@@ -222,7 +344,7 @@ export const Viewport3D = () => {
       <div ref={host} className="absolute inset-0" />
       <ViewCube ref={cubeRef} onPick={(v) => runtime.view3d?.setView(v)} />
       <div className="pointer-events-none absolute bottom-3 left-3 font-mono text-[10px] text-[#5E6877]" data-testid="viewport-hint">
-        Sol: döndür · Orta/Sağ: kaydır · Tekerlek: yakınlaştır · Gövdeye tıkla: seç
+        Sol: döndür · Orta/Sağ: kaydır · Tekerlek: yakınlaştır · Yüz, kenar veya taslağa tıkla: seç · Ctrl: birden çok · Taslağa çift tıkla: düzenle
       </div>
     </div>
   );

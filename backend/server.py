@@ -79,6 +79,19 @@ async def cad_drawing(body: DrawingIn):
         raise HTTPException(400, str(e))
 
 
+class EdgesIn(FeaturesIn):
+    plane: dict
+    refs: List[dict]
+
+
+@api_router.post("/cad/project")
+async def cad_project(body: EdgesIn):
+    try:
+        return await run_in_threadpool(cad_engine.project, body.features, body.plane, body.refs)
+    except (ValueError, KeyError) as e:
+        raise HTTPException(400, str(e))
+
+
 @api_router.post("/cad/export/{fmt}")
 async def cad_export(fmt: str, body: FeaturesIn):
     if fmt not in ("step", "stl", "brep", "iges"):

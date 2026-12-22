@@ -1,10 +1,13 @@
 // Application-level commands (file, view, settings) and the background 3D rebuild loop.
 import axios from "axios";
 import { register, run } from "./engine";
-import { getState, setState, subscribe, log, resetDoc, newDoc, runtime, newTab, selectable } from "./store";
+import { getState, setState, subscribe, log, resetDoc, newDoc, runtime, newTab, selectable, layerOf } from "./store";
 import { API, exportSolid, exportDXF, exportDWG, importFile, pickFile, pickFiles, IMPORT_ACCEPT, download, projectData, saveCloud } from "./io";
+import { followModel, payload } from "./solid";
+import { modelEnts } from "./spaces";
 import "./commands2d";
 import "./commands3d";
+import "./commandsSketch";
 import "./commands2dx";
 import "./commandsAnno";
 import "./commandsIso";
@@ -75,29 +78,35 @@ register("RENAME", function* () {
   if (t.s?.trim()) setState((s) => ({ doc: { ...s.doc, name: t.s.trim() } }));
 }, { alias: ["AD"] });
 
-// --- background rebuild of the B-rep model whenever features change
-let lastFeatures = null, timer = null, seq = 0;
+// --- background rebuild of the B-rep model whenever features, named values or the shapes they are made from change
+let last = [], timer = null, seq = 0;
 subscribe(() => {
-  const f = getState().doc.features;
-  if (f === lastFeatures) return;
-  lastFeatures = f;
+  const { doc, before3d } = getState(), linked = doc.features.some((f) => f.params.link), now = [doc.features, doc.params, doc.rollback, linked && modelEnts(doc), before3d];
+  if (now.every((v, i) => v === last[i])) return;
+  last = now;
   clearTimeout(timer);
-  timer = setTimeout(rebuild, 250);
+  timer = setTimeout(rebuild, 150);
 });
 
+let told = "";
 export async function rebuild() {
-  const feats = getState().doc.features.filter((f) => f.type !== "mesh").map(({ params: { src, ...p }, ...f }) => ({ ...f, params: p }));
-  const my = ++seq;
-  if (!feats.length) return setState({ bodies: [], buildErrors: [] });
+  const { before3d } = getState(), features = payload(getState().doc, before3d ? { upTo: before3d } : {}), my = ++seq;
+  if (!features.length) return setState({ bodies: [], buildErrors: [], frames: {}, owners: {}, building: false });
   setState({ building: true });
   try {
-    const r = await axios.post(`${API}/cad/build`, { features: feats });
+    const { data } = await axios.post(`${API}/cad/build`, { features });
     if (my !== seq) return;
-    setState({ bodies: r.data.bodies, buildErrors: r.data.errors, building: false });
-    r.data.errors.forEach((e) => {
+    if (before3d) return setState({ bodies: data.bodies, frames: data.frames || {}, building: false });
+    setState({ bodies: data.bodies, buildErrors: data.errors, frames: data.frames || {}, owners: data.owners || {}, building: false });
+    const say = JSON.stringify(data.errors);
+    if (say !== told) data.errors.forEach((e) => {
       const f = getState().doc.features.find((x) => x.id === e.id);
-      log(`Özellik hatası (${f?.name || e.id}): ${e.message}`, "err");
+      log(`${e.warn ? "Uyarı" : "Özellik hatası"} (${f?.name || e.id}): ${e.message}`, e.warn ? "warn" : "err");
     });
+    told = say;
+    // edges copied into sketches come along with the model; the next round builds what stands on them
+    const doc = getState().doc, next = data.ext && followModel(doc, data.ext, (e) => !!layerOf(doc, e.layer).locked);
+    if (next) setState({ doc: next, dirty: true });
   } catch (e) {
     if (my === seq) { setState({ building: false }); log(`Model oluşturulamadı: ${e.message}`, "err"); }
   }
