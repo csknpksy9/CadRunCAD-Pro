@@ -69,6 +69,10 @@ try {
   app = await start();
   await until(async () => (await text(app.page)).includes("Kutu1"), "autosaved drawing after restart");
   check(true, "drawing is still there after a restart");
+  // closing time varies between runs, so close and open a few more times
+  for (let i = 0; i < 3; i++) { await stop(app); app = await start(); }
+  await until(async () => (await text(app.page)).includes("Kutu1"), "autosaved drawing after quick restarts");
+  check(true, "drawing is still there after quick restarts");
 } finally {
   app.proc.kill();
   await Promise.race([app.browser.disconnect(), sleep(3000)]);
