@@ -55,6 +55,9 @@ export function areasOf(ents) {
   return out;
 }
 
+// Whether a point lies in an area found by the server
+export const pointIn = (c, p) => pointInPoly(p, c.outer) && !c.holes.some((h) => pointInPoly(p, h));
+
 // ---------- values ----------
 export const isFormula = (v) => typeof v === "string" && v[0] === "=";
 // What was typed for a size: a number stays one, anything else is kept as a formula. null: can not be worked out
@@ -199,6 +202,7 @@ export function refName(ref, doc) {
   if (!ref) return "Seçilmedi";
   const F = doc.features, by = (id) => F.find((f) => f.id === id)?.name || "?", from = (n) => by(n.split("/")[0]);
   if (ref.std) return PLANES[ref.std] + (ref.d ? ` + ${ref.d}` : "");
+  if (ref.area) return "Bölge";
   if (ref.axis) return `${ref.axis} ekseni`;
   if (ref.plane) return by(ref.plane);
   if (ref.line) return `${by(ref.sketch)} çizgisi`;
@@ -207,4 +211,4 @@ export function refName(ref, doc) {
   if (ref.f) return `Yüz (${from(ref.f)})`;
   return "?";
 }
-export const sameRef = (a, b) => JSON.stringify([a.std, a.axis, a.plane, a.sketch, a.line, a.e, a.f, a.i]) === JSON.stringify([b.std, b.axis, b.plane, b.sketch, b.line, b.e, b.f, b.i]);
+export const sameRef = (a, b) => JSON.stringify([a.std, a.axis, a.plane, a.sketch, a.line, a.area, a.e, a.f, a.i]) === JSON.stringify([b.std, b.axis, b.plane, b.sketch, b.line, b.area, b.e, b.f, b.i]);

@@ -1,11 +1,12 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { getState, setState, subscribe, setCursor, entColor, layerOf, runtime } from "@/cad/store";
+import { getState, setState, subscribe, useStore, setCursor, entColor, layerOf, runtime } from "@/cad/store";
 import { fits, isActive, respond, submitText } from "@/cad/engine";
 import { openSketch } from "@/cad/commandsSketch";
 import { samplePts } from "@/cad/geom";
 import { PLANES, STD_FRAMES, areasOf, fromFrame, needs, sameRef, sketchLines } from "@/cad/solid";
+import { SectionBar } from "./SectionBar";
 import { modelEnts } from "@/cad/spaces";
 import { ViewCube } from "./ViewCube";
 
@@ -19,11 +20,11 @@ const SKETCH = new Set(["line", "arc", "circle", "polyline", "ellipse", "spline"
 
 export const Viewport3D = () => {
   const host = useRef(null);
-  const cubeRef = useRef(null);
+  const cubeRef = useRef(null), drag = useStore((s) => s.drag3d);
 
   useEffect(() => {
     const el = host.current;
-    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, stencil: true });
     renderer.setPixelRatio(window.devicePixelRatio);
     renderer.setClearColor(0x12161f);
     el.appendChild(renderer.domElement);
@@ -44,8 +45,10 @@ export const Viewport3D = () => {
     scene.add(grid);
     const axes = new THREE.AxesHelper(40);
     scene.add(axes);
-    const bodiesG = new THREE.Group(), sketchG = new THREE.Group(), meshG = new THREE.Group(), planeG = new THREE.Group(), markG = new THREE.Group(), hoverG = new THREE.Group();
-    scene.add(bodiesG, sketchG, meshG, planeG, markG, hoverG);
+    const bodiesG = new THREE.Group(), sketchG = new THREE.Group(), meshG = new THREE.Group(), planeG = new THREE.Group(), markG = new THREE.Group(), hoverG = new THREE.Group(), cellG = new THREE.Group(), dragG = new THREE.Group(), capG = new THREE.Group();
+    scene.add(bodiesG, sketchG, meshG, planeG, markG, hoverG, cellG, dragG, capG);
+    renderer.localClippingEnabled = true;
+    let cut = null; // the plane that opens the picture, or null
     const ray = new THREE.Raycaster();
     ray.params.Line.threshold = 2;
     const ground = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
@@ -97,6 +100,60 @@ export const Viewport3D = () => {
         if (wire) m.material = new THREE.MeshBasicMaterial({ wireframe: true, color: 0xc9d1d9 });
         meshG.add(m);
       }
+    };
+    // ---------- the picture cut open ----------
+    const buildSection = () => {
+      clear(capG);
+      const s = getState(), q = s.section;
+      cut = null;
+      if (q && s.bodies.length) {
+        const k = q.flip ? -1 : 1, n = new THREE.Vector3(...q.F.n).multiplyScalar(k), at = new THREE.Vector3(...fromFrame(q.F, 0, 0, q.d));
+        cut = new THREE.Plane(n.clone().negate(), n.dot(at));
+        const planes = [cut], pass = (side, op) => new THREE.MeshBasicMaterial({ side, clippingPlanes: planes, colorWrite: false, depthWrite: false, depthTest: false, stencilWrite: true, stencilFunc: THREE.AlwaysStencilFunc, stencilFail: op, stencilZFail: op, stencilZPass: op });
+        for (const m of bodiesG.children) if (m.isMesh) for (const [side, op] of [[THREE.BackSide, THREE.IncrementWrapStencilOp], [THREE.FrontSide, THREE.DecrementWrapStencilOp]]) { const x = new THREE.Mesh(m.geometry.clone(), pass(side, op)); x.renderOrder = 1; capG.add(x); }
+        const b = modelBox(), R = b.getSize(new THREE.Vector3()).length() + 10, c = b.getCenter(new THREE.Vector3()), foot = cut.projectPoint(c, new THREE.Vector3());
+        const g = new THREE.PlaneGeometry(2 * R, 2 * R), cap = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xd08a4a, metalness: 0, roughness: 0.9, side: THREE.DoubleSide, stencilWrite: true, stencilRef: 0, stencilFunc: THREE.NotEqualStencilFunc, stencilFail: THREE.ReplaceStencilOp, stencilZFail: THREE.ReplaceStencilOp, stencilZPass: THREE.ReplaceStencilOp }));
+        cap.position.copy(foot); cap.lookAt(foot.clone().add(n)); cap.renderOrder = 2;
+        cap.onAfterRender = (r) => r.clearStencil();
+        capG.add(cap);
+      }
+      for (const m of [...bodiesG.children, ...markG.children, ...hoverG.children]) m.material.clippingPlanes = cut ? [cut] : null;
+      for (const m of bodiesG.children) m.material.needsUpdate = true;
+    };
+    // ---------- areas of a sketch to choose from ----------
+    const buildCells = () => {
+      clear(cellG);
+      const s = getState(), F = s.cells && s.frames[s.cells.id];
+      if (!F) return;
+      for (const c of s.cells.list) {
+        const on = s.pick3d.some((q) => sameRef(q.ref, { area: c.p })), hot = s.hover3d && sameRef(s.hover3d.ref, { area: c.p }), shape = new THREE.Shape(c.outer.map((p) => new THREE.Vector2(...p)));
+        shape.holes = c.holes.map((h) => new THREE.Path(h.map((p) => new THREE.Vector2(...p))));
+        const g = new THREE.ShapeGeometry(shape), P = g.attributes.position;
+        for (let i = 0; i < P.count; i++) P.setXYZ(i, ...fromFrame(F, P.getX(i), P.getY(i)));
+        const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: on ? 0x00e5ff : hot ? 0xffb300 : 0x5ab0ff, transparent: true, opacity: on ? 0.6 : hot ? 0.5 : 0.2, side: THREE.DoubleSide, depthWrite: false, depthTest: false }));
+        m.renderOrder = 7; m.userData.area = c.p;
+        cellG.add(m);
+      }
+    };
+    // ---------- a size pulled with the mouse ----------
+    const pulled = () => getState().prompt?.drag || null;
+    const buildDrag = () => {
+      clear(dragG);
+      const q = pulled(), t = getState().drag3d;
+      if (!q || t == null) return;
+      const v = new THREE.Vector3(...q.n).multiplyScalar(t), line = (pts) => { const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xffb300, depthTest: false })); l.renderOrder = 8; dragG.add(l); };
+      const p = new THREE.Vector3(...q.p);
+      line([p, p.clone().add(v)]);
+      for (const l of q.lines || []) { const a = l.map((x) => new THREE.Vector3(...x)); line(a.map((x) => x.clone().add(v))); line([a[0], a[0].clone().add(v)]); }
+      for (const ref of q.faces || []) for (const b of getState().bodies) for (const f of b.faces || []) if (f.f === ref.f && f.i === ref.i && f.t === "plane") { const m = new THREE.Mesh(faceGeo(b, f), new THREE.MeshBasicMaterial({ color: 0xffb300, transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false })); m.position.copy(v); dragG.add(m); }
+    };
+    // How far along the pull the cursor is, in steps that suit the zoom
+    const pullAt = (ev, q) => {
+      hits(ev, []);
+      const o = new THREE.Vector3(...q.p), n = new THREE.Vector3(...q.n), w = o.clone().sub(ray.ray.origin), b = n.dot(ray.ray.direction), den = 1 - b * b;
+      if (den < 1e-3) return null; // seen end on
+      const t = (b * w.dot(ray.ray.direction) - w.dot(n)) / den, raw = pixel() * 6, e = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 5, 10].find((k) => k * e >= raw) * e;
+      return +(Math.round(t / step) * step).toFixed(6);
     };
     // ---------- one face or edge of a body, drawn over it ----------
     const faceGeo = (b, f) => { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(b.positions, 3)); g.setIndex(b.indices.slice(f.s, f.s + f.c)); return g; };
@@ -155,7 +212,7 @@ export const Viewport3D = () => {
       clear(sketchG);
       const s = getState(), sel = new Set(s.selection);
       // sketches of the model, on their planes: shown until a feature uses them, and while one is asked for
-      const F = s.doc.features, picking = s.prompt?.kind === "pick" && s.prompt.accept.some((k) => k === "sketch" || k === "axis"), used = new Set(F.flatMap((f) => needs(f, F)));
+      const F = s.doc.features, picking = s.prompt?.kind === "pick" && s.prompt.accept.some((k) => k === "sketch" || k === "axis" || k === "path"), used = new Set(F.flatMap((f) => needs(f, F)));
       for (const f of F) {
         const fr = s.frames[f.id], on = s.selectedFeature === f.id || s.pick3d.some((q) => q.ref.sketch === f.id), hot = s.hover3d?.ref.sketch === f.id;
         if (f.type !== "sketch" || f.suppressed || !fr || !f.params.ents || (used.has(f.id) && !on && !picking)) continue;
@@ -174,6 +231,13 @@ export const Viewport3D = () => {
           m.userData = { sketch: f.id };
           sketchG.add(m);
         }
+      }
+      for (const f of F) {
+        const P = f.type === "helix" && !f.suppressed && s.paths[f.id], on = s.selectedFeature === f.id || s.pick3d.some((q) => q.ref.sketch === f.id);
+        if (!P || (used.has(f.id) && !on && !(s.prompt?.kind === "pick" && s.prompt.accept.includes("path")))) continue;
+        const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(P.map((p) => new THREE.Vector3(...p))), new THREE.LineBasicMaterial({ color: s.hover3d?.ref.sketch === f.id ? 0xffb300 : on ? 0x00e5ff : 0x5ab0ff }));
+        l.userData = { sketch: f.id, path: 1 };
+        sketchG.add(l);
       }
       for (const e of modelEnts(s.doc)) {
         if (!SKETCH.has(e.type) || layerOf(s.doc, e.layer).on === false) continue;
@@ -215,11 +279,12 @@ export const Viewport3D = () => {
       const r = renderer.domElement.getBoundingClientRect();
       ray.setFromCamera(new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1), camera);
       ray.params.Line.threshold = camera.position.distanceTo(controls.target) / 250;
-      return { list: ray.intersectObjects(groups, true), ray: ray.ray };
+      return { list: ray.intersectObjects(groups, true).filter((h) => !cut || !h.object.userData.b || cut.distanceToPoint(h.point) >= -1e-6), ray: ray.ray };
     };
 
     // What of the model lies under the cursor, of the kinds asked for; an edge wins over the face behind it.
     const pickAt = (ev, accept) => {
+      if (accept.includes("area")) { const h = hits(ev, [cellG]).list[0]; return h ? { ref: { area: h.object.userData.area } } : null; }
       const { list } = hits(ev, [bodiesG, sketchG, planeG]), tol = pixel() * 7, out = [];
       const solid = list.find((h) => h.object.isMesh && h.object.userData.b), near = solid ? solid.distance : Infinity;
       if (accept.includes("edge") || accept.includes("axis")) {
@@ -228,16 +293,18 @@ export const Viewport3D = () => {
       }
       const sk = list.filter((h) => h.object.userData.sketch && h.distance < near + tol * 3), line = sk.find((h) => h.object.isLine);
       if (line && accept.includes("axis") && line.object.userData.straight) out.push({ ref: { sketch: line.object.userData.sketch, line: line.object.userData.line } });
-      if (sk[0] && accept.includes("sketch")) out.push({ ref: { sketch: (line || sk[0]).object.userData.sketch } });
+      if (sk[0] && (accept.includes("sketch") || accept.includes("path"))) { const u = (line || sk[0]).object.userData; out.push({ ref: { sketch: u.sketch, ...(u.path ? { path: 1 } : {}) } }); }
       const face = solid?.object.userData.b.faces?.find((f) => solid.faceIndex * 3 >= f.s && solid.faceIndex * 3 < f.s + f.c);
       if (face) {
-        const q = { flat: face.t === "plane", round: face.t === "cylinder" || face.t === "cone", r: face.r, frame: face.fr, body: solid.object.userData.body, p: solid.point.toArray() };
+        const q = { flat: face.t === "plane", round: face.t === "cylinder" || face.t === "cone", r: face.r, frame: face.fr, body: solid.object.userData.body, p: solid.point.toArray(), nrm: outward(solid) };
         out.push(accept.includes("feature") ? { ...q, ref: { feature: face.f.split("/")[0] } } : { ...q, ref: { f: face.f, i: face.i, n: face.n, p: face.p } });
       }
       const pl = list.find((h) => h.object.isMesh && h.object.userData.ref);
       if (pl) out.push({ ref: pl.object.userData.ref, flat: true, frame: pl.object.userData.F, p: pl.point.toArray() });
       return out.find((q) => fits(q, accept)) || null;
     };
+    // The side of the surface that was hit, from the normals the server gave
+    const outward = (h) => { const N = h.object.geometry.attributes.normal, n = new THREE.Vector3(); [h.face.a, h.face.b, h.face.c].forEach((i) => n.add(new THREE.Vector3().fromBufferAttribute(N, i))); return n.normalize().toArray(); };
     const hitGap = (h) => ray.ray.distanceToPoint(h.point);
     const IDLE = ["edge", "face", "plane", "sketch"];
     const toggle = (L, q) => (L.some((x) => sameRef(x.ref, q.ref) && x.ref.feature === q.ref.feature) ? L.filter((x) => !(sameRef(x.ref, q.ref) && x.ref.feature === q.ref.feature)) : [...L, q]);
@@ -248,6 +315,7 @@ export const Viewport3D = () => {
       if (!down || ev.button !== 0 || Math.hypot(ev.clientX - down[0], ev.clientY - down[1]) > 4) return;
       down = null;
       const s = getState(), pr = s.prompt;
+      if (pr?.drag) { const v = pullAt(ev, pr.drag); if (v) respond({ type: "number", v }); return; }
       if (pr?.kind === "pick") {
         const q = pickAt(ev, pr.accept);
         if (!q) return;
@@ -288,6 +356,8 @@ export const Viewport3D = () => {
       if (h ? !s.hover3d || !sameRef(h.ref, s.hover3d.ref) : s.hover3d) setState({ hover3d: h });
     };
     const onMove = (ev) => {
+      const pull = !ev.buttons && pulled();
+      if (pull) { const v = pullAt(ev, pull); if (v !== getState().drag3d) setState({ drag3d: v }); }
       onHover(ev);
       const r = renderer.domElement.getBoundingClientRect();
       ray.setFromCamera(new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1), camera);
@@ -317,13 +387,16 @@ export const Viewport3D = () => {
     const sync = () => {
       const s = getState();
       if (s.mode !== "3d") return; // caught up with when the 3D view is opened
-      const now = { b: s.bodies, v: s.visual, h: s.hlBodies, sb: s.selectedBody, sf: s.selectedFeature, f: s.doc.features, e: modelEnts(s.doc), s: s.selection, l: s.doc.layers, vr: s.viewReq, zf: s.zoomFit3d, p: s.pick3d, o: s.hover3d, pr: s.prompt, fr: s.frames, sp: s.showPlanes };
+      const now = { b: s.bodies, v: s.visual, h: s.hlBodies, sb: s.selectedBody, sf: s.selectedFeature, f: s.doc.features, e: modelEnts(s.doc), s: s.selection, l: s.doc.layers, vr: s.viewReq, zf: s.zoomFit3d, p: s.pick3d, o: s.hover3d, pr: s.prompt, fr: s.frames, sp: s.showPlanes, pa: s.paths, c: s.cells, d: s.drag3d, sec: s.section };
       const changed = (...k) => k.some((x) => now[x] !== last[x]), first = !last.b?.length && s.bodies.length;
       if (changed("b", "v", "h", "sb", "f")) buildBodies();
       if (changed("b", "p", "sf")) buildMarks();
       if (changed("b", "p", "o")) buildHover();
       if (changed("b", "f", "p", "o", "pr", "fr", "sf", "sp")) buildPlanes();
-      if (changed("e", "s", "l", "f", "fr", "sf", "p", "o", "pr")) buildSketch();
+      if (changed("e", "s", "l", "f", "fr", "sf", "p", "o", "pr", "pa")) buildSketch();
+      if (changed("c", "p", "o", "fr")) buildCells();
+      if (changed("d", "pr")) buildDrag();
+      if (changed("sec", "b", "v", "h", "sb", "f", "p", "sf", "o")) buildSection();
       if (first) setView([-1, -1, 0.8]);
       if (s.viewReq !== last.vr && s.viewReq) setView(VIEWS[s.viewReq.v]);
       if (s.zoomFit3d !== last.zf && s.zoomFit3d) setTimeout(() => runtime.view3d.fit(), 50);
@@ -342,6 +415,8 @@ export const Viewport3D = () => {
   return (
     <div className="relative h-full w-full bg-[#12161F]">
       <div ref={host} className="absolute inset-0" />
+      {drag != null && <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded bg-[#FFB300] px-2 py-0.5 font-mono text-[12px] font-semibold text-black" data-testid="drag-value">{drag} mm</div>}
+      <SectionBar />
       <ViewCube ref={cubeRef} onPick={(v) => runtime.view3d?.setView(v)} />
       <div className="pointer-events-none absolute bottom-3 left-3 font-mono text-[10px] text-[#5E6877]" data-testid="viewport-hint">
         Sol: döndür · Orta/Sağ: kaydır · Tekerlek: yakınlaştır · Yüz, kenar veya taslağa tıkla: seç · Ctrl: birden çok · Taslağa çift tıkla: düzenle

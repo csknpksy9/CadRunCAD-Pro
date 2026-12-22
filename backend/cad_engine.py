@@ -270,7 +270,13 @@ def build(feats):
             except Exception as e:
                 errors.append({"id": bid, "message": f"Tessellation: {e}"})
         owners = {f["id"]: st.owner(f["id"]) for f in feats if st.owner(f["id"])}
-        return {"bodies": out, "errors": errors, "frames": {k: v.json() for k, v in st.frames.items()}, "owners": owners, "ext": st.ext}
+        return {"bodies": out, "errors": errors, "frames": {k: v.json() for k, v in st.frames.items()}, "owners": owners, "ext": st.ext, "paths": {k: v["pts"] for k, v in st.paths.items()}}
+
+
+def areas(feats, sketch):
+    """The areas between the curves of a sketch, for choosing which of them a feature uses."""
+    with _lock:
+        return features.areas(build_state(feats).sketch(sketch))
 
 
 def project(feats, plane, refs):

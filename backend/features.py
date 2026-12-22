@@ -18,6 +18,7 @@ from OCP.TopoDS import TopoDS
 from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Vec
 
 import drawing2d
+import shaping
 from kernel import (
     STD, Body, Frame, Lost, axis_of, boolean, carry, edges_of_face, face_frame, find_edge, find_face, listed, middle,
     mirroring, rotation, solid, transformed, translation, vec,
@@ -46,11 +47,11 @@ def positive(p, k, d, what):
 
 class State:
     def __init__(self):
-        self.bodies, self.frames, self.sketches, self.tools, self.gone, self.ext, self.errors = {}, {}, {}, {}, {}, {}, []
+        self.bodies, self.frames, self.sketches, self.tools, self.gone, self.ext, self.paths, self.errors = {}, {}, {}, {}, {}, {}, {}, []
 
     def copy(self):
         s = State()
-        for k in ("bodies", "frames", "sketches", "tools", "gone", "ext"):
+        for k in ("bodies", "frames", "sketches", "tools", "gone", "ext", "paths"):
             setattr(s, k, dict(getattr(self, k)))
         s.errors = list(self.errors)
         return s
@@ -251,7 +252,7 @@ def chains(curves):
         for n in r[1:]:
             at.setdefault(n, []).append(r)
     if any(len(v) > 2 for v in at.values()):
-        raise ValueError("Taslakta bir noktada ikiden çok çizgi birleşiyor; fazla parçaları TRIM ile budayın veya konstrüksiyon çizgisi yapın")
+        raise ValueError("Taslakta bir noktada ikiden çok çizgi birleşiyor; özelliğin Bölgeler satırından istediğiniz bölgeleri seçin, fazla parçaları TRIM ile budayın veya konstrüksiyon çizgisi yapın")
     used = set()
     # open chains are walked from one of their free ends
     for r in sorted(rest, key=lambda r: min(len(at[r[1]]), len(at[r[2]]))):
@@ -281,10 +282,14 @@ def placed(shape, frame):
 def named_edges(shape, curves, frame):
     """{edge index in shape: curve id}, found by the middle of each curve."""
     mids = [(frame.at(*middle(curve_edge(c).wrapped)[:2]).toTuple(), c["id"]) for c in curves]
-    out = []
+    out, whole = [], None
     for e in shape.Edges():
         m = middle(e.wrapped)
         d, cid = min((math.dist(m, q), cid) for q, cid in mids)
+        if d > 0.01 + 1e-3 * e.Length():  # a piece of a curve that others cross
+            if whole is None:
+                whole = [(placed(curve_edge(c), frame), c["id"]) for c in curves]
+            d, cid = min((cq.Vertex.makeVertex(*m).distance(w), cid) for w, cid in whole)
         out.append((e.wrapped, cid if d < 0.01 + 1e-3 * e.Length() else None))
     return out
 
@@ -299,7 +304,7 @@ def loops(sk):
     for i in range(len(L)):
         for j in range(i + 1, len(L)):
             if touching(Body(L[i][0].wrapped), Body(L[j][0].wrapped), True):
-                raise ValueError("Taslaktaki konturlar birbirini kesiyor veya birbirine değiyor; TRIM ile tek kontura indirin")
+                raise ValueError("Taslaktaki konturlar birbirini kesiyor veya birbirine değiyor; özelliğin Bölgeler satırından istediğiniz bölgeleri seçin ya da TRIM ile tek kontura indirin")
     parent, depth = {}, {}
     for j, (w, _) in enumerate(L):
         p = w.Edges()[0].positionAt(0.37)
@@ -308,9 +313,54 @@ def loops(sk):
     return [(L[i][0], [L[j][0] for j in range(len(L)) if parent[j] == i]) for i in range(len(L)) if depth[i] % 2 == 0]
 
 
-def regions(sk, shift=0.0):
+def snapped(curves):
+    """The curves as edges in the XY plane, with ends that nearly meet brought together."""
+    nodes, out = [], []
+
+    def node(p):
+        q = next((q for q in nodes if math.dist(p, q) < TOL), None)
+        if q is None:
+            nodes.append(p)
+        return q or p
+
+    for c in curves:
+        e = ends(c)
+        if e is None or math.dist(*e) > TOL:
+            out.append(curve_edge(c, *(map(node, e) if e else ())))
+    return out
+
+
+def areas(sk):
+    """Every area of a sketch for picking: [{p: a point in it, outer, holes}], in the coordinates of the sketch."""
+    def ring(w):  # edges one after the other, each walked in the direction of the ring
+        E, out = w.Edges(), []
+        for i, e in enumerate(E):
+            P = [e.positionAt(k / 24) for k in range(25)] if e.geomType() != "LINE" else [e.positionAt(0), e.positionAt(1)]
+            if out:
+                if (P[-1] - out[-1]).Length < (P[0] - out[-1]).Length:
+                    P.reverse()
+            elif len(E) > 1:
+                nxt = E[1]
+                if min((P[0] - nxt.positionAt(k)).Length for k in (0, 1)) < min((P[-1] - nxt.positionAt(k)).Length for k in (0, 1)):
+                    P.reverse()
+            out += P[1:] if out else P
+        return [[round(q.x, 5), round(q.y, 5)] for q in out]
+
+    out = []
+    for f in shaping.cells(snapped(sk["curves"])):
+        p = shaping.spot(f)
+        out.append({"p": [round(p.x, 4), round(p.y, 4)], "outer": ring(f.outerWire()), "holes": [ring(w) for w in f.innerWires()]})
+    return out
+
+
+def regions(sk, shift=0.0, only=None):
     """Faces enclosed by a sketch in its plane, each with the curve of every edge: [(face, [(edge, curve id)])]."""
     fr, out = sk["frame"].moved(shift), []
+    if only:
+        for f in shaping.chosen(snapped(sk["curves"]), only):
+            f = placed(f, fr)
+            out.append((f.wrapped, named_edges(f, sk["curves"], fr)))
+        return out
     for outer, inner in loops(sk):
         f = placed(cq.Face.makeFromWires(outer, inner), fr)
         out.append((f.wrapped, named_edges(f, sk["curves"], fr)))
@@ -353,10 +403,12 @@ def project(st, frame, refs):
 
 # ---------- solids from regions ----------
 
-def joined(parts, fid):
-    """Separate regions of one sketch as one tool."""
+def joined(parts, fid, touch=False):
+    """Separate regions of one sketch as one tool. touch: they may lie side by side."""
     if len(parts) == 1:
         return parts[0]
+    if touch:
+        return boolean("add", parts[0], parts[1:], fid)
     shape = cq.Compound.makeCompound([cq.Shape.cast(q.shape) for q in parts]).wrapped
     return Body(shape, _index(parts, shape), fid)
 
@@ -381,7 +433,7 @@ def swept(builder, face, edges, shape, fid):
     return carry(builder, [], solid(shape), fid, extra)
 
 
-def prism(faces, v, fid, taper=0.0):
+def prism(faces, v, fid, taper=0.0, touch=False):
     if v.Length < 1e-6:
         raise ValueError("Yükseklik sıfır olamaz")
     out = []
@@ -389,7 +441,7 @@ def prism(faces, v, fid, taper=0.0):
         b = BRepPrimAPI_MakePrism(face, gp_Vec(*v.toTuple()))
         body = swept(b, face, edges or [], b.Shape(), fid)
         out.append(tapered(body, cq.Shape.cast(face), v, taper, fid) if taper else body)
-    return joined(out, fid)
+    return joined(out, fid, touch)
 
 
 def tapered(body, base, v, angle, fid):
@@ -419,7 +471,7 @@ def drafted(body, faces, neutral, pull, angle, fid):
     return carry(b, [body], solid(b.Shape()), fid)
 
 
-def revolved(faces, axis, angle, fid):
+def revolved(faces, axis, angle, fid, touch=False):
     if not 0 < abs(angle) <= 360 + 1e-9:
         raise ValueError("Açı 0 ile 360 derece arasında olmalı")
     full, out = abs(abs(angle) - 360) < 1e-9, []
@@ -428,11 +480,13 @@ def revolved(faces, axis, angle, fid):
         if not b.IsDone():
             raise ValueError("Profil eksenin iki yanına taşıyor; eksenin bir tarafında kalmalı")
         out.append(swept(b, face, edges or [], b.Shape(), fid))
-    return joined(out, fid)
+    return joined(out, fid, touch)
 
 
 def make_extrude(st, fid, p):
     sk = st.sketch(p["sketch"])
+    if num(p, "from"):  # the extrusion starts this far from the plane of the sketch
+        sk = {**sk, "frame": sk["frame"].moved(num(p, "from"))}
     fr, op, end = sk["frame"], p.get("op", "add"), p.get("end", "blind")
     s = -1.0 if p.get("flip") else 1.0
     if op == "cut":  # a cut goes into the material, away from the side the sketch is seen from
@@ -451,7 +505,20 @@ def make_extrude(st, fid, p):
     taper = num(p, "taper")
     start = lo if s > 0 else hi
     v = fr.n * ((hi - lo) * (1 if s > 0 else -1))
-    st.apply(fid, prism(regions(sk, start), v, fid, taper), op, p.get("target"))
+    if num(p, "thin") > 0:
+        return st.apply(fid, thin_walls(sk, start, v, num(p, "thin"), p.get("side", "mid"), fid), op, p.get("target"))
+    only = p.get("areas")
+    st.apply(fid, prism(regions(sk, start, only), v, fid, taper, bool(only)), op, p.get("target"))
+
+
+def thin_walls(sk, start, v, t, side, fid):
+    fr, out = sk["frame"].moved(start), []
+    for closed, ch in chains(sk["curves"]):
+        w = placed(wire_of(ch), fr)
+        out.append(shaping.walls(w, v, t, {"mid": 0, "in": 1, "out": -1}[side], fid, lambda q: named_edges(q, sk["curves"], fr)))
+    if not out:
+        raise ValueError("Taslakta çizgi yok")
+    return joined(out, fid)
 
 
 def extrude_to(st, fid, p, sk, s, op):
@@ -462,7 +529,7 @@ def extrude_to(st, fid, p, sk, s, op):
     s = 1.0 if fr.local(centre)[2] >= 0 else -1.0
     far = (hi if s > 0 else -lo) + 1
     mk = BRepBuilderAPI_MakeFace(BRepAdaptor_Surface(face).Surface().Surface().Transformed(BRepAdaptor_Surface(face).Trsf()), 1e-6)
-    parts, regs = [], regions(sk)
+    parts, regs = [], regions(sk, 0.0, p.get("areas"))
     for f, edges in regs:
         long = prism([(f, edges)], fr.n * (s * far), fid)
         inner = cq.Shape.cast(f).Center() - fr.n * (s * 1e-3)
@@ -472,7 +539,7 @@ def extrude_to(st, fid, p, sk, s, op):
         # what the surface closed is the end of the extrusion
         body.names[:] = [n if not n[0].startswith(f"{fid}/x") else (f"{fid}/end",) for n in body.names]
         parts.append(body)
-    st.apply(fid, joined(parts, fid), op, p.get("target"))
+    st.apply(fid, joined(parts, fid, bool(p.get("areas"))), op, p.get("target"))
 
 
 def sketch_axis(st, sk, sid, ref):
@@ -486,7 +553,7 @@ def sketch_axis(st, sk, sid, ref):
 def make_revolve(st, fid, p):
     sk, ang = st.sketch(p["sketch"]), num(p, "angle", 360)
     o, d = sketch_axis(st, sk, p["sketch"], p.get("axis"))
-    regs = regions(sk)
+    regs = regions(sk, 0.0, p.get("areas"))
     fr = sk["frame"]
     if abs(d.dot(fr.n)) > 1e-6 or abs((o - fr.o).dot(fr.n)) > 1e-4:
         raise ValueError("Dönme ekseni taslağın düzleminde olmalı")
@@ -497,13 +564,15 @@ def make_revolve(st, fid, p):
             raise ValueError("Profil eksenin iki yanına taşıyor; eksenin bir tarafında kalmalı")
     ax = gp_Ax1(o.toPnt(), d.toDir())
     ang = -ang if p.get("flip") else ang
-    body = revolved(regs, ax, ang, fid)
+    body = revolved(regs, ax, ang, fid, bool(p.get("areas")))
     if p.get("sym") and abs(ang) < 360:
         body = transformed(body, rotation(ax, -ang / 2))
     st.apply(fid, body, p.get("op", "add"), p.get("target"))
 
 
 def path_wire(st, p):
+    if p.get("path") in st.paths:
+        return st.paths[p["path"]]["wire"]
     if p.get("path"):
         sk = st.sketch(p["path"])
         ch = chains(sk["curves"])
@@ -517,12 +586,27 @@ def path_wire(st, p):
 
 
 def make_sweep(st, fid, p):
-    sk, path = st.sketch(p["sketch"]), path_wire(st, p)
+    path, coil = path_wire(st, p), st.paths.get(p.get("path"))
+    if p.get("round"):  # a rod or a pipe: its section needs no sketch
+        e = path.Edges()[0]
+        o, n, d = e.positionAt(0), e.tangentAt(0), positive(p, "d", 10, "Çap")
+        if len(path.Edges()) > 1 and min((o - q).Length for x in path.Edges()[1:] for q in (x.positionAt(0), x.positionAt(1))) < TOL and not path.IsClosed():
+            o, n = e.positionAt(1), e.tangentAt(1) * -1
+        t = num(p, "wall")
+        if t < 0 or 2 * t >= d:
+            raise ValueError("Boru et kalınlığı yarıçaptan küçük olmalı")
+        rings = [{"id": "o", "t": "circle", "c": [0, 0], "r": d / 2}] + ([{"id": "i", "t": "circle", "c": [0, 0], "r": d / 2 - t}] if t else [])
+        sk = {"frame": Frame(o.toTuple(), n.toTuple()), "curves": rings}
+    else:
+        sk = st.sketch(p["sketch"])
     fr, parts = sk["frame"], []
 
     def pipe(w):
         b = BRepOffsetAPI_MakePipeShell(path.wrapped)
-        b.SetMode(bool(p.get("frenet")))
+        if coil:
+            b.SetMode(coil["axis"].toDir())
+        else:
+            b.SetMode(bool(p.get("frenet")))
         b.SetTransitionMode(BRepBuilderAPI_RightCorner)
         b.Add(w.wrapped, False, False)
         b.Build()
@@ -601,12 +685,16 @@ def _blend(b, body, edges, fid):
     return carry(b, [body], shape, fid, extra)
 
 
-def filleted(body, edges, r, fid):
-    if r <= 0:
+def filleted(body, edges, r, fid, r2=None, turn=False):
+    """r2: the radius at the other end of each edge, which it reaches evenly."""
+    if r <= 0 or (r2 is not None and r2 <= 0):
         raise ValueError("Yarıçap sıfırdan büyük olmalı")
     b = BRepFilletAPI_MakeFillet(body.shape)
     for e in edges:
-        b.Add(r, e)
+        if r2 is None:
+            b.Add(r, e)
+        else:
+            b.Add(*((r2, r) if turn else (r, r2)), e)
     return _blend(b, body, edges, fid)
 
 
@@ -687,7 +775,7 @@ def missing(st, fid, lost):
 def make_fillet(st, fid, p):
     sets, lost = picked(st, p.get("refs"))
     for bid, edges in sets.items():
-        st.bodies[bid] = filleted(st.bodies[bid], edges, num(p, "r", 2), fid)
+        st.bodies[bid] = filleted(st.bodies[bid], edges, num(p, "r", 2), fid, num(p, "r2", 2) if p.get("kind") == "var" else None, bool(p.get("turn")))
     st.gone[fid] = next(iter(sets))
     missing(st, fid, lost)
 
@@ -721,6 +809,40 @@ def make_shell(st, fid, p):
         if note:
             st.errors.append({"id": fid, "message": note, "warn": True})
         st.gone[fid] = bid
+
+
+def make_moveface(st, fid, p):
+    shaping.make_moveface(st, fid, faces_by_body(st, p.get("refs")), num(p, "d", 5) * (-1 if p.get("flip") else 1))
+
+
+def make_delface(st, fid, p):
+    shaping.make_delface(st, fid, faces_by_body(st, p.get("refs")))
+
+
+def make_rib(st, fid, p):
+    sk = st.sketch(p["sketch"])
+    ch = chains(sk["curves"])
+    if len(ch) != 1 or ch[0][0]:
+        raise ValueError("Nervür için ucu açık, kesintisiz tek bir çizgi çizin")
+    if not st.bodies:
+        raise ValueError("Nervürün oturacağı bir gövde yok")
+    shaping.make_rib(st, fid, p, placed(wire_of(ch[0][1]), sk["frame"]), sk["frame"], positive(p, "t", 5, "Kalınlık"))
+
+
+def make_helix(st, fid, p):
+    fr = st.frame(p.get("base"))
+    n = positive(p, "turns", 5, "Tur sayısı")
+    w = shaping.helix(fr, num(p, "u"), num(p, "v"), num(p, "r", 10), num(p, "pitch", 5), n, bool(p.get("left")), num(p, "cone"))
+    c = w.Edges()
+    st.paths[fid] = {"wire": w, "axis": fr.n, "pts": [[round(k, 4) for k in e.positionAt(i / m).toTuple()] for e in c for m in [max(24, int(48 * n / len(c)))] for i in range(m + 1)]}
+
+
+def make_split(st, fid, p):
+    shaping.make_split(st, fid, p)
+
+
+def make_scale(st, fid, p):
+    shaping.make_scale(st, fid, p, num(p, "k", 2))
 
 
 def make_draft(st, fid, p):
@@ -846,6 +968,23 @@ def make_mirror(st, fid, p):
     repeat(st, fid, p, [mirroring(st.frame(p.get("about")))])
 
 
+def make_curvepat(st, fid, p):
+    repeat(st, fid, p, shaping.curve_moves(path_wire(st, p), count(p, "count", 5), 0 if p.get("even", 1) else num(p, "step", 20), originals(st, p)))
+
+
+def make_pointpat(st, fid, p):
+    repeat(st, fid, p, shaping.point_moves(st.sketch(p["sketch"]), originals(st, p)))
+
+
+def originals(st, p):
+    tools = [t for x in p.get("feats") or [] if x in st.tools for t in st.tools[x][0]]
+    if not tools and st.real(p.get("target")) in st.bodies:
+        tools = [st.bodies[st.real(p["target"])]]
+    if not tools:
+        raise ValueError("Çoğaltılacak özellik veya gövde seçilmemiş")
+    return tools
+
+
 def make_plane(st, fid, p):
     base = st.frame(p.get("base"))
     kind = p.get("kind", "offset")
@@ -867,6 +1006,8 @@ MAKERS = {
     "sketch": make_sketch, "plane": make_plane, "extrude": make_extrude, "revolve": make_revolve, "sweep": make_sweep, "loft": make_loft,
     "fillet": make_fillet, "chamfer": make_chamfer, "shell": make_shell, "draft": make_draft, "hole": make_hole,
     "linear": make_linear, "circular": make_circular, "mirror": make_mirror,
+    "moveface": make_moveface, "delface": make_delface, "rib": make_rib, "helix": make_helix, "split": make_split, "scale": make_scale,
+    "curvepat": make_curvepat, "pointpat": make_pointpat,
 }
 
 

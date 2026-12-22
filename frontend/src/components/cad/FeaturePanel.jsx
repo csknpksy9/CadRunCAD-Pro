@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useStore, getState, setState, setFeatures, commit, log } from "@/cad/store";
 import { respond, fits, run } from "@/cad/engine";
 import { FEATURES, labelOf, paramsOf } from "@/cad/commands3d";
-import { SOLID, isSolid, screwed } from "@/cad/featuredefs";
+import { MATERIALS, SOLID, isSolid, screwed } from "@/cad/featuredefs";
 import { PLANES, dependents, evalFormula, isFormula, moveFeature, namesOf, needs, readValue, refName, removeFeature, sameRef } from "@/cad/solid";
 import { openSketch } from "@/cad/commandsSketch";
 import { fmt } from "@/cad/geom";
@@ -20,6 +20,12 @@ const Value = ({ f, def }) => {
   const id = `feature-param-${def.k}`, prompt = useStore((s) => s.prompt), picking = useStore((s) => s.repickFor);
   if (def.t === "sel") return <select data-testid={id} value={v} onChange={(e) => set(e.target.value)} className={inCls}>{def.o.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>;
   if (def.t === "bool") return <input type="checkbox" data-testid={id} checked={!!v} onChange={(e) => set(e.target.checked ? 1 : 0)} />;
+  if (def.t === "areas") return (
+    <div className="flex flex-col gap-0.5" data-testid={id}>
+      <span className="text-[11px] text-[#9CCBFF]">{v?.length ? `${v.length} bölge seçili` : def.none}</span>
+      <span className="flex gap-2 text-[10.5px] text-[#5E8FC4]"><button data-testid={`${id}-pick`} className="hover:text-[#00E5FF]" onClick={() => { setState({ repickFor: { id: f.id, def } }); run("REPICK"); }}>Bölge seç</button>{v?.length > 0 && <button data-testid={`${id}-all`} className="hover:text-[#00E5FF]" onClick={() => set(undefined)}>Hepsi</button>}</span>
+    </div>
+  );
   if (["ref", "refs", "feats"].includes(def.t)) {
     const list = def.t === "ref" ? (v ? [v] : []) : v || [], wrap = (x) => (def.id ? { sketch: x } : x), on = prompt?.kind === "pick" && picking?.id === f.id && picking.def.k === def.k;
     const name = (x) => (def.t === "feats" ? doc.features.find((q) => q.id === x)?.name || "?" : refName(wrap(x), doc));
@@ -48,8 +54,11 @@ const Value = ({ f, def }) => {
   return <><NumIn testid={id} value={v} onChange={put} />{isFormula(v) && <span className="text-[10.5px] text-[#8C97A7]">{val == null ? "hesaplanamıyor" : `= ${fmt(val, 4)}`}</span>}</>;
 };
 
+// v: mm³ times g/cm³, that is milligrams
+const massText = (v) => (v >= 1e6 ? `${fmt(v / 1e6, 3)} kg` : `${fmt(v / 1000, 2)} g`);
+
 export const FeatureProps = ({ f }) => {
-  const bodies = useStore((s) => s.bodies), owners = useStore((s) => s.owners), errors = useStore((s) => s.buildErrors), features = useStore((s) => s.doc.features);
+  const mats = useStore((s) => s.doc.mats), bodies = useStore((s) => s.bodies), owners = useStore((s) => s.owners), errors = useStore((s) => s.buildErrors), features = useStore((s) => s.doc.features);
   const body = bodies.find((b) => b.id === (owners[f.id] || f.params.target || f.id)), errs = errors.filter((x) => x.id === f.id), solid = isSolid(f);
   const upd = (k, v) => patch(f.id, (p) => ({ ...p, [k]: isNaN(+v) || v === "" ? v : +v }));
   const sketch = f.type === "sketch" ? f : features.find((x) => x.id === (f.params.sketch || f.params.sketches?.[0]));
@@ -66,12 +75,14 @@ export const FeatureProps = ({ f }) => {
         {f.params.format && <Row k="Biçim">{f.params.format}{f.params.triangles ? ` · ${f.params.triangles} üçgen` : ""}</Row>}
         {paramsOf(f.type).map(([k, label, def]) => <Row key={k} k={label}><NumIn testid={`feature-param-${k}`} value={f.params[k] ?? def} onChange={(v) => upd(k, v)} /></Row>)}
       </>}
-      {body && f.type !== "sketch" && f.type !== "plane" && (
+      {body && !["sketch", "plane", "helix"].includes(f.type) && (
         <div className="mt-1 border-t border-[#2B3240] pt-1" data-testid="body-info">
           <Row k="Hacim">{fmt(body.volume, 2)} mm³</Row>
           <Row k="Yüzey alanı">{fmt(body.area, 2)} mm²</Row>
           <Row k="Boyutlar">{fmt(body.bbox[3] - body.bbox[0], 2)} × {fmt(body.bbox[4] - body.bbox[1], 2)} × {fmt(body.bbox[5] - body.bbox[2], 2)}</Row>
           {body.cog && <Row k="Ağırlık merkezi">{body.cog.map((v) => fmt(v, 2)).join(", ")}</Row>}
+          <Row k="Malzeme"><select data-testid="body-material" value={mats?.[body.id] || ""} onChange={(e) => commit((d) => ({ ...d, mats: { ...d.mats, [body.id]: e.target.value } }))} className={inCls}><option value="">Seçilmedi</option>{Object.entries(MATERIALS).map(([k, v]) => <option key={k} value={k}>{k} ({v} g/cm³)</option>)}</select></Row>
+          {MATERIALS[mats?.[body.id]] && <Row k="Kütle"><span data-testid="body-mass">{massText(body.volume * MATERIALS[mats[body.id]])}</span></Row>}
           <Row k="Geometri">{body.solid ? "Katı (B-rep)" : "Yüzey/kabuk"}</Row>
         </div>
       )}
@@ -98,7 +109,7 @@ export const ModelTree = () => {
   };
   const click = (f) => {
     if (prompt?.kind === "body") return respond({ type: "body", id: getState().owners[f.id] || f.params.target || f.id });
-    if (prompt?.kind === "pick") return answer({ ref: prompt.accept.includes("feature") ? { feature: f.id } : f.type === "sketch" ? { sketch: f.id } : f.type === "plane" ? { plane: f.id } : { feature: f.id } });
+    if (prompt?.kind === "pick") return answer({ ref: prompt.accept.includes("feature") ? { feature: f.id } : f.type === "sketch" ? { sketch: f.id } : f.type === "helix" ? { sketch: f.id, path: 1 } : f.type === "plane" ? { plane: f.id } : { feature: f.id } });
     setState({ selectedFeature: f.id, selectedBody: null, pick3d: f.type === "plane" ? [{ ref: { plane: f.id } }] : [], ...(getState().doc.space?.kind === "sketch" ? {} : { mode: "3d", ribbon: "3b" }) });
   };
   const roll = (id) => commit((d) => ({ ...d, rollback: id && d.features[d.features.length - 1].id !== id ? id : null }));

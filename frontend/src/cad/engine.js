@@ -25,7 +25,7 @@ export function resolveName(raw) {
 // Whether a thing picked in the 3D view is of a kind that a prompt asks for
 export function fits(q, accept) {
   const r = q.ref || {};
-  return accept.some((k) => (k === "edge" ? !!r.e : k === "face" ? !!r.f : k === "plane" ? !!(r.std || r.plane) || (!!r.f && !!q.flat) : k === "sketch" ? !!r.sketch && !r.line : k === "axis" ? !!(r.axis || r.line || r.std || r.plane) || (!!r.e && q.shape !== "curve") || (!!r.f && (!!q.flat || !!q.round)) : k === "feature" ? !!r.feature : false));
+  return accept.some((k) => (k === "edge" ? !!r.e : k === "face" ? !!r.f : k === "plane" ? !!(r.std || r.plane) || (!!r.f && !!q.flat) : k === "sketch" ? !!r.sketch && !r.line && !r.path : k === "path" ? !!r.sketch && !r.line : k === "area" ? !!r.area : k === "axis" ? !!(r.axis || r.line || r.std || r.plane) || (!!r.e && q.shape !== "curve") || (!!r.f && (!!q.flat || !!q.round)) : k === "feature" ? !!r.feature : false));
 }
 export function run(raw) {
   const name = resolveName(raw);
@@ -96,7 +96,7 @@ function finish(value) {
   const name = current;
   gen = null;
   current = null;
-  setState({ prompt: null, activeCmd: null, preview: null, removing: false, hover3d: null });
+  setState({ prompt: null, activeCmd: null, preview: null, removing: false, hover3d: null, cells: null, drag3d: null });
   runtime.finished?.(name);
 }
 
