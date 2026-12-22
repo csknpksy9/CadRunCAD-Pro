@@ -22,6 +22,7 @@ import { dropFeature } from "@/components/cad/FeaturePanel";
 import { run, cancel, isActive } from "@/cad/engine";
 import { watchXrefs } from "@/cad/xrefs";
 import { loadSet } from "@/cad/sheetset";
+import { openFiles } from "@/cad/io";
 import "@/cad/commandsApp";
 
 const HeaderRight = () => (
@@ -70,11 +71,34 @@ function useGlobalKeys() {
   }, []);
 }
 
+// Files dropped on the window, and files the desktop program was started with
+function useDroppedFiles() {
+  useEffect(() => {
+    const files = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+    const over = (e) => { if (files(e)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } };
+    const drop = (e) => { if (!files(e)) return; e.preventDefault(); const F = [...e.dataTransfer.files], d = getState().doc; if (F.length) openFiles(F, !d.entities.length && !d.features.length); };
+    const started = async () => {
+      const list = (await window.pywebview?.api?.start_files?.()) || [];
+      const F = list.map(({ name, data }) => new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], name));
+      if (!F.length) return;
+      await runtime.restored;
+      const d = getState().doc;
+      if (d.entities.length || d.features.length) { newTab(); log("Önceki çizim öbür sekmede duruyor. Kapatmadan önce kaydedin.", "warn"); }
+      openFiles(F, true);
+    };
+    window.addEventListener("dragover", over); window.addEventListener("drop", drop);
+    // the bridge to the desktop program is there before its functions are
+    if (window.pywebview?.api?.start_files) started();
+    else window.addEventListener("pywebviewready", started);
+    return () => { window.removeEventListener("dragover", over); window.removeEventListener("drop", drop); window.removeEventListener("pywebviewready", started); };
+  }, []);
+}
+
 function useAutosave() {
   useEffect(() => {
     let t, last, off = () => {};
     const start = getState().doc;
-    loadAutosave().then((saved) => {
+    runtime.restored = loadAutosave().then((saved) => {
       if (saved?.entities && getState().doc === start) { resetDoc(saved); setState({ zoomFit2d: Date.now() }); log("Önceki oturumdaki çizim geri yüklendi (tarayıcı kaydı).", "info"); }
     }).catch(() => { /* corrupted autosave is ignored */ }).finally(() => {
       off = subscribe(() => {
@@ -154,6 +178,7 @@ export default function Workspace() {
   const space = useStore((s) => s.space);
   useGlobalKeys();
   useAutosave();
+  useDroppedFiles();
   useEffect(() => watchXrefs(), []);
   useEffect(() => { loadSet(); }, []);
   return (

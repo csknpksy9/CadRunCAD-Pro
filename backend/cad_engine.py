@@ -16,6 +16,7 @@ from OCP.IGESControl import IGESControl_Reader
 from OCP.IFSelect import IFSelect_RetDone
 
 import assembly
+import exchange
 import features
 import kernel
 import members
@@ -330,6 +331,9 @@ def export(feats, fmt):
     if not bodies:
         raise ValueError("Dışa aktarılacak gövde yok")
     names = {f["id"]: f.get("name", f["id"]) for f in feats}
+    if fmt in exchange.MESHES:
+        with _lock:
+            return exchange.write_mesh([(names.get(bid, bid), s) for bid, s in bodies.items()], fmt), errors
     suffix = {"step": ".step", "stl": ".stl", "brep": ".brep", "iges": ".igs"}[fmt]
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, "out" + suffix)

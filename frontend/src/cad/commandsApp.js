@@ -2,7 +2,8 @@
 import axios from "axios";
 import { register, run } from "./engine";
 import { getState, setState, subscribe, log, resetDoc, newDoc, runtime, newTab, selectable, layerOf } from "./store";
-import { API, exportSolid, exportDXF, exportDWG, importFile, pickFile, pickFiles, IMPORT_ACCEPT, download, projectData, saveCloud } from "./io";
+import { API, exportSolid, exportDXF, exportDWG, openFiles, pickFiles, saveDrawing, savePLT, download, projectData, saveCloud } from "./io";
+import { IMPORT_ACCEPT } from "./formats";
 import { followModel, linked as follows, payload } from "./solid";
 import { modelEnts } from "./spaces";
 import "./commands2d";
@@ -32,11 +33,21 @@ register("NEW", () => {
 }, { alias: ["YENI", "QNEW"] });
 register("OPEN", async () => {
   // a drawing may be chosen together with the files of its pictures
-  const F = await pickFiles(".ocad,.json,.dwg,.dxf,.zip,.step,.stp,.iges,.igs,.stl,.obj,.svg,.png,.jpg,.jpeg,.bmp,.gif"), main = F.find((f) => !/\.(png|jpe?g|bmp|gif)$/i.test(f.name));
-  if (F.length && !main) return log("Bir çizim dosyası da seçin", "err");
-  return importFile(main, true, F.filter((f) => f !== main));
+  const F = await pickFiles(IMPORT_ACCEPT);
+  return F.length ? openFiles(F, true) : undefined;
 }, { alias: ["AC"] });
-register("IMPORT", async () => importFile(await pickFile(IMPORT_ACCEPT)), { alias: ["IMP", "ICEAKTAR"] });
+register("IMPORT", async () => { const F = await pickFiles(IMPORT_ACCEPT); return F.length ? openFiles(F, false) : undefined; }, { alias: ["IMP", "ICEAKTAR", "PDFIMPORT"] });
+register("EXPORT", () => setState({ dialog: "export" }), { alias: ["EXP", "DISAAKTAR"] });
+// Saves in one of the formats of the export dialog
+export async function saveAs(fmt, version) {
+  const { doc } = getState();
+  if (fmt === "ocad") return run("SAVEAS");
+  if (fmt === "pdf") return run("EXPORTPDF");
+  if (fmt === "png") return run("EXPORTPNG");
+  if (fmt === "svg") return run("EXPORTSVG");
+  if (fmt === "plt") return savePLT(doc);
+  return ["dwg", "dwt", "dxf"].includes(fmt) ? saveDrawing(doc, fmt, version) : exportSolid(fmt);
+}
 register("SAVEAS", async () => {
   const d = getState().doc;
   if (!(await download(JSON.stringify(projectData()), `${d.name}.ocad`, "application/json"))) return;
@@ -51,9 +62,11 @@ register("QSAVE", async () => {
   try { await saveCloud(); } catch (e) { log(`Kaydetme hatası: ${e.response?.data?.detail || e.message}`, "err"); }
 }, { alias: ["SAVE", "KAYDET"] });
 register("PROJECTS", () => setState({ dialog: "projects" }), { alias: ["PROJELERIM", "MYPROJECTS"] });
-register("EXPORTSTEP", () => exportSolid("step"), { alias: ["STEPOUT", "EXPORT", "STEP", "STP"] });
+register("EXPORTSTEP", () => exportSolid("step"), { alias: ["STEPOUT", "STEP", "STP"] });
 register("EXPORTSTL", () => exportSolid("stl"), { alias: ["STLOUT", "STL"] });
 register("EXPORTIGES", () => exportSolid("iges"), { alias: ["IGESOUT", "IGES"] });
+[["3MF", "3mf"], ["OBJ", "obj"], ["PLY", "ply"], ["GLB", "glb"], ["BREP", "brep"]].forEach(([n, f]) => register(`EXPORT${n}`, () => exportSolid(f), { alias: [`${n}OUT`] }));
+register("EXPORTPLT", () => savePLT(getState().doc), { alias: ["PLTOUT", "HPGLOUT"] });
 register("EXPORTDWG", () => exportDWG(), { alias: ["DWGOUT", "SAVEDWG", "DWG"] });
 register("EXPORTDXF", () => exportDXF(), { alias: ["DXFOUT", "DXF", "SAVEDXF"] });
 register("NEWTAB", () => newTab(), { alias: ["YENISEKME"] });

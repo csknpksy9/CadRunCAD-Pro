@@ -56,6 +56,9 @@ export function camScene(scene) {
     const l = line(P, "#ffffff", { vertexColors: true, transparent: true, opacity: one ? 1 : 0.8 });
     l.geometry.setAttribute("color", new THREE.Float32BufferAttribute(C, 3));
     pathG.add(l);
+    if (!one) return;
+    const ghost = new THREE.LineSegments(l.geometry, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.35, depthTest: false })); // the chosen path also shows faintly through the part
+    ghost.renderOrder = 7; pathG.add(ghost);
   };
 
   // ---------- simulation ----------

@@ -11,7 +11,8 @@ import { renameInConfs } from "./configs";
 import { isPar, swapName, usedNames } from "./constrain";
 import { outOfSpace, pack } from "./spaces";
 import { MATES, ONE, inverse, kindsFor, motion, moveBy, mul, placesOf, proposal, turnBy } from "./mates";
-import { API } from "./io";
+import { API, readSolid } from "./io";
+import { OPENS } from "./formats";
 import { pick } from "./commandsSketch";
 import { isComp, patchComp } from "./placing";
 
@@ -105,7 +106,8 @@ register("INSERTPART", function* () {
   if (!doc().parts?.[id]) {
     const r = yield* pick("Kopyası eklenecek bileşeni seçin", ["feature"], { options: [{ key: "D", label: "Dosyadan" }] });
     if (!r) return;
-    if (r === "D") return void import("./io").then(async (io) => { for (const f of await io.pickFiles(".ocad,.json,.step,.stp,.iges,.igs,.brep")) await addPartFile(f); });
+    if (r === "D") return void import("./io").then(async (io) => { const F = await io.pickFiles([".ocad", ".json", ...OPENS.filter((o) => o.kind === "brep").flatMap((o) => o.ext).map((e) => `.${e}`)].join(",")), asm = F.find((f) => /\.(sldasm|iam|asm)$/i.test(f.name)); // an assembly takes its part files with it
+      if (asm) await addPartFile(asm, F.filter((f) => f !== asm)); else for (const f of F) await addPartFile(f); });
     const f = byId(r.ref.feature);
     if (!f || !isComponent(f)) return log("Bu bir bileşen değil", "err");
     id = f.params.part;
@@ -141,16 +143,16 @@ export function addAssembly(data, name) {
   shown({ zoomFit3d: Date.now() });
   log(`${name}: ${got.features.length} bileşen, ${usedParts(got.features, got.parts).size} parça`, "result");
 }
-async function addPartFile(file) {
+async function addPartFile(file, beside = []) {
   const ext = file.name.split(".").pop().toLowerCase(), base = file.name.replace(/\.[^.]+$/, "");
   setState({ building: true });
   try {
     let data;
     if (["ocad", "json"].includes(ext)) data = JSON.parse(await file.text());
     else {
-      const fd = new FormData(); fd.append("file", file);
-      const r = await axios.post(`${API}/cad/import`, fd);
-      data = { features: [{ id: "i", type: "imported", name: base, params: { brep: r.data.brep, format: ext.toUpperCase() } }] };
+      const got = await readSolid(file, beside);
+      if (got.notes.length) log(got.notes.join(", "), "warn");
+      data = got.one ? { features: [{ id: "i", type: "imported", name: base, params: got.one }] } : { features: got.components, parts: got.parts };
     }
     if (!data.features?.length) throw new Error("dosyada 3B model yok");
     const d = outOfSpace(doc()), start = loosePart(d) ? toAssembly(d, "Parça1") : d, r = asPart(start, data, data.name || base);
