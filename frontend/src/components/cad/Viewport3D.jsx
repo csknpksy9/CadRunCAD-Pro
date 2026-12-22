@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { commit, getState, log, setState, subscribe, useStore, setCursor, entColor, layerOf, runtime } from "@/cad/store";
-import { fits, isActive, respond, submitText } from "@/cad/engine";
+import { fits, isActive, respond, run, submitText } from "@/cad/engine";
 import { openSketch } from "@/cad/commandsSketch";
 import { samplePts } from "@/cad/geom";
 import { PLANES, STD_FRAMES, areasOf, fromFrame, needs, sameRef, sketchLines } from "@/cad/solid";
@@ -14,6 +14,10 @@ import { everyFeature, isComponent, partColor } from "@/cad/parts";
 import { ONE, inverse, moveBy, mul, placesOf, pullTo, withPlaces } from "@/cad/mates";
 import { enterPart } from "@/cad/commandsAsm";
 import { isComp } from "@/cad/placing";
+import { lookingAt, makeOverlay } from "@/cad/overlay3d";
+import { addMark, dropMark, markAt } from "@/cad/marks";
+import { changePmi } from "@/cad/commandsPmi";
+import { MarkupBar } from "./MarkupBar";
 import { ViewCube } from "./ViewCube";
 
 const VIEWS = {
@@ -25,7 +29,7 @@ GHOST.userData.cached = true;
 const SKETCH = new Set(["line", "arc", "circle", "polyline", "ellipse", "spline"]);
 
 export const Viewport3D = () => {
-  const host = useRef(null);
+  const host = useRef(null), over = useRef(null);
   const cubeRef = useRef(null), drag = useStore((s) => s.drag3d);
 
   useEffect(() => {
@@ -343,7 +347,9 @@ export const Viewport3D = () => {
       camera.updateProjectionMatrix();
       controls.update();
     };
-    runtime.view3d = { setView: (v) => setView(VIEWS[v] || v), look: (p) => { const to = new THREE.Vector3(...p), d = camera.position.clone().sub(controls.target); controls.target.copy(to); camera.position.copy(to).add(d); controls.update(); }, fit: () => setView(camera.position.clone().sub(controls.target).normalize().toArray()) };
+    const overlay = makeOverlay(over.current, camera, controls);
+    const goto = (c) => { camera.position.set(...c.p); camera.up.set(...c.u); controls.target.set(...c.t); controls.update(); };
+    runtime.view3d = { overlay, goto, camera: () => lookingAt(camera, controls), setView: (v) => setView(VIEWS[v] || v), look: (p) => { const to = new THREE.Vector3(...p), d = camera.position.clone().sub(controls.target); controls.target.copy(to); camera.position.copy(to).add(d); controls.update(); }, fit: () => setView(camera.position.clone().sub(controls.target).normalize().toArray()) };
 
     const hits = (ev, groups) => {
       const r = renderer.domElement.getBoundingClientRect();
@@ -423,13 +429,46 @@ export const Viewport3D = () => {
       hold = null; controls.enabled = true;
       if (doc !== start) commit((d) => withPlaces(d, new Map([...now].map(([c, q]) => [c, q.m]))));
     };
-    const onDown = (ev) => { down = grab(ev) ? null : [ev.clientX, ev.clientY]; };
+    // ---------- sizes, tolerances and marks over the picture ----------
+    const spot = (ev) => { const q = renderer.domElement.getBoundingClientRect(); return [ev.clientX - q.left, ev.clientY - q.top]; };
+    let slide = null;
+    const seize = (ev) => { slide.x = ev.clientX; slide.y = ev.clientY; controls.enabled = false; renderer.domElement.setPointerCapture?.(ev.pointerId); return true; };
+    const startSlide = (ev) => {
+      const s = getState(), M = s.markup, [x, y] = spot(ev);
+      if (ev.button !== 0) return false;
+      if (M?.tool === "erase") { const id = markAt(x, y, overlay.at, overlay.size()[1]); if (id) dropMark(id); return true; }
+      if (M?.tool) { const p = overlay.beside(x, y, controls.target.toArray()); slide = { mark: { k: M.tool, color: M.color, pts: [p] } }; return seize(ev); }
+      const id = (!s.prompt || s.prompt.kind === "pmi") && overlay.hit(x, y);
+      if (!id) { if (s.selPmi && !s.prompt) setState({ selPmi: null }); return false; }
+      if (s.prompt) { respond({ type: "pmi", id }); return true; }
+      setState({ selPmi: id, selectedFeature: null, selectedBody: null, pick3d: [] });
+      slide = { id, e: s.doc.pmi.find((e) => e.id === id) };
+      return seize(ev);
+    };
+    const doSlide = (ev) => {
+      const [x, y] = spot(ev);
+      if (slide.id) { if (Math.hypot(ev.clientX - slide.x, ev.clientY - slide.y) > 3 || slide.at) { slide.at = overlay.beside(x, y, slide.e.at); setState((s) => ({ doc: { ...s.doc, pmi: s.doc.pmi.map((e) => (e.id === slide.id ? { ...e, at: slide.at } : e)) } })); } return; }
+      const p = overlay.beside(x, y, controls.target.toArray()), m = slide.mark;
+      m.pts = m.k === "pen" ? [...m.pts, p] : [m.pts[0], p];
+      setState((s) => ({ markup: { ...s.markup, now: { ...m } } }));
+    };
+    const endSlide = (ev) => {
+      const q = slide, far = Math.hypot(ev.clientX - q.x, ev.clientY - q.y);
+      slide = null; controls.enabled = true;
+      if (q.id) { if (q.at) { setState((s) => ({ doc: { ...s.doc, pmi: s.doc.pmi.map((e) => (e.id === q.id ? q.e : e)) } })); changePmi(q.id, { at: q.at }); } return; }
+      setState((s) => ({ markup: { ...s.markup, now: null } }));
+      if (q.mark.k === "note") { const id = addMark({ ...q.mark, text: "…" }), [x, y] = spot(ev); setState((s) => ({ markup: { ...s.markup, edit: { id, x, y } } })); }
+      else if (far > 4 || q.mark.pts.length > 4) addMark(q.mark);
+    };
+    const onDown = (ev) => { if (startSlide(ev)) { down = null; return; } down = grab(ev) ? null : [ev.clientX, ev.clientY]; };
     const onUp = (ev) => {
+      if (slide) return endSlide(ev);
       if (hold) return drop();
       if (!down || ev.button !== 0 || Math.hypot(ev.clientX - down[0], ev.clientY - down[1]) > 4) return;
       down = null;
       const s = getState(), pr = s.prompt;
       if (pr?.drag) { const v = pullAt(ev, pr.drag); if (v) respond({ type: "number", v }); return; }
+      if (pr?.kind === "place3d") return respond({ type: "point3d", p: overlay.beside(...spot(ev), pr.from) });
       if (pr?.kind === "pick") {
         const q = pickAt(ev, pr.accept);
         if (!q) return;
@@ -464,7 +503,7 @@ export const Viewport3D = () => {
       const own = q.ref.sketch || q.ref.plane || q.ref.f?.split("/")[0] || null, known = s.doc.features.some((f) => f.id === own);
       setState({ pick3d: more ? toggle(s.pick3d, q) : [q], selectedBody: null, selectedFeature: known ? own : more ? s.selectedFeature : null });
     };
-    const onDbl = (ev) => { if (isActive()) return; const q = pickAt(ev, ["sketch"]); if (q) return openSketch(q.ref.sketch); const h = hits(ev, [bodiesG]).list.find((x) => x.object.isMesh), f = h && isComp(h.object.userData.body); if (f) enterPart(f.params.part); };
+    const onDbl = (ev) => { if (isActive()) return; if (!getState().markup && overlay.hit(...spot(ev))) { run("PMIEDIT"); return; } const q = pickAt(ev, ["sketch"]); if (q) return openSketch(q.ref.sketch); const h = hits(ev, [bodiesG]).list.find((x) => x.object.isMesh), f = h && isComp(h.object.userData.body); if (f) enterPart(f.params.part); };
     let moved = 0;
     const onHover = (ev) => {
       if (ev.buttons || Date.now() - moved < 30) return;
@@ -473,7 +512,10 @@ export const Viewport3D = () => {
       if (h ? !s.hover3d || !sameRef(h.ref, s.hover3d.ref) : s.hover3d) setState({ hover3d: h });
     };
     const onMove = (ev) => {
+      if (slide) return doSlide(ev);
       if (hold) return haul(ev);
+      const pl = getState().prompt;
+      if (pl?.kind === "place3d" && !ev.buttons) { setState({ draft3d: pl.preview(overlay.beside(...spot(ev), pl.from)) }); return; }
       const pull = !ev.buttons && pulled();
       if (pull) { const v = pullAt(ev, pull); if (v !== getState().drag3d) setState({ drag3d: v }); }
       onHover(ev);
@@ -497,6 +539,7 @@ export const Viewport3D = () => {
       sun.position.copy(camera.position).addScaledVector(camera.up, camera.position.distanceTo(controls.target) * 0.35);
       sun.target.position.copy(controls.target); sun.target.updateMatrixWorld();
       renderer.render(scene, camera);
+      overlay.draw();
       cubeRef.current?.sync(camera, controls.target);
     };
     loop();
@@ -535,9 +578,11 @@ export const Viewport3D = () => {
   return (
     <div className="relative h-full w-full bg-[#12161F]">
       <div ref={host} className="absolute inset-0" />
+      <canvas ref={over} className="pointer-events-none absolute inset-0 h-full w-full" data-testid="overlay-3d" />
       {drag != null && <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded bg-[#FFB300] px-2 py-0.5 font-mono text-[12px] font-semibold text-black" data-testid="drag-value">{drag} mm</div>}
       <SectionBar />
       <AnalysisBar />
+      <MarkupBar />
       <ViewCube ref={cubeRef} onPick={(v) => runtime.view3d?.setView(v)} />
       <div className="pointer-events-none absolute bottom-3 left-3 font-mono text-[10px] text-[#5E6877]" data-testid="viewport-hint">
         Sol: döndür · Orta/Sağ: kaydır · Tekerlek: yakınlaştır · Yüz, kenar veya taslağa tıkla: seç · Ctrl: birden çok · Taslağa çift tıkla: düzenle

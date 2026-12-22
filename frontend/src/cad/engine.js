@@ -65,7 +65,7 @@ function step(value) {
       if (use) { log(`${have.length} seçim kullanıldı`, "info"); return step({ type: "pick", picks: have }); }
       setState({ pick3d: pr.start || [], hover3d: null });
     }
-    if (["body", "bodies", "point3d", "pick"].includes(pr.kind) && getState().mode !== "3d") setState({ mode: "3d", ribbon: "3b" });
+    if (["body", "bodies", "point3d", "place3d", "pmi", "pick"].includes(pr.kind) && getState().mode !== "3d") setState({ mode: "3d", ribbon: "3b" });
     if (pr.kind === "select" && pr.need2d && getState().mode !== "2d" && !pr.allow3d) setState({ mode: "2d" });
     setState({ prompt: pr, ...(pr.kind === "select" ? { selection: [] } : {}) });
   } catch (e) {
@@ -96,7 +96,7 @@ function finish(value) {
   const name = current;
   gen = null;
   current = null;
-  setState({ prompt: null, activeCmd: null, preview: null, removing: false, hover3d: null, cells: null, drag3d: null });
+  setState({ prompt: null, activeCmd: null, preview: null, removing: false, hover3d: null, cells: null, drag3d: null, draft3d: null });
   runtime.finished?.(name);
 }
 
@@ -175,9 +175,9 @@ export function submitText(raw) {
     const m = t.match(/^([XYZ])\s*([-+]?\d*\.?\d+)$/i), d = t.match(/^@\s*([-+]?\d*\.?\d+)\s*,\s*([-+]?\d*\.?\d+)\s*,\s*([-+]?\d*\.?\d+)$/), v = m ? ["X", "Y", "Z"].map((k) => (k === m[1].toUpperCase() ? +m[2] : 0)) : d && [+d[1], +d[2], +d[3]];
     if (v) return respond({ type: "point3d", p: pr.base3.map((q, i) => q + v[i]) });
   }
-  if (pr.kind === "point" || pr.kind === "point3d") {
+  if (["point", "point3d", "place3d"].includes(pr.kind)) {
     const pt = parsePointText(t, pr.base);
-    if (pt) return respond(pr.kind === "point3d" ? { type: "point3d", p: [...pt.p, pt.z ?? 0] } : { type: "point", p: pt.p });
+    if (pt) return respond(pr.kind !== "point" ? { type: "point3d", p: [...pt.p, pt.z ?? 0] } : { type: "point", p: pt.p });
     if (reNum.test(t) && pr.base && pr.kind === "point") {
       const c = runtime.cursor;
       let d = norm(sub(c, pr.base));

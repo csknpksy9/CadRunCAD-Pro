@@ -82,6 +82,10 @@ export const MENUS = [
     { l: "Et Kalınlığı", c: "THICKNESSANALYSIS" }, { l: "Eğim Analizi", c: "DRAFTANALYSIS" }, { l: "Ters Açı ve Ayırma Çizgisi", c: "UNDERCUTANALYSIS" }, { l: "Eğrilik", c: "CURVATUREANALYSIS" }, { l: "Zebra Çizgileri Aç / Kapat", c: "ZEBRA" }, { l: "Yüzler Arası Sapma", c: "DEVIATIONANALYSIS" }, "-",
     { l: "Tasarım Çalışması", c: "DESIGNSTUDY" },
   ] },
+  { id: "mbd", label: "3B Ölçü", items: [
+    { l: "Otomatik Ölçülendir", c: "PMIAUTO", strong: true }, { l: "3B Ölçü Ver", c: "PMIDIM", strong: true }, "-", { l: "Referans (Datum)...", c: "PMIDATUM" }, { l: "Geometrik Tolerans...", c: "PMIGTOL" }, { l: "Yüzey Dokusu...", c: "PMIROUGH" }, "-",
+    { l: "Toleransı veya Sembolü Değiştir", c: "PMIEDIT" }, { l: "Sil", c: "PMIDELETE" }, { l: "3B Ölçüleri Göster / Gizle", c: "PMISHOW" }, "-", { l: "Görünüş Üzerine İşaretleme", c: "MARKUP", strong: true },
+  ] },
   { id: "montaj", label: "Montaj", items: [
     { l: "Bu Modeli Montaja Çevir", c: "ASSEMBLY" }, { l: "Yeni Parça", c: "NEWPART" }, { l: "Parça Ekle (kopya veya dosya)", c: "INSERTPART", strong: true }, { l: "Parçayı Aç", c: "EDITPART" }, { l: "Montaja Dön", c: "CLOSEPART" }, "-",
     { l: "İlişki Kur", c: "MATE", strong: true }, { l: "Bileşeni Sürükle", c: "DRAGPART" }, { l: "Bileşeni Taşı", c: "MOVE3D" }, { l: "Bileşeni Döndür", c: "ROTATE3D" }, { l: "Sabitle / Serbest Bırak", c: "FIXCOMPONENT" }, { l: "Bileşen Deseni", c: "COMPONENTPATTERN" }, "-",
@@ -216,6 +220,16 @@ export const RIBBON = {
     { title: "Birleştir ve Böl", tools: [["UNION", "Birleştir", "Combine", 1], ["SUBTRACT", "Çıkar", "SquaresSubtract"], ["INTERSECT", "Kesişim", "SquaresIntersect"], ["SPLITBODY", "Böl", "SquareSplitHorizontal"], ["SPLITLINE", "Yüzü Böl", "SplitSquareHorizontal"]] },
     { title: "Kenar", tools: [["FILLETEDGE", "Fillet", "CornerDownRight", 1], ["CHAMFEREDGE", "Pah", "TriangleRight", 1]] },
   ] },
+  mbd: { label: "MBD Ölçüler", d3: 1, panels: [
+    { title: "Ölçü", tools: [["PMIAUTO", "Otomatik", "Wand2", 1], ["PMIDIM", "3B Ölçü", "Ruler", 1]] },
+    { title: "Tolerans", tools: [["PMIDATUM", "Referans", "Triangle", 1], ["PMIGTOL", "Geometrik", "Frame", 1], ["PMIROUGH", "Yüzey", "Check", 1]] },
+    { title: "Düzenle", tools: [["PMIEDIT", "Toleransı Değiştir", "PencilLine", 1], ["PMIDELETE", "Sil", "Trash2"], ["PMISHOW", "Göster / Gizle", "Eye"]] },
+    { title: "Çıktı", tools: [["VIEWBASE", "Teknik Resim", "FileText", 1], ["MARKUP", "İşaretle", "Highlighter"]] },
+  ] },
+  isaret: { label: "İşaretleme", d3: 1, panels: [
+    { title: "İşaretle", tools: [["MARKUP", "Yeni İşaretleme", "Highlighter", 1], ["MARKUPCLOSE", "Kapat", "X", 1]] },
+    { title: "Bakış", tools: [["ISO", "İzometrik", "Axis3d", 1], ["-VIEWFRONT", "Ön", "Square"], ["-VIEWTOP", "Üst", "Square"], ["-VIEWRIGHT", "Sağ", "Square"], ["SECTION3D", "Kesit", "SquareSplitHorizontal"]] },
+  ] },
   sac: { label: "Sac Levha", d3: 1, panels: [
     { title: "Taslak", tools: [["SKETCH3D", "Taslak", "PencilRuler", 1], ["SKETCHEDIT", "Taslağı Düzenle", "PencilLine"], ["PLANE", "Düzlem", "SquareDashed"]] },
     { title: "Sac", tools: [["SHEETBASE", "Sac Taban", "Square", 1], ["SHEETCONVERT", "Saca Çevir", "PackageOpen", 1]] },
@@ -251,4 +265,4 @@ export const PALETTE_MODIFY = [["ERASE", "Erase (E)", "Eraser"], ["COPY", "Copy 
 export const PALETTE_3D = [["SKETCH3D", "Taslak", "PencilRuler"], ["EXTRUDE", "Extrude", "ArrowUpFromLine"], ["EXTRUDECUT", "Kes", "SquaresSubtract"], ["REVOLVE", "Revolve", "Rotate3d"], ["HOLE", "Delik", "CircleDot"], ["FILLETEDGE", "Fillet", "CornerDownRight"], ["MEASURE3D", "Ölç", "Ruler"], "-", ["BOX", "Kutu", "Box"], ["CYLINDER", "Silindir", "Cylinder"], ["SPHERE", "Küre", "Globe"], "-", ["UNION", "Union", "SquaresUnite"], ["SUBTRACT", "Subtract", "SquaresSubtract"], "-", ["EXPORTSTEP", "STEP Dışa Aktar", "PackageCheck"]];
 
 // Tabs that are not shown until they are switched on or one of their commands is used
-export const TABS_OFF = new Set(["kalip", "mesh", "dogrudan"]);
+export const TABS_OFF = new Set(["kalip", "mesh", "dogrudan", "mbd", "isaret"]);

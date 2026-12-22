@@ -16,6 +16,8 @@ import "./commandsEval";
 import "./commandsShape";
 import "./commandsMesh";
 import "./commandsDirect";
+import "./commandsPmi";
+import "./commandsMark";
 import { freedoms, placesOf, solveMates, withPlaces } from "./mates";
 import "./commands2dx";
 import "./commandsAnno";
@@ -90,7 +92,7 @@ register("ZE", () => setState(getState().mode === "3d" ? { zoomFit3d: Date.now()
 register("REGEN", () => setState({ regen: Date.now() }), { alias: ["RE"], transparent: true });
 register("SELECTALL", () => setState({ selection: selectable().map((e) => e.id) }), { alias: ["AI_SELALL"] });
 const view = (v) => () => setState({ mode: "3d", viewReq: { v, t: Date.now() } });
-[["TOP", "top"], ["BOTTOM", "bottom"], ["FRONT", "front"], ["BACK", "back"], ["LEFT", "left"], ["RIGHT", "right"], ["SWISO", "iso"], ["SEISO", "iso2"]].forEach(([n, v]) => register(`-VIEW${n}`, view(v), { alias: [`VIEW${n}`, ...(n === "SWISO" ? ["ISO"] : [])] }));
+[["TOP", "top"], ["BOTTOM", "bottom"], ["FRONT", "front"], ["BACK", "back"], ["LEFT", "left"], ["RIGHT", "right"], ["SWISO", "iso"], ["SEISO", "iso2"]].forEach(([n, v]) => register(`-VIEW${n}`, view(v), { alias: [`VIEW${n}`, n === "SWISO" ? "ISO" : n] }));
 register("VSWIRE", () => setState({ visual: "wire", mode: "3d" }), { alias: ["WIREFRAME", "TELKAFES"] });
 register("VSSHADED", () => setState({ visual: "shaded", mode: "3d" }), { alias: ["SHADED", "GOLGELI"] });
 register("VSEDGES", () => setState({ visual: "shadedEdges", mode: "3d" }), { alias: ["SHADEDEDGES"] });
