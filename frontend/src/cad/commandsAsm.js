@@ -4,7 +4,7 @@ import { register, run } from "./engine";
 import { getState, setState, commit, log } from "./store";
 import { fmt, uid } from "./geom";
 import { addFeature } from "./commands3d";
-import { MATERIALS } from "./featuredefs";
+import { densityOf } from "./materials";
 import { closePart, countParts, everyFeature, freshIds, isAssembly, isComponent, mapFeatures, openPart, usedParts, wouldLoop } from "./parts";
 import { namesOf, payload, rewrite } from "./solid";
 import { renameInConfs } from "./configs";
@@ -25,7 +25,7 @@ const shown = (more = {}) => setState({ selectedFeature: null, selectedBody: nul
 function toAssembly(d, name) {
   const pid = uid("p"), cid = uid("f");
   const { conf, ...rest } = d;
-  return { ...rest, parts: { ...d.parts, [pid]: { name: fresh(d, name), features: d.features, ...(conf ? { conf } : {}) } }, rollback: null, features: [{ id: cid, type: "component", name: fresh(d, name), params: { part: pid, m: ONE, fixed: 1 }, suppressed: false }] };
+  return { ...rest, parts: { ...d.parts, [pid]: { name: fresh(d, name), features: d.features, ...(conf ? { conf } : {}) } }, rollback: null, features: [{ id: cid, type: "component", name: fresh(d, name), params: { part: pid, m: ONE, fixed: 1 }, suppressed: false }], ...(d.studies ? { studies: d.studies.map((q) => (q.part ? q : { ...q, part: pid })) } : {}) };
 }
 const loosePart = (d) => !isAssembly(d) && d.features.length > 0;
 register("ASSEMBLY", function* () {
@@ -265,8 +265,8 @@ export function billOf(d, bodies) {
   const all = new Map(bodies.map((b) => [b.src, b]));
   return countParts(d).map(({ id, n, cfg }) => {
     const p = d.parts[id], c = d.features.find((f) => isComponent(f) && f.params.part === id && (f.params.cfg || p.conf?.on) === (cfg || p.conf?.on)), mine = c && bodies.filter((b) => b.id.split("/")[0] === c.id), src = mine?.length ? new Map(mine.map((b) => [b.src, b])) : all, row = p.conf?.rows.find((r) => r.id === (cfg || p.conf.on));
-    const own = p.features.filter((f) => src.has(f.id)), mats = [...new Set(own.map((f) => d.mats?.[f.id]).filter(Boolean))], known = own.length && own.every((f) => MATERIALS[d.mats?.[f.id]]);
-    return { id, name: row && p.conf.rows.length > 1 ? `${p.name} (${row.name})` : p.name, n, material: mats.join(", "), mass: known ? own.reduce((s, f) => s + (src.get(f.id).volume * MATERIALS[d.mats[f.id]]) / 1000, 0) : null };
+    const own = p.features.filter((f) => src.has(f.id)), mats = [...new Set(own.map((f) => d.mats?.[f.id]).filter(Boolean))], known = own.length && own.every((f) => densityOf(d, d.mats?.[f.id]));
+    return { id, name: row && p.conf.rows.length > 1 ? `${p.name} (${row.name})` : p.name, n, material: mats.join(", "), mass: known ? own.reduce((s, f) => s + (src.get(f.id).volume * densityOf(d, d.mats[f.id])) / 1000, 0) : null };
   });
 }
 register("ASMLIST", () => {

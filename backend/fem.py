@@ -376,15 +376,30 @@ class System:
         A1 = (A1 + sp.diags(((1 - Fc) * self.scale).ravel())).tocsr()
         A1.eliminate_zeros()
         near = np.ones((n, k, 1)) if near is None else near
+        self.corner, self.held1 = corner, (1 - Fc).ravel()
         B = near[corner]
         if self.Q is not None:
             B = np.einsum("nki,nkj->nij", self.Q[corner], B)
         B = (B * Fc[:, :, None]).reshape(len(corner) * k, -1)
         if k > 1:
             A1 = A1.tobsr((k, k))
+        self.B = B
         self.ml = pyamg.smoothed_aggregation_solver(A1, B=B, strength=("symmetric", {"theta": 0.0}), max_coarse=100)
         self.M1 = self.ml.aspreconditioner(cycle="V")
         self.D = get_block_diag(self.A, k, inv_flag=True) if k > 1 else None
+
+    def spread(self):
+        """Displacements of all nodes from those of the corners (in the axes of the holds)."""
+        if self.Q is None:
+            return self.I.tocsr()
+        turn = sp.bsr_matrix((self.Q, np.arange(self.n), np.arange(self.n + 1)), shape=(self.n * 3, self.n * 3))
+        return (turn @ self.I).tocsr()
+
+    def small(self, A, b, x0=None):
+        """A problem on the corners alone."""
+        A = (A + sp.diags(self.held1 * self.scale)).tobsr((self.k, self.k))
+        ml = pyamg.smoothed_aggregation_solver(A, B=self.B, strength=("symmetric", {"theta": 0.0}), max_coarse=100)
+        return ml.solve(b, x0=x0, tol=1e-6, accel="cg", maxiter=300)
 
     def smooth(self, x, b, way):
         if self.k > 1:

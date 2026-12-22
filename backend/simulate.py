@@ -430,19 +430,42 @@ class Case:
         on, u = np.ones(area.shape, bool), None
         side = np.hstack([-fem.TRI_N, fem.TRI_N])  # gap = side · (movement along d)
 
-        def tried(turn):
-            return lambda i: self.tell(0.4 + 0.4 * turn / (turn + 4), f"Temas çözülüyor (deneme {turn + 1}, adım {i})")
-        for turn in range(40):
+        def settled(gap, on, most=2e-3):
+            return (np.abs(gap) * area)[(gap < 0) != on].sum() <= most * (np.abs(gap) * area * (gap < 0)).sum()
+
+        def push(on):
             now = data.copy()
             pat.add(now, which, np.einsum("qa,qb,tq,tqi,tqj->tabij", side, side, k * area * on, d, d, optimize=True))
-            system, K = System(pat, now, m.T, X, Q, held, fem.rigid(X)), pat.matrix(now)
-            u = system.answer(K, f, val, x0=u, tell=tried(turn))
-            gap = np.einsum("tai,qa,tqi->tq", u[pairs], side, d)
-            new = gap < 0
-            changed = int((new != on).sum())
-            if not changed or (turn > 12 and changed <= max(1, on.size // 200)):
+            return System(pat, now, m.T, X, Q, held, fem.rigid(X)), pat.matrix(now)
+
+        # most of the search is done on the corners of the elements alone, which is many times quicker
+        system, _ = push(on)
+        P, own, g = system.spread(), pat.matrix(data), system.from_axes(val * held)
+        G = sp.csr_matrix((np.einsum("qa,tqi->tqai", side, d).ravel(), (np.repeat(np.arange(on.size), 36), (np.broadcast_to(pairs[:, None, :, None], (*on.shape, 12, 1)) * 3 + np.arange(3)).ravel())), shape=(on.size, 3 * n))
+        Kc, Gc, start = (P.T @ own @ P).tocsr(), (G @ P).tocsr(), G @ g.ravel()
+        fc, uc = P.T @ (f.ravel() - own @ g.ravel()), None
+        for turn in range(25):
+            W = sp.diags((k * area * on).ravel())
+            uc = system.small(Kc + Gc.T @ W @ Gc, fc - Gc.T @ (W @ start), uc)
+            gap = (Gc @ uc + start).reshape(on.shape)
+            done, on = settled(gap, on), gap < 0
+            self.tell(0.4 + 0.1 * turn / 25, f"Temas aranıyor (deneme {turn + 1})")
+            if done:
                 break
-            on = new
+        u = g + (P @ uc).reshape(n, 3)
+
+        def tried(turn):
+            return lambda i: self.tell(0.5 + 0.3 * turn / (turn + 4), f"Temas çözülüyor (deneme {turn + 1}, adım {i})")
+        rough = True  # finding where the faces press needs no exact answer; the last round gets one
+        for turn in range(40):
+            system, K = push(on)
+            u = system.answer(K, f, val, x0=u, tol=1e-5 if rough else 1e-8, tell=tried(turn))
+            gap = np.einsum("tai,qa,tqi->tq", u[pairs], side, d)
+            if settled(gap, on, 1e-2 if rough else 2e-3):
+                if not rough:
+                    break
+                rough = False
+            on = gap < 0
         else:
             self.notes.append("Temas durumu tam yerine oturmadı; sonuçlar temas yüzlerinde yaklaşıktır")
         p = np.maximum(0, -k * gap) * on

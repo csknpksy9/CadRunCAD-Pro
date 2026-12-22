@@ -15,6 +15,7 @@ import { PAPERS, SCALES, FIELDS, scaleLabel, fitScale, placement } from "@/cad/s
 import { FORMS, fromForm } from "@/cad/symbols";
 import { SheetSetDialog } from "./SheetSetDialog";
 import { ParamDialog } from "./ParamDialog";
+import { MaterialDialog, StudyDialog } from "./SimDialogs";
 import { ConfigDialog } from "./ConfigDialog";
 import { ProfileDialog } from "./ProfileDialog";
 import { placeSymbol } from "@/cad/commandsIso";
@@ -286,6 +287,7 @@ const HELP = [
   ["Yüzey", "SURFEXTRUDE, SURFREVOLVE, SURFSWEEP, SURFLOFT, SURFPATCH (YAMA: kenar halkasını kapatır), SURFOFFSET, SURFTRIM (tıklanan taraf kalır; katıyı da yüzeyle böler), SURFKNIT (dikme; kapanınca katı olur), THICKEN (KALINLASTIR) · LOFT kılavuz eğri de sorar"],
   ["Sac ve çeşitler", "SHEETBASE (SAC: kapalı taslak düz, açık taslak bükümlü sac), SHEETFLANGE (SACBUK: kenar bükme), SHEETFLAT (ACINIM: 2B çizime veya modelde), CONFIGS (CESITLER: aynı parçanın farklı ölçüleri)"],
   ["Profil", "PROFILE (PROFIL: hazır veya kendi profilinizi taslak çizgileri ve kenarlar boyunca ya da tek boy olarak yerleştirir), PROFILENEW (PROFILOLUSTUR: kapalı bir şekli profil olarak kaydeder), PROFILESECTION (PROFILKESIT: kesiti çizime koyar), PROFILKIRP, ENDCAP (UCKAPAGI), GUSSET (BERKITME), CUTLIST (KESIMLISTESI)"],
+  ["Analiz", "SIMNEW (ANALIZ), SIMMATERIAL (MALZEME) · mesnet: ANKASTRE, KIZAK, MENTESE, VERILENYER, YAYLIMESNET · yük: KUVVET, BASINC, TORK, UZAKYUK, YATAKYUKU, YERCEKIMI, MERKEZKAC, SICAKLIKYUKU, DAGITILMISKUTLE · ısı: SICAKLIK, TASINIM, ISINIM, ISIAKISI, ISIGUCU · TEMAS, YERELAG, AGOR (ağı gör), COZ, SONUC, CANLANDIR, DEGEROKU, KESIT3B, ANALIZRAPORU · hazırlık: GEOMETRIDENETLE, SADELESTIR, YUZBOL"],
   ["Dosya", "NEW, OPEN, QSAVE, SAVEAS, PROJECTS, IMPORT, EXPORTDWG (DWG), EXPORTDXF (DXF), EXPORTSTEP (STEP), EXPORTSTL (STL), EXPORTIGES"],
   ["Görünüm", "ZOOM (Z: kapsam, önceki, nesne, merkez, ölçek), VIEW (kayıtlı), UCS, VPORTS, LWDISPLAY, 2D, 3D, TOP/FRONT/RIGHT/ISO, VSWIRE, VSSHADED, VSEDGES, LAYER (LA)"],
   ["Koordinat", "x,y mutlak · @dx,dy göreli · @mesafe<açı kutupsal · x,y,z 3B · sayı = imleç yönünde mesafe · =12/7 hesap · <30 açı kilidi · FROM, M2P, END, MID, CEN, INT, TAN, PER... bir kezlik kenetleme · 'ZOOM gibi ' ile başlayan komut çalışan komutu bozmaz"],
@@ -325,6 +327,8 @@ export const Dialogs = () => {
       {d === "sheetset" && <SheetSetDialog />}
       {d === "params" && <ParamDialog />}
       {d === "profiles" && <ProfileDialog />}
+      {d === "study" && <StudyDialog />}
+      {d === "materials" && <MaterialDialog />}
       {d === "configs" && <ConfigDialog />}
       {d === "help" && <HelpDialog />}
       {d === "about" && <AboutDialog />}

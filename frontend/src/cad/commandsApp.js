@@ -11,6 +11,7 @@ import "./commandsSketch";
 import "./commandsAsm";
 import "./commandsSurf";
 import "./commandsProf";
+import { followCut } from "./commandsSim";
 import { freedoms, placesOf, solveMates, withPlaces } from "./mates";
 import "./commands2dx";
 import "./commandsAnno";
@@ -91,6 +92,8 @@ subscribe(() => {
   clearTimeout(timer);
   timer = setTimeout(rebuild, 150);
 });
+
+subscribe(() => followCut());
 
 let told = "", unmet = "";
 export async function rebuild() {

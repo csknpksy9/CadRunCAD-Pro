@@ -248,7 +248,7 @@ def build(model, mesh, tell=lambda m: None, sizes=None):
         try:
             opt = gmsh.option.setNumber
             opt("General.Terminal", 0)
-            opt("General.NumThreads", max(1, min(4, os.cpu_count() or 1)))
+            opt("General.NumThreads", 1)  # more threads give another mesh each time, and are no faster here
             gmsh.model.occ.importShapes(path)
             gmsh.model.occ.synchronize()
             tag = match(gmsh, model)

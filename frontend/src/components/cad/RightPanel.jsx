@@ -11,6 +11,7 @@ import { KINDS } from "@/cad/constrain";
 import { dropCon } from "@/cad/commandsCon";
 import { Icon } from "./Icon";
 import { FeatureProps, ModelTree, PartList } from "./FeaturePanel";
+import { StudyPanel } from "./StudyPanel";
 import { NumIn, Row, inCls } from "./PanelBits";
 
 const H = ({ children }) => <div className="border-b border-[#2B3240] bg-[#151820] px-3 py-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[#6B7585]">{children}</div>;
@@ -113,7 +114,7 @@ const LayersQuick = () => {
 
 export const RightPanel = () => {
   const mode = useStore((s) => s.mode);
-  const selF = useStore((s) => s.selectedFeature);
+  const selF = useStore((s) => s.selectedFeature), sim = useStore((s) => s.ribbon === "sim" || !!s.sim.view), studied = useStore((s) => !!s.doc.studies?.length);
   const features = useStore((s) => s.doc.features), parts = useStore((s) => s.doc.parts);
   const [collapsed, setCollapsed] = useState(false);
   const f = features.find((x) => x.id === selF);
@@ -125,7 +126,9 @@ export const RightPanel = () => {
         <button onClick={() => setCollapsed(true)} className="text-[#5E6877] hover:text-white" data-testid="right-panel-collapse"><Icon name="ChevronRight" size={14} /></button>
       </div>
       <div className="flex-1 overflow-y-auto">
+        {mode === "3d" && sim && <><H>Analiz</H><StudyPanel /></>}
         {mode === "3d" && !f ? null : mode === "3d" ? <><H>Özellik: {f.name}</H><FeatureProps f={f} /></> : <><H>Seçili nesne</H><EntityProps /></>}
+        {mode === "3d" && !sim && studied && !f && <><H>Analiz</H><StudyPanel /></>}
         <H>Model Ağacı ({features.length})</H>
         <ModelTree />
         {parts && Object.keys(parts).length > 0 && <><H>Parçalar</H><PartList /></>}

@@ -3,7 +3,8 @@ import { useState } from "react";
 import { useStore, getState, setState, setFeatures, commit, log, tab3d } from "@/cad/store";
 import { respond, fits, run } from "@/cad/engine";
 import { FEATURES, labelOf, paramsOf } from "@/cad/commands3d";
-import { MATERIALS, SOLID, isSolid, screwed } from "@/cad/featuredefs";
+import { SOLID, isSolid, screwed } from "@/cad/featuredefs";
+import { densityOf, materialNames } from "@/cad/materials";
 import { PLANES, dependents, evalFormula, isFormula, moveFeature, namesOf, needs, readValue, refName, removeFeature, sameRef } from "@/cad/solid";
 import { openSketch } from "@/cad/commandsSketch";
 import { dropPart, enterPart, insertPart, leavePart, paintPart, renamePart } from "@/cad/commandsAsm";
@@ -72,7 +73,7 @@ const wholeOf = (L) => {
 export const FeatureProps = ({ f }) => {
   const mats = useStore((s) => s.doc.mats), bodies = useStore((s) => s.bodies), owners = useStore((s) => s.owners), errors = useStore((s) => s.buildErrors), features = useStore((s) => s.doc.features);
   const mine = isComponent(f) ? bodies.filter((b) => b.id.split("/")[0] === f.id) : [], one = f.type !== "mate" && bodies.find((b) => b.id === (owners[f.id] || f.params.target || f.id));
-  const body = mine.length > 1 ? wholeOf(mine) : one, src = body?.src || body?.id, errs = errors.filter((x) => x.id === f.id), solid = isSolid(f);
+  const body = mine.length > 1 ? wholeOf(mine) : one, src = body?.src || body?.id, density = densityOf(getState().doc, mats?.[src]), errs = errors.filter((x) => x.id === f.id), solid = isSolid(f);
   const upd = (k, v) => patch(f.id, (p) => ({ ...p, [k]: isNaN(+v) || v === "" ? v : +v }));
   const sketch = f.type === "sketch" ? f : features.find((x) => x.id === (f.params.sketch || f.params.sketches?.[0]));
   return (
@@ -96,8 +97,8 @@ export const FeatureProps = ({ f }) => {
           <Row k="Yüzey alanı">{fmt(body.area, 2)} mm²</Row>
           <Row k="Boyutlar">{fmt(body.bbox[3] - body.bbox[0], 2)} × {fmt(body.bbox[4] - body.bbox[1], 2)} × {fmt(body.bbox[5] - body.bbox[2], 2)}</Row>
           {body.cog && <Row k="Ağırlık merkezi">{body.cog.map((v) => fmt(v, 2)).join(", ")}</Row>}
-          {!body.many && <Row k="Malzeme"><select data-testid="body-material" value={mats?.[src] || ""} onChange={(e) => commit((d) => ({ ...d, mats: { ...d.mats, [src]: e.target.value } }))} className={inCls}><option value="">Seçilmedi</option>{Object.entries(MATERIALS).map(([k, v]) => <option key={k} value={k}>{k} ({v} g/cm³)</option>)}</select></Row>}
-          {MATERIALS[mats?.[src]] && <Row k="Kütle"><span data-testid="body-mass">{massText(body.volume * MATERIALS[mats[src]])}</span></Row>}
+          {!body.many && <Row k="Malzeme"><select data-testid="body-material" value={mats?.[src] || ""} onChange={(e) => commit((d) => ({ ...d, mats: { ...d.mats, [src]: e.target.value } }))} className={inCls}><option value="">Seçilmedi</option>{materialNames(getState().doc).map((k) => <option key={k} value={k}>{k} ({fmt(densityOf(getState().doc, k) || 0, 2)} g/cm³)</option>)}</select></Row>}
+          {density > 0 && <Row k="Kütle"><span data-testid="body-mass">{massText(body.volume * density)}</span></Row>}
           <Row k="Geometri">{body.solid ? "Katı (B-rep)" : "Yüzey/kabuk"}</Row>
         </div>
       )}
