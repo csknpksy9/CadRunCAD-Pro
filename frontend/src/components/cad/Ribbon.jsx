@@ -1,3 +1,4 @@
+import { idSet, entById } from "@/cad/lookup";
 import { RIBBON } from "@/cad/menus";
 import { run } from "@/cad/engine";
 import { useStore, setState, getState, setEntities } from "@/cad/store";
@@ -24,11 +25,11 @@ const SEL = "h-[22px] w-[150px] rounded border border-[#3E485C] bg-[#1A1E27] px-
 const PropSelects = () => {
   const doc = useStore((s) => s.doc);
   const sel = useStore((s) => s.selection);
-  const first = sel.length ? doc.entities.find((e) => e.id === sel[0]) : null;
+  const first = sel.length ? entById(doc.entities, sel[0]) : null;
   const val = (k, cur) => (first ? first[k] ?? "BYLAYER" : doc[cur] ?? "BYLAYER");
   const apply = (k, cur, v) => {
     const none = v === "BYLAYER" || (k === "lw" && !v);
-    if (sel.length) setEntities((l) => l.map((e) => (sel.includes(e.id) ? { ...e, [k]: none ? (k === "color" ? "BYLAYER" : undefined) : v } : e)));
+    if (sel.length) setEntities((l) => l.map((e) => (idSet(sel).has(e.id) ? { ...e, [k]: none ? (k === "color" ? "BYLAYER" : undefined) : v } : e)));
     else setState((s) => ({ doc: { ...s.doc, [cur]: none ? (k === "lw" ? 0 : "BYLAYER") : v } }));
   };
   const c = val("color", "curColor");

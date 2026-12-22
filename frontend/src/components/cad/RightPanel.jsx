@@ -1,3 +1,4 @@
+import { idSet, layerCounts } from "@/cad/lookup";
 import { useState } from "react";
 import { useStore, getState, setState, setEntities, setFeatures, commit, log } from "@/cad/store";
 import { respond } from "@/cad/engine";
@@ -32,10 +33,10 @@ const EntityProps = () => {
   const sel = useStore((s) => s.selection);
   const doc = useStore((s) => s.doc);
   if (!sel.length) return <div className="px-3 py-3 text-[11px] text-[#5E6877]" data-testid="props-empty">Seçim yok. Nesne seçmek için tıklayın veya pencere çizin.</div>;
-  const ents = doc.entities.filter((e) => sel.includes(e.id));
+  const ents = doc.entities.filter((e) => idSet(sel).has(e.id));
   const e = ents[0];
   if (!e) return null;
-  const upd = (patch) => setEntities((l) => l.map((x) => (sel.includes(x.id) ? { ...x, ...patch } : x)));
+  const upd = (patch) => setEntities((l) => l.map((x) => (idSet(sel).has(x.id) ? { ...x, ...patch } : x)));
   const one = ents.length === 1;
   return (
     <div className="py-1" data-testid="props-panel">
@@ -166,7 +167,7 @@ const LayersQuick = () => {
           <button onClick={() => upd(l.name, { locked: !l.locked })} className={l.locked ? "text-[#FF9F0A]" : "text-[#5E6877]"}><Icon name={l.locked ? "Lock" : "LockOpen"} size={13} /></button>
           <span className="h-3 w-3 rounded-sm border border-[#3E485C]" style={{ background: l.color }} />
           <button className="flex-1 truncate text-left" onClick={() => setState((s) => ({ doc: { ...s.doc, currentLayer: l.name } }))}>{l.name}</button>
-          <span className="font-mono text-[10px] text-[#5E6877]">{doc.entities.filter((e) => e.layer === l.name).length}</span>
+          <span className="font-mono text-[10px] text-[#5E6877]">{layerCounts(doc.entities).get(l.name) || 0}</span>
         </div>
       ))}
     </div>

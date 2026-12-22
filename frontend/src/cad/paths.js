@@ -168,10 +168,11 @@ export function faceAt(pt, ents) {
     const box = s.t === "line" ? bbox([s.a, s.b]) : [s.c[0] - s.r, s.c[1] - s.r, s.c[0] + s.r, s.c[1] + s.r];
     items.push({ s, id: e.id, box, cuts: s.full ? [0, 0.5, 1] : [0, 1] });
   }
-  if (items.length > 6000) return null;
-  for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
-    const a = items[i], b = items[j];
-    if (a.box[0] > b.box[2] + 1e-6 || b.box[0] > a.box[2] + 1e-6 || a.box[1] > b.box[3] + 1e-6 || b.box[1] > a.box[3] + 1e-6) continue;
+  if (items.length > 40000) return null;
+  const row = [...items].sort((a, b) => a.box[0] - b.box[0]);
+  for (let i = 0; i < row.length; i++) for (let j = i + 1; j < row.length && row[j].box[0] <= row[i].box[2] + 1e-6; j++) {
+    const a = row[i], b = row[j];
+    if (a.box[1] > b.box[3] + 1e-6 || b.box[1] > a.box[3] + 1e-6) continue;
     for (const p of segInter(a.s, b.s)) { a.cuts.push(segT(a.s, p)); b.cuts.push(segT(b.s, p)); }
   }
   const nodes = [], grid = new Map(), G = 1e-4;

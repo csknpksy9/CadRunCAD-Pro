@@ -1,5 +1,6 @@
 // Annotate-tab commands: smart DIM, arc length, jogged, QDIM, DIMSPACE, DIMTEDIT, inspection, centerline,
 // text find/replace/scale/justify, multileader align, wipeout, data extraction.
+import { entById } from "./lookup";
 import { register } from "./engine";
 import { pieceAt } from "./paths";
 import { getState, setState, setEntities, log } from "./store";
@@ -7,7 +8,7 @@ import { uid, add, sub, mul, dist, ang, polar, norm, perp, dot, fmt, deg, rad, s
 import { openValue } from "./commandsValue";
 
 const doc = () => getState().doc;
-const byId = (id) => doc().entities.find((e) => e.id === id);
+const byId = (id) => entById(doc().entities, id);
 const th = () => doc().settings.dimtxt;
 const dimLayer = () => (doc().layers.find((l) => l.name === "Ölçü") ? "Ölçü" : doc().currentLayer);
 // The value of the dimension just placed can be changed at once

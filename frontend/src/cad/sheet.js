@@ -1,6 +1,6 @@
 // Drawing sheet after ISO 5457 (sizes, frame, grid references), ISO 7200 (title block),
 // ISO 5455 (scales) and ISO 5456-2 (projection symbol). All lengths are paper millimetres, y down.
-import { bbox, entBox, gctx, fmt } from "./geom";
+import { bbox, boxOf, gctx, fmt } from "./geom";
 import { layerOf, layerShown } from "./store";
 import { textWidth, FONT, CAP } from "./font";
 
@@ -31,14 +31,31 @@ export function sheetGeom({ paper, orient, size }) {
 
 export const visibleEnts = (doc) => (doc.model || doc.entities).filter((e) => !e.hid && layerShown(layerOf(doc, e.layer)));
 
+const EMPTY = [Infinity, Infinity, -Infinity, -Infinity], ok = (a, b) => Math.abs(a) < 1e7 && Math.abs(b) < 1e7;
+const around = (ents, from) => ents.reduce((r, e) => {
+  const b = boxOf(e);
+  if (ok(b[0], b[1])) { r[0] = Math.min(r[0], b[0]); r[1] = Math.min(r[1], b[1]); r[2] = Math.max(r[2], b[0]); r[3] = Math.max(r[3], b[1]); }
+  if (ok(b[2], b[3])) { r[0] = Math.min(r[0], b[2]); r[1] = Math.min(r[1], b[3]); r[2] = Math.max(r[2], b[2]); r[3] = Math.max(r[3], b[3]); }
+  return r;
+}, [...from]);
+// The page setup asks for the extents at many scales: only what is sized on paper is measured again each time.
+const splits = new WeakMap();
+function split(doc) {
+  const src = doc.model || doc.entities, was = splits.get(src);
+  if (was?.layers === doc.layers) return was;
+  const all = visibleEnts(doc), finite = all.filter((e) => e.type !== "xline" && e.type !== "ray"), ents = finite.length ? finite : all;
+  const now = { layers: doc.layers, fixed: around(ents.filter((e) => !e.anno && e.type !== "insert"), EMPTY), sized: ents.filter((e) => e.anno || e.type === "insert") };
+  splits.set(src, now);
+  return now;
+}
+
 // Drawing extents in model units when annotations are sized for `scale`.
 export function extentsAt(doc, scale) {
   const keep = gctx.anno;
   gctx.anno = 1 / scale;
   try {
-    const ents = visibleEnts(doc), finite = ents.filter((e) => e.type !== "xline" && e.type !== "ray");
-    const pts = (finite.length ? finite : ents).flatMap((e) => { const b = entBox(e); return [[b[0], b[1]], [b[2], b[3]]]; }).filter((p) => p.every((c) => Math.abs(c) < 1e7));
-    return pts.length ? bbox(pts) : [0, 0, 100, 100];
+    const { fixed, sized } = split(doc), b = around(sized, fixed);
+    return b[0] <= b[2] ? [...b] : [0, 0, 100, 100];
   } finally { gctx.anno = keep; }
 }
 

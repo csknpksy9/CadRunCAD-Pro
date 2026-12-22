@@ -2,6 +2,7 @@
 import { boundaryAt } from "./modify";
 import { polySegs, bbox, samplePts, snapPoints, dist, add, sub, polar, ang } from "./geom";
 import { linearDir } from "./dims";
+import { aroundPoint, idMap } from "./lookup";
 
 const SOURCES = new Set(["line", "polyline", "circle", "arc", "ellipse", "spline", "point", "insert", "table"]);
 const KEYS = { linear: ["p1", "p2"], aligned: ["p1", "p2"], angular: ["c", "p1", "p2"] };
@@ -12,24 +13,19 @@ const at = (e, i) => snapPoints(e)[i]?.p;
 
 export function findRefs(d, ents) {
   if (d.r != null && d.c) {
-    const s = ents.find((e) => (e.type === "circle" || e.type === "arc") && same(e.c, d.c) && Math.abs(e.r - d.r) < 1e-6 && (d.kind !== "arclen" || (e.type === "arc" && same(polar(e.c, e.r, e.a0), polar(d.c, d.r, d.a0)))));
+    const L = aroundPoint(ents, d.c, 1e-5), s = L.find((e) => (e.type === "circle" || e.type === "arc") && same(e.c, d.c) && Math.abs(e.r - d.r) < 1e-6 && (d.kind !== "arclen" || (e.type === "arc" && same(polar(e.c, e.r, e.a0), polar(d.c, d.r, d.a0)))));
     if (s) return { src: s.id };
-    for (const e of ents) if (e.type === "polyline" && e.bulges) {
+    for (const e of L) if (e.type === "polyline" && e.bulges) {
       const pc = polySegs(e).findIndex((q) => q.t === "arc" && same(q.c, d.c) && Math.abs(q.r - d.r) < 1e-6);
       if (pc >= 0) return { src: e.id, pc };
     }
     return {};
   }
   const ref = {}, keys = KEYS[d.kind] || [];
-  for (const e of ents) {
+  for (const k of keys) for (const e of aroundPoint(ents, d[k], 1e-5)) {
     if (!SOURCES.has(e.type)) continue;
-    const pts = snapPoints(e);
-    for (const k of keys) {
-      if (ref[k]) continue;
-      const i = pts.findIndex((s) => same(s.p, d[k]));
-      if (i >= 0) ref[k] = [e.id, i];
-    }
-    if (keys.every((k) => ref[k])) break;
+    const i = snapPoints(e).findIndex((s) => same(s.p, d[k]));
+    if (i >= 0) { ref[k] = [e.id, i]; break; }
   }
   // an angle follows its lines only when its vertex and both legs are tied to them
   return d.kind === "angular" && !keys.every((k) => ref[k]) ? {} : ref;
@@ -78,7 +74,7 @@ const scaleOf = (d, map) => {
   const id = d.ref.src || Object.values(d.ref)[0]?.[0], vs = map.get(id)?.vs;
   return vs ? { ...d, vs } : d;
 };
-export const previewDim = (d, ents) => scaleOf({ ...d, ref: findRefs(d, ents) }, new Map(ents.map((e) => [e.id, e])));
+export const previewDim = (d, ents) => scaleOf({ ...d, ref: findRefs(d, ents) }, idMap(ents));
 
 // A hatch is recomputed from the entities that bounded it when any of them changes.
 function followHatch(h, prev, next, fresh) {
@@ -102,9 +98,10 @@ function followHatch(h, prev, next, fresh) {
 
 export function syncDims(prevEnts, ents) {
   if (prevEnts === ents || !ents.some((e) => e.type === "dim" || e.bnd)) return ents;
-  const prev = new Map(prevEnts.map((e) => [e.id, e])), next = new Map(ents.map((e) => [e.id, e]));
+  const prev = idMap(prevEnts), next = idMap(ents);
+  let added;
   return ents.map((e) => {
-    if (e.type === "hatch" && e.bnd) return followHatch(e, prev, next, () => ents.filter((x) => !prev.has(x.id)));
+    if (e.type === "hatch" && e.bnd) return followHatch(e, prev, next, () => (added = added || ents.filter((x) => !prev.has(x.id))));
     if (e.type !== "dim") return e;
     const p = prev.get(e.id);
     let d = e;

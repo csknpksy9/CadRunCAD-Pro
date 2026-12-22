@@ -1,4 +1,5 @@
 // Extended 2D command set: blocks, groups, clipboard, layer tools, advanced draw/modify/dims, output.
+import { idSet, entById } from "./lookup";
 import { register, run } from "./engine";
 import { getState, setState, setEntities, commit, log, runtime, expandGroups, layerOf, selectable, goSpace } from "./store";
 import { layoutsOf, pack } from "./spaces";
@@ -16,7 +17,7 @@ import { plot, exportSVG } from "./plot";
 
 const num2 = (v) => numText(v, gctx.prec);
 const doc = () => getState().doc;
-const byId = (id) => doc().entities.find((e) => e.id === id);
+const byId = (id) => entById(doc().entities, id);
 const mk = (e) => { const d = doc(); return { id: uid(), layer: d.currentLayer, color: d.curColor || "BYLAYER", ...(d.curLw ? { lw: d.curLw } : {}), ...e }; };
 const addEnts = (...es) => setEntities((l) => [...l, ...es.map(mk)]);
 const replace = (map) => setEntities((l) => l.map((e) => map[e.id] || e));
@@ -337,7 +338,7 @@ register("DRAWORDER", function* () {
   if (!ids) return;
   const o = yield { kind: "point", msg: "Seçenek [En öne (F) / En arkaya (B)] <B>", options: opts("F:Öne B:Arkaya") };
   const front = o.type === "keyword" && o.key === "F";
-  setEntities((l) => { const s = l.filter((e) => ids.includes(e.id)), r = l.filter((e) => !ids.includes(e.id)); return front ? [...r, ...s] : [...s, ...r]; });
+  setEntities((l) => { const s = l.filter((e) => idSet(ids).has(e.id)), r = l.filter((e) => !idSet(ids).has(e.id)); return front ? [...r, ...s] : [...s, ...r]; });
   setState({ selection: [] });
 }, { alias: ["DR", "SIRALA"] });
 
@@ -369,7 +370,7 @@ register("MATCHPROP", function* () {
     let ids = t.type === "entity" ? [t.id] : null;
     if (t.type === "keyword") { ids = yield* sel(undefined, { fresh: true }); setState({ selection: [] }); }
     if (!ids) return;
-    setEntities((l) => l.map((e) => (!ids.includes(e.id) ? e : { ...e, layer: P.layer, color: P.color, ltype: P.ltype, lw: P.lw, lts: P.lts, tr: P.tr, ...(e.type === src.type ? Object.fromEntries((same[e.type] || []).map((k) => [k, src[k]])) : {}) })));
+    setEntities((l) => l.map((e) => (!idSet(ids).has(e.id) ? e : { ...e, layer: P.layer, color: P.color, ltype: P.ltype, lw: P.lw, lts: P.lts, tr: P.tr, ...(e.type === src.type ? Object.fromEntries((same[e.type] || []).map((k) => [k, src[k]])) : {}) })));
   }
 }, { alias: ["MA", "PAINTER", "OZELLIKESLE"] });
 
@@ -387,7 +388,7 @@ register("BLOCK", function* () {
   if (!ids) return;
   const ents = ids.map(byId).filter(Boolean);
   const ins = { id: uid(), type: "insert", name, p: base, sx: 1, sy: 1, rot: 0, layer: doc().currentLayer, color: "BYLAYER" };
-  setDoc((d) => ({ blocks: { ...(d.blocks || {}), [name]: { base, entities: ents } }, entities: [...d.entities.filter((e) => !ids.includes(e.id)), ins] }));
+  setDoc((d) => ({ blocks: { ...(d.blocks || {}), [name]: { base, entities: ents } }, entities: [...d.entities.filter((e) => !idSet(ids).has(e.id)), ins] }));
   setState({ selection: [] });
   log(`"${name}" bloğu ${ents.length} nesneyle tanımlandı`, "result");
 }, { alias: ["B", "BMAKE", "BLOK"] });
@@ -413,7 +414,7 @@ register("INSERT", function* () {
 register("BURST", function* () {
   const ids = yield* sel("Patlatılacak blokları seçin");
   if (!ids) return;
-  setEntities((l) => l.flatMap((e) => (ids.includes(e.id) && e.type === "insert" ? explodeEnt(e, true) : [e])));
+  setEntities((l) => l.flatMap((e) => (idSet(ids).has(e.id) && e.type === "insert" ? explodeEnt(e, true) : [e])));
   setState({ selection: [] });
 }, {});
 
@@ -434,14 +435,14 @@ register("GROUP", function* () {
   const ids = yield* sel("Gruplanacak nesneleri seçin");
   if (!ids || ids.length < 2) return log("En az iki nesne seçin", "err");
   const g = uid("g");
-  setEntities((l) => l.map((e) => (ids.includes(e.id) ? { ...e, group: g } : e)));
+  setEntities((l) => l.map((e) => (idSet(ids).has(e.id) ? { ...e, group: g } : e)));
   setState({ selection: [] });
   log(`${ids.length} nesne gruplandı`, "result");
 }, { alias: ["G", "GRUP"] });
 register("UNGROUP", function* () {
   const ids = yield* sel("Grubu seçin");
   if (!ids) return;
-  setEntities((l) => l.map((e) => (ids.includes(e.id) ? { ...e, group: undefined } : e)));
+  setEntities((l) => l.map((e) => (idSet(ids).has(e.id) ? { ...e, group: undefined } : e)));
   setState({ selection: [] });
   log("Grup çözüldü", "result");
 }, { alias: ["UG", "GRUPCOZ"] });
@@ -460,7 +461,7 @@ register("CUTCLIP", function* () {
   const ids = yield* sel();
   if (!ids) return;
   copyToClip(ids);
-  setEntities((l) => l.filter((e) => !ids.includes(e.id)));
+  setEntities((l) => l.filter((e) => !idSet(ids).has(e.id)));
   setState({ selection: [] });
 }, { alias: ["KES"] });
 register("PASTEBLOCK", function* () {
@@ -500,7 +501,7 @@ register("LAYMCH", function* () {
   if (!ids) return;
   const L = yield* layerOfPick("Hedef katmandaki bir nesneyi seçin");
   if (!L) return;
-  setEntities((l) => l.map((e) => (ids.includes(e.id) ? { ...e, layer: L } : e)));
+  setEntities((l) => l.map((e) => (idSet(ids).has(e.id) ? { ...e, layer: L } : e)));
   setState({ selection: [] });
   log(`${ids.length} nesne "${L}" katmanına taşındı`, "result");
 }, { alias: ["KATMANESLE"] });

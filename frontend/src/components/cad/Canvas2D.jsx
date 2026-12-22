@@ -6,14 +6,15 @@ import { startGrip } from "@/cad/commands2dx";
 import { openValue } from "@/cad/commandsValue";
 import { sizesOf, measured } from "@/cad/drive";
 import { ValueBox } from "./ValueBox";
+import { around, aroundPoint, entById } from "@/cad/lookup";
 import { previewDim } from "@/cad/assoc";
 import { respond, isActive, submitText, run, ucs, ucsDir, fromUcs, toUcs } from "@/cad/engine";
-import { makeView, drawEntity, drawGrips, drawSnapMarker, renderOpts, inWindow } from "@/cad/render2d";
+import { makeView, drawEntity, drawSmall, drawGrips, drawSnapMarker, renderOpts, inWindow } from "@/cad/render2d";
 import { drawSheetFurniture, sheetGeom } from "@/cad/sheet";
 import { activeLayout, activeVp, layoutEnts, layoutSheet, modelEnts, patchVp, vpToModel, vpToPaper } from "@/cad/spaces";
 import { boxOf, snapPoints, entInter, perpFoot, tangentPts, hitDist, dist, ang, polar, rad, deg, fmt, segs, segInter, samplePts, bbox, pointInPoly, isClosed, polyArea, add, sub, mul, dot, cross, norm } from "@/cad/geom";
 
-const visible = (doc) => doc.entities.filter((e) => !e.hid && layerShown(layerOf(doc, e.layer)));
+const visible = (doc, ents = doc.entities) => ents.filter((e) => !e.hid && layerShown(layerOf(doc, e.layer)));
 const endless = (e) => e.type === "xline" || e.type === "ray";
 
 function gridStep(scale) {
@@ -59,10 +60,10 @@ function computeSnap(doc, w, v, pr, S, st) {
   if (pr?.corner) { pr = { ...pr, base: undefined }; S = { ...S, angleLock: null }; }
   const tol = 12 / v.scale, once = S.snapOnce, on = (k) => (once ? once === k : S.snaps[k]);
   if ((S.osnap || once) && once !== "none" && pr) {
-    let best = objectSnap(visible(doc), w, tol, pr, on, once);
+    let best = objectSnap(visible(doc, aroundPoint(doc.entities, w, tol)), w, tol, pr, on, once);
     if (!best && doc.space?.kind === "layout") for (const vp of doc.entities) {
       if (vp.type !== "viewport" || Math.abs(w[0] - vp.p[0]) > vp.w / 2 || Math.abs(w[1] - vp.p[1]) > vp.h / 2) continue;
-      const b = objectSnap(modelEnts(doc).filter((e) => layerShown(layerOf(doc, e.layer))), vpToModel(vp, w), tol / vp.scale, { ...pr, base: pr.base && vpToModel(vp, pr.base) }, on, once);
+      const b = objectSnap(visible(doc, aroundPoint(modelEnts(doc), vpToModel(vp, w), tol / vp.scale)), vpToModel(vp, w), tol / vp.scale, { ...pr, base: pr.base && vpToModel(vp, pr.base) }, on, once);
       if (b) best = { ...b, p: vpToPaper(vp, b.p) };
     }
     if (best) return { p: best.p, snap: best };
@@ -105,7 +106,7 @@ function inRect(e, r, crossing) {
   if (!crossing || (!endless(e) && (b[2] < r[0] || b[0] > r[2] || b[3] < r[1] || b[1] > r[3]))) return false;
   return inRing(e, [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]], true);
 }
-const usable = (doc) => visible(doc).filter((e) => !layerOf(doc, e.layer).locked);
+const usable = (doc, ents) => visible(doc, ents).filter((e) => !layerOf(doc, e.layer).locked);
 // Object ids by a typed selection method; ring holds world points
 runtime.pickBy = (m, ring) => {
   const { doc } = getState(), E = usable(doc);
@@ -155,20 +156,19 @@ export const Canvas2D = () => {
         ctx.strokeStyle = "#1f3a26"; ctx.beginPath(); line([0, y0], [0, y1]); ctx.stroke();
       }
       const a = v.toW(0, H), b = v.toW(W, 0), win = [a[0], a[1], b[0], b[1]];
-      if (doc.space?.kind !== "vp") for (const e of doc.entities) {
+      if (doc.space?.kind !== "vp") for (const e of around(doc.entities, win)) {
         if (sel.has(e.id) || !layerShown(layerOf(doc, e.layer)) || !inWindow(e, win)) continue;
-        const q = boxOf(e);
-        if (!endless(e) && e.type !== "point" && (q[2] - q[0]) * v.scale < 1 && (q[3] - q[1]) * v.scale < 1) { const [x, y] = v.toS([q[0], q[1]]); ctx.fillStyle = "#8C97A7"; ctx.fillRect(x, y, 1, 1); continue; }
-        drawEntity(ctx, v, doc, e);
+        drawSmall(ctx, v, doc, e) || drawEntity(ctx, v, doc, e);
       }
-      for (const e of doc.entities) if (sel.has(e.id)) { drawEntity(ctx, v, doc, e, { color: layout ? MARK : "#5AB0FF", dash: [6, 4], width: 1.5 }); if (!s.prompt && s.selection.length <= 500) drawGrips(ctx, v, e); }
+      const many = sel.size > 1000;
+      if (sel.size) for (const e of around(doc.entities, win)) if (sel.has(e.id) && inWindow(e, win)) { drawEntity(ctx, v, doc, e, { color: layout ? MARK : "#5AB0FF", dash: many ? [] : [6, 4], width: many ? 1 : 1.5 }); if (!s.prompt && s.selection.length <= 500) drawGrips(ctx, v, e); }
       renderOpts.sheet = false;
     };
 
     // A single selected shape shows its sizes; a click on one opens it for editing.
     const drawSizes = (s, v, layout) => {
       S.tags = [];
-      const e = !s.prompt && !s.valueEdit && s.selection.length === 1 && s.doc.entities.find((x) => x.id === s.selection[0]);
+      const e = !s.prompt && !s.valueEdit && s.selection.length === 1 && entById(s.doc.entities, s.selection[0]);
       if (!e || layerOf(s.doc, e.layer).locked) return;
       ctx.font = '12px "IBM Plex Mono", monospace';
       const q = boxOf(e), c = v.toS([(q[0] + q[2]) / 2, (q[1] + q[3]) / 2]);
@@ -198,11 +198,12 @@ export const Canvas2D = () => {
       if (!W || !H) return;
       if (canvas.width !== W * dpr || canvas.height !== H * dpr) { canvas.width = W * dpr; canvas.height = H * dpr; }
       const s = getState(), { doc } = s, key = spaceKey(doc);
+      if (s.opened !== S.opened) { S.opened = s.opened; S.views = {}; S.back = []; } // another drawing: its layouts have views of their own
       if (key !== S.key) { // every space remembers its own zoom
         S.views[S.key] = [S.cx, S.cy, S.scale]; S.key = key; S.acq = [];
         if (S.views[key]) [S.cx, S.cy, S.scale] = S.views[key]; else return fit();
       }
-      const v = view(), sig = [doc.entities, doc.model, doc.layouts, doc.layers, doc.blocks, doc.settings, doc.sheet, doc.name, doc.ltypes, doc.ucs, doc.space, s.selection, !s.prompt, s.grid, s.lwDisplay, s.regen, S.cx, S.cy, S.scale, W, H, dpr, runtime.fonts];
+      const v = view(), sig = [doc.entities, doc.model, doc.layouts, doc.layers, doc.blocks, doc.settings, doc.sheet, doc.name, doc.ltypes, doc.ucs, doc.space, s.selection, !s.selection.length || !s.prompt, s.grid, s.lwDisplay, s.regen, S.cx, S.cy, S.scale, W, H, dpr, runtime.fonts];
       if (!S.still || !S.sig || sig.some((x, i) => x !== S.sig[i])) {
         S.still = S.still || document.createElement("canvas");
         if (S.still.width !== canvas.width || S.still.height !== canvas.height) { S.still.width = canvas.width; S.still.height = canvas.height; }
@@ -213,11 +214,11 @@ export const Canvas2D = () => {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const layout = activeLayout(doc), ink = layout ? "#1A1E27" : "#E6EDF3";
       renderOpts.lw = s.lwDisplay; renderOpts.sheet = !!layout;
-      const hov = S.hover && !s.selection.includes(S.hover) && doc.entities.find((e) => e.id === S.hover);
+      const hov = S.hover && !s.selection.includes(S.hover) && entById(doc.entities, S.hover);
       if (hov) drawEntity(ctx, v, doc, hov, { width: 2.5, outline: true });
       const pr = s.prompt;
       if (pr?.preview && S.mouse) {
-        try { const scaled = doc.entities.some((e) => e.vs); for (const q of pr.preview(S.world) || []) { const e = scaled && q.type === "dim" ? previewDim(q, doc.entities) : q; drawEntity(ctx, v, doc, { layer: doc.currentLayer, ...e }, { color: ink, dash: e.ltype ? [6, 4] : [] }); } } catch (err) { /* preview of incomplete geometry */ }
+        try { const scaled = doc.entities.some((e) => e.vs); const L = pr.preview(S.world) || [], step = Math.ceil(L.length / 4000); for (let i = 0; i < L.length; i += step) { const q = L[i];  const e = scaled && q.type === "dim" ? previewDim(q, doc.entities) : q; drawEntity(ctx, v, doc, { layer: doc.currentLayer, ...e }, { color: ink, dash: e.ltype ? [6, 4] : [] }); } } catch (err) { /* preview of incomplete geometry */ }
       }
       renderOpts.sheet = false;
       const ray = (o, d) => { const a = v.toS(o), R = (W + H) * 2 / v.scale, b = v.toS(add(o, mul(d, dot(sub(S.world, o), d) < 0 ? -R : R))); ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke(); };
@@ -280,7 +281,8 @@ export const Canvas2D = () => {
     S.cx = 100; S.cy = 60; S.scale = Math.max(1, canvas.clientWidth / 320);
     // Zooming and panning inside an open, unlocked viewport changes what it shows; elsewhere it moves the sheet or model.
     const openVp = () => { const vp = activeVp(getState().doc); return vp && !vp.locked ? vp : null; };
-    const remember = () => { const t = Date.now(); if (t - (S.moved || 0) > 600 && !openVp()) { S.back = [...(S.back || []).slice(-30), [S.key, S.cx, S.cy, S.scale]]; } S.moved = t; };
+    // steps of the wheel or of a drag count as one; a new command always is a step of its own
+    const remember = (own) => { const t = Date.now(); if ((own || t - (S.moved || 0) > 600) && !openVp()) { S.back = [...(S.back || []).slice(-30), [S.key, S.cx, S.cy, S.scale]]; } S.moved = t; };
     const zoomAt = (k, w) => {
       remember();
       const vp = openVp();
@@ -300,14 +302,14 @@ export const Canvas2D = () => {
     const window_ = (a, b) => { // shows the rectangle between two points of the current space
       const v = view(), w = Math.abs(b[0] - a[0]) || 1, h = Math.abs(b[1] - a[1]) || 1, c = mul(add(a, b), 0.5), vp = activeVp(getState().doc);
       if (vp && !vp.locked) return setState((s) => ({ doc: patchVp(s.doc, { vc: c, scale: Math.min(vp.w / w, vp.h / h) }) }));
-      remember();
+      remember(true);
       const q = paperView().toW(...v.toS(c));
       S.scale *= Math.min(canvas.clientWidth / w, canvas.clientHeight / h) / v.scale; S.cx = q[0]; S.cy = q[1];
       redraw();
     };
     const back = () => { const b = (S.back || []).pop(); if (!b || b[0] !== S.key) return false; [, S.cx, S.cy, S.scale] = b; redraw(); return true; };
     const place = () => ({ key: S.key, cx: S.cx, cy: S.cy, scale: S.scale });
-    const restore = (p) => { remember(); S.cx = p.cx; S.cy = p.cy; S.scale = p.scale; redraw(); };
+    const restore = (p) => { remember(true); S.cx = p.cx; S.cy = p.cy; S.scale = p.scale; redraw(); };
     const self = { dropWindow: () => { S.win = null; redraw(); }, fit, redraw, refresh: () => { S.sig = null; redraw(); }, zoom, pan, window: window_, back, place, restore, scaleTo: (k) => zoom(k / view().scale) };
     runtime.view2d = me.current = self;
     canvas.addEventListener("mouseenter", () => { runtime.view2d = self; });
@@ -315,7 +317,7 @@ export const Canvas2D = () => {
     const pickEnt = (w, locked) => {
       const s = getState(), tol = 7 / view().scale;
       let best = null, bd = tol;
-      for (const e of visible(s.doc)) {
+      for (const e of visible(s.doc, aroundPoint(s.doc.entities, w, tol))) {
         if (!locked && layerOf(s.doc, e.layer).locked) continue;
         const b = boxOf(e);
         if (!endless(e) && (w[0] < b[0] - tol || w[0] > b[2] + tol || w[1] < b[1] - tol || w[1] > b[3] + tol)) continue;
@@ -325,7 +327,7 @@ export const Canvas2D = () => {
       }
       return best;
     };
-    const under = (w) => { const tol = 7 / view().scale; return usable(getState().doc).filter((e) => { const b = boxOf(e); return (endless(e) || (w[0] >= b[0] - tol && w[0] <= b[2] + tol && w[1] >= b[1] - tol && w[1] <= b[3] + tol)) && hitDist(e, w) <= tol; }); };
+    const under = (w) => { const tol = 7 / view().scale; return usable(getState().doc, aroundPoint(getState().doc.entities, w, tol)).filter((e) => { const b = boxOf(e); return (endless(e) || (w[0] >= b[0] - tol && w[0] <= b[2] + tol && w[1] >= b[1] - tol && w[1] <= b[3] + tol)) && hitDist(e, w) <= tol; }); };
 
     const local = (ev) => { const r = canvas.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; };
 
@@ -337,7 +339,7 @@ export const Canvas2D = () => {
       S.restKey = k; clearTimeout(S.rest);
       if (q && s.otrack) S.rest = setTimeout(() => {
         const i = S.acq.findIndex((a) => dist(a.p, q) < 1e-9);
-        if (i >= 0) S.acq.splice(i, 1); else S.acq = [...S.acq.slice(-6), { p: q, dirs: beyond(visible(getState().doc).filter((e) => { const b = boxOf(e), t = 1e-6; return q[0] >= b[0] - t && q[0] <= b[2] + t && q[1] >= b[1] - t && q[1] <= b[3] + t; }), q) }];
+        if (i >= 0) S.acq.splice(i, 1); else S.acq = [...S.acq.slice(-6), { p: q, dirs: beyond(visible(getState().doc, aroundPoint(getState().doc.entities, q, 1e-5)).filter((e) => { const b = boxOf(e), t = 1e-6; return q[0] >= b[0] - t && q[0] <= b[2] + t && q[1] >= b[1] - t && q[1] <= b[3] + t; }), q) }];
         redraw();
       }, 350);
     };
@@ -361,7 +363,7 @@ export const Canvas2D = () => {
       const r = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
       S.win = null;
       const s = getState();
-      const ids = usable(s.doc).filter((e) => inRect(e, r, crossing)).map((e) => e.id);
+      const ids = usable(s.doc, around(s.doc.entities, r)).filter((e) => inRect(e, r, crossing)).map((e) => e.id);
       const got = expandGroups(ids);
       setState({ selection: s.removing ? s.selection.filter((i) => !got.includes(i)) : [...new Set([...s.selection, ...got])], selWin: r });
     };
@@ -385,7 +387,7 @@ export const Canvas2D = () => {
       if (!pr && s.selection.length && !ev.shiftKey) {
         const tol = 6 / view().scale;
         for (const id of s.selection) {
-          const ent = s.doc.entities.find((x) => x.id === id);
+          const ent = entById(s.doc.entities, id);
           const g = ent && gripsOf(ent).find((q) => Math.abs(q.p[0] - w[0]) < tol && Math.abs(q.p[1] - w[1]) < tol);
           if (g) { startGrip(id, g); return; }
         }

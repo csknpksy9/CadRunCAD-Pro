@@ -1,4 +1,5 @@
 // AutoCAD-style 2D drawing, modify, dimension and inquiry commands.
+import { idSet, entById } from "./lookup";
 import { register, ucs, ucsDir, toUcs } from "./engine";
 import { getState, setState, setEntities, log, runtime, layerOf, layerShown, undo } from "./store";
 import { clampedKnots } from "./nurbs";
@@ -21,7 +22,7 @@ const mk = (e) => {
 const addEnts = (...es) => setEntities((list) => [...list, ...es.map(mk)]);
 // what a trim or extend may stop at: visible geometry, not dimensions, symbols or text
 const cutters = () => doc().entities.filter((e) => !["dim", "sym", "leader", "text", "hatch", "table", "viewport", "image"].includes(e.type) && layerShown(layerOf(doc(), e.layer)));
-const byId = (id) => doc().entities.find((e) => e.id === id);
+const byId = (id) => entById(doc().entities, id);
 const P = (msg, o = {}) => ({ kind: "point", msg, ...o });
 const opts = (s) => (s ? s.split(" ").map((x) => { const [key, label] = x.split(":"); return { key, label: label.replace(/_/g, " ") }; }) : []);
 // AutoCAD character codes: %%c diameter, %%d degree, %%p plus/minus, \\U+XXXX
@@ -585,7 +586,7 @@ function* filletCmd(isChamfer) {
     first = false;
     // without trimming only the new piece is added
     if (keep) setEntities((l) => [...l, ...res.filter((x) => x.id !== e1.id && x.id !== e2.id)]);
-    else setEntities((l) => [...l.filter((x) => !old.includes(x.id)), ...rest([e1.id, e2.id]), ...res]);
+    else setEntities((l) => [...l.filter((x) => !idSet(old).has(x.id)), ...rest([e1.id, e2.id]), ...res]);
   }
 }
 register("FILLET", () => filletCmd(false), { alias: ["F", "KAVIS"] });
@@ -634,7 +635,7 @@ register("EXPLODE", function* () {
   const sel = yield* selectIds();
   if (!sel) return;
   let n = 0;
-  setEntities((l) => l.flatMap((e) => { if (!sel.ids.includes(e.id)) return [e]; const x = explodeEnt(e); if (x) { n++; return x; } return [e]; }));
+  setEntities((l) => l.flatMap((e) => { if (!idSet(sel.ids).has(e.id)) return [e]; const x = explodeEnt(e); if (x) { n++; return x; } return [e]; }));
   setState({ selection: [] });
   log(`${n} nesne parçalandı`);
 }, { alias: ["X", "PATLAT"] });
@@ -644,10 +645,11 @@ register("JOIN", function* () {
   if (!sel) return;
   const ents = sel.ids.map(byId).filter((e) => ["line", "polyline", "arc"].includes(e.type) && !e.closed);
   if (ents.length < 2) return log("En az iki bağlı çizgi, yay veya açık çoklu çizgi seçin", "err");
-  const res = joinEnts(ents);
-  setEntities((l) => [...l.filter((e) => !ents.find((x) => x.id === e.id)), ...res]);
+  const own = new Set(ents), all = joinEnts(ents, true), res = all.filter((e) => !own.has(e)), alone = new Set(all), gone = new Set(ents.filter((e) => !alone.has(e)).map((e) => e.id));
+  if (!res.length) return log("Seçilen nesnelerin uçları birbirine değmiyor", "warn");
+  setEntities((l) => [...l.filter((e) => !gone.has(e.id)), ...res]);
   setState({ selection: [] });
-  log(`${ents.length} nesne ${res.length} çoklu çizgiye birleştirildi`);
+  log(`${gone.size} nesne ${res.length} çoklu çizgiye birleştirildi${gone.size < ents.length ? `, ${ents.length - gone.size} nesnenin ucu hiçbirine değmiyor` : ""}`);
 }, { alias: ["J", "BIRLESTIR"] });
 
 register("BREAK", function* () {

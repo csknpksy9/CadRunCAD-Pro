@@ -42,7 +42,7 @@ CLERK_SECRET_KEY=...
 ## Testler
 
 ```bash
-cd frontend && CI=true yarn test
+cd frontend && yarn lint && CI=true yarn test
 cd backend && ../.venv/bin/python -m pytest     # sunucu 8001 portunda açıkken
 ```
 
@@ -50,9 +50,19 @@ cd backend && ../.venv/bin/python -m pytest     # sunucu 8001 portunda açıkken
 
 - `frontend/src/cad`: çizim çekirdeği, komutlar, dosya okuma ve yazma
 - `backend`: OpenCASCADE ile katı model, STEP/IGES/DXF okuma, 3B modelden 2B görünüş ve kesit çıkarma
+- `dwg`: DWG dosyalarını DXF'e ve geri çeviren Rust kodu, derlenmişi `frontend/public/dwg` içinde
 - `desktop`: masaüstü penceresi, kurulum dosyası ve paket denemesi
 - `backend/native`: dondurulmuş, ayrı C++/Qt denemesi
 
 ## Lisans
 
 GNU General Public License sürüm 3 veya sonrası (`GPL-3.0-or-later`). Ayrıntı: [LICENSE](LICENSE).
+
+Programla birlikte gelen başkalarına ait parçalar kendi lisanslarıyla dağıtılır:
+
+| Parça | Ne için | Lisans |
+| --- | --- | --- |
+| [acadrust](https://crates.io/crates/acadrust) | DWG okuma ve yazma | MPL-2.0 |
+| [ACadSharp](https://github.com/DomCR/ACadSharp) | acadrust'ın dayandığı DWG kodu | MIT |
+| [ezdxf](https://github.com/mozman/ezdxf) | DXF okuma ve yazma, tarama desenleri | MIT |
+| [Liberation](https://github.com/liberationfonts/liberation-fonts) yazı tipleri | metin stilleri | SIL OFL 1.1 |

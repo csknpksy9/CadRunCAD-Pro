@@ -1,4 +1,5 @@
 // Drafting commands beyond the basics: more ways to draw, edit, select and manage layers, styles, blocks and attributes.
+import { idSet } from "./lookup";
 import { register, run, submitText, api } from "./engine";
 import { getState, setState, setEntities, commit, log, runtime, selectable, goSpace, layerOf, layerShown } from "./store";
 import {
@@ -17,7 +18,7 @@ import { doc, byId, mk, addEnts, replace, setDoc, setSettings, opts, pt, ptOr, s
 
 const poly = (pts, closed = false, more = {}) => ({ type: "polyline", pts, closed, ...more });
 const done = () => setState({ selection: [] });
-const swap = (ids, fn) => setEntities((l) => l.flatMap((e) => (ids.includes(e.id) ? fn(e) : [e])));
+const swap = (ids, fn) => setEntities((l) => l.flatMap((e) => (idSet(ids).has(e.id) ? fn(e) : [e])));
 
 // ---------- drawing ----------
 // Straight sides or ends of any picked objects, as { p, u } leaving the end
@@ -109,7 +110,7 @@ function* outlines(msg) {
 register("REGION", function* () {
   const r = yield* outlines("Kapalı alan oluşturan nesneleri seçin");
   if (!r) return;
-  setEntities((l) => [...l.filter((e) => !r.ids.includes(e.id)), ...r.list.map((e) => ({ ...e, id: uid() }))]);
+  setEntities((l) => [...l.filter((e) => !idSet(r.ids).has(e.id)), ...r.list.map((e) => ({ ...e, id: uid() }))]);
   log(`${r.list.length} bölge oluşturuldu (kapalı çoklu çizgi olarak)`, "result");
 }, { alias: ["REG", "BOLGE"] });
 const boolean2d = (op, m1, m2) => function* () {
@@ -117,7 +118,7 @@ const boolean2d = (op, m1, m2) => function* () {
   if (!b) return;
   const res = regionOp(op, a.list, b.list), used = [...a.ids, ...b.ids];
   if (!res.length) return log("Sonuçta alan kalmıyor, çizim değiştirilmedi", "warn");
-  setEntities((l) => [...l.filter((e) => !used.includes(e.id)), ...res.map((e) => ({ ...e, id: uid(), layer: a.list[0].layer, color: a.list[0].color }))]);
+  setEntities((l) => [...l.filter((e) => !idSet(used).has(e.id)), ...res.map((e) => ({ ...e, id: uid(), layer: a.list[0].layer, color: a.list[0].color }))]);
   done();
   log(`Sonuç: ${res.length} kapalı çizgi`, "result");
 };
@@ -226,11 +227,11 @@ register("CHPROP", function* () {
     if (o === "LW" && n >= 0) p = { lw: n || undefined };
     if (o === "TR" && n >= 0 && n <= 90) p = { tr: n || undefined };
     if (!p) { log(`"${v}" anlaşılamadı`, "err"); continue; }
-    setEntities((l) => l.map((e) => (ids.includes(e.id) ? { ...e, ...p } : e)));
+    setEntities((l) => l.map((e) => (idSet(ids).has(e.id) ? { ...e, ...p } : e)));
   }
   done();
 }, { alias: ["CHANGE", "CH", "OZELLIKDEGISTIR"] });
-register("SETBYLAYER", function* () { const ids = yield* sel(); if (ids) { setEntities((l) => l.map((e) => { if (!ids.includes(e.id)) return e; const { ltype, lw, tr, ...r } = e; return { ...r, color: "BYLAYER" }; })); done(); } }, { alias: ["KATMANAGORE"] });
+register("SETBYLAYER", function* () { const ids = yield* sel(); if (ids) { setEntities((l) => l.map((e) => { if (!idSet(ids).has(e.id)) return e; const { ltype, lw, tr, ...r } = e; return { ...r, color: "BYLAYER" }; })); done(); } }, { alias: ["KATMANAGORE"] });
 register("LTSCALE", function* () { const v = yield* num("Genel çizgi tipi ölçeği", doc().settings.ltscale || 1); if (v > 0) setSettings({ ltscale: v }); }, { alias: ["LTS", "CIZGITIPIOLCEGI"], transparent: true });
 // Reads the simple definitions of an AutoCAD .lin file; shapes and texts inside line types are left out.
 export function parseLin(text) {
@@ -422,7 +423,7 @@ register("IMAGEPLACE", function* () {
 register("TXT2MTXT", function* () {
   const ids = yield* sel("Tek satırlık metinleri seçin"), T = ids?.map(byId).filter((e) => e.type === "text").sort((a, b) => b.p[1] - a.p[1] || a.p[0] - b.p[0]);
   if (!T?.length) return;
-  setEntities((l) => [...l.filter((e) => !T.some((t) => t.id === e.id)), { ...T[0], id: uid(), text: T.map((t) => t.text).join("\n") }]); done();
+  setEntities((l) => [...l.filter((e) => !T.includes(e)), { ...T[0], id: uid(), text: T.map((t) => t.text).join("\n") }]); done();
 }, {});
 register("TCOUNT", function* () {
   const ids = yield* sel("Numaralandırılacak metinleri seçin"); if (!ids) return;

@@ -1,5 +1,5 @@
 // Editing algorithms: trim, extend, offset, fillet, chamfer, break, join, explode, profile chaining.
-import { eff, polyArea, pointInPoly, bbox, polySegs, bulgeOf, distToSeg, distToArc,
+import { boxOf, eff, polyArea, pointInPoly, bbox, polySegs, bulgeOf, distToSeg, distToArc,
   add, sub, mul, dot, cross, dist, norm, perp, ang, polar, normA, span, angleIn, TAU, EPS,
   segs, segInter, entInter, uid, samplePts, isClosed, circleFrom3, expandInsert, tableLines, tableTexts,
 } from "./geom";
@@ -308,26 +308,32 @@ const segOf = (e) => {
 };
 
 export function chainSegments(list, tol = 1e-4) {
-  const pool = [...list], chains = [];
-  const rev = (s) => ({ ...s, p1: s.p2, p2: s.p1 });
-  while (pool.length) {
-    const chain = [pool.shift()];
-    let grown = true;
-    while (grown) {
-      grown = false;
-      const end = chain[chain.length - 1].p2, start = chain[0].p1;
-      if (chain.length > 1 && dist(end, start) < tol) break;
-      for (let i = 0; i < pool.length; i++) {
-        const s = pool[i];
-        if (dist(s.p1, end) < tol) { chain.push({ ...s, p1: end }); }
-        else if (dist(s.p2, end) < tol) { chain.push({ ...rev(s), p1: end }); }
-        else if (dist(s.p2, start) < tol) { chain.unshift({ ...s, p2: start }); }
-        else if (dist(s.p1, start) < tol) { chain.unshift({ ...rev(s), p2: start }); }
-        else continue;
-        pool.splice(i, 1); grown = true; break;
-      }
+  const chains = [], rev = (s) => ({ ...s, p1: s.p2, p2: s.p1 }), used = new Uint8Array(list.length), ends = new Map(), cell = (v) => Math.round(v / tol);
+  list.forEach((s, n) => [s.p1, s.p2].forEach((p) => { const k = `${cell(p[0])},${cell(p[1])}`, l = ends.get(k); l ? l.push(n) : ends.set(k, [n]); }));
+  // the first free segment with an end at p
+  const at = (p) => {
+    const x = cell(p[0]), y = cell(p[1]);
+    let best = Infinity;
+    for (let i = x - 1; i <= x + 1; i++) for (let j = y - 1; j <= y + 1; j++) for (const n of ends.get(`${i},${j}`) || []) if (n < best && !used[n] && (dist(list[n].p1, p) < tol || dist(list[n].p2, p) < tol)) best = n;
+    return best;
+  };
+  for (let first = 0; first < list.length; first++) {
+    if (used[first]) continue;
+    used[first] = 1;
+    const chain = [list[first]], before = [];
+    for (;;) {
+      const end = chain[chain.length - 1].p2, start = (before[before.length - 1] || chain[0]).p1;
+      if (chain.length + before.length > 1 && dist(end, start) < tol) break;
+      const n = Math.min(at(end), at(start));
+      if (n === Infinity) break;
+      const s = list[n];
+      used[n] = 1;
+      if (dist(s.p1, end) < tol) chain.push({ ...s, p1: end });
+      else if (dist(s.p2, end) < tol) chain.push({ ...rev(s), p1: end });
+      else if (dist(s.p2, start) < tol) before.push({ ...s, p2: start });
+      else before.push({ ...rev(s), p2: start });
     }
-    chains.push(chain);
+    chains.push([...before.reverse(), ...chain]);
   }
   return chains;
 }
@@ -375,6 +381,16 @@ export function closedLoops(ents) {
 
 // Smallest closed area around a point: { loops, ids } with the islands inside it, or null.
 export function boundaryAt(pt, ents) {
+  if (ents.length > 300) {
+    // large drawing: look in a growing window; an area that lies wholly inside it cannot be cut by anything outside
+    const boxes = ents.map(boxOf), endless = ents.map((e) => e.type === "xline" || e.type === "ray"), all = bbox(boxes.filter((b, i) => !endless[i] && isFinite(b[0])).flatMap((b) => [[b[0], b[1]], [b[2], b[3]]]));
+    for (let w = (Math.max(all[2] - all[0], all[3] - all[1]) / Math.sqrt(ents.length)) * 2; w > 0; w *= 2.5) {
+      const near = ents.filter((e, i) => { const b = boxes[i]; return endless[i] || (b[2] >= pt[0] - w && b[0] <= pt[0] + w && b[3] >= pt[1] - w && b[1] <= pt[1] + w); });
+      if (near.length === ents.length) break;
+      const f = faceAt(pt, near), b = f && bbox(f.loops[0]);
+      if (f && b[0] > pt[0] - w && b[2] < pt[0] + w && b[1] > pt[1] - w && b[3] < pt[1] + w) return f;
+    }
+  }
   const face = faceAt(pt, ents);
   if (face) return face;
   const all = closedLoops(ents).map((pts) => ({ pts, ids: pts.ids, a: Math.abs(polyArea(pts)), b: bbox(pts) }));
@@ -384,12 +400,14 @@ export function boundaryAt(pt, ents) {
   return { loops: [outer, ...holes].map((x) => x.pts.slice()), ids: [...new Set([outer, ...holes].flatMap((x) => x.ids))] };
 }
 
-export function joinEnts(ents) {
-  const chains = chainSegments(ents.filter((e) => ["line", "polyline", "arc"].includes(e.type)).flatMap(segOf));
+// With keep, objects that touch no other stay as they are.
+export function joinEnts(ents, keep) {
+  const chains = chainSegments(ents.filter((e) => ["line", "polyline", "arc"].includes(e.type)).flatMap((e) => segOf(e).map((s) => ({ ...s, of: e }))));
   return chains.map((ch) => {
+    if (keep && ch.every((s) => s.of === ch[0].of)) return ch[0].of;
     const pts = [ch[0].p1, ...ch.map((s) => s.p2)], closed = pts.length > 2 && dist(pts[0], pts[pts.length - 1]) < 1e-4;
     const bulges = ch.map((s) => bulgeOf({ ...s, cw: s.t === "arc" && dist(polar(s.c, s.r, s.a0), s.p1) > 1e-3 }));
-    return { ...base(ents[0]), id: uid(), type: "polyline", pts: closed ? pts.slice(0, -1) : pts, closed, ...(bulges.some((b) => b) ? { bulges } : {}) };
+    return { ...base(keep ? ch[0].of : ents[0]), id: uid(), type: "polyline", pts: closed ? pts.slice(0, -1) : pts, closed, ...(bulges.some((b) => b) ? { bulges } : {}) };
   });
 }
 

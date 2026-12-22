@@ -280,7 +280,16 @@ export function bbox(pts) {
 }
 export const entBox = (e) => bbox(samplePts(e));
 const boxCache = new WeakMap();
-export const boxOf = (e) => { const an = e.anno || e.type === "insert" ? gctx.anno : 0, hit = boxCache.get(e); if (hit && hit.an === an && hit.bl === (e.type === "insert" ? gctx.blocks : 0)) return hit; const b = entBox(e); b.an = an; b.bl = e.type === "insert" ? gctx.blocks : 0; boxCache.set(e, b); return b; };
+// Kept per object and, for objects sized on paper, for the last few scales, since viewports on one sheet differ in scale
+export const boxOf = (e) => {
+  const ins = e.type === "insert", an = e.anno || ins ? gctx.anno : 0, bl = ins ? gctx.blocks : 0, look = gctx.look, first = boxCache.get(e);
+  let n = 0;
+  for (let h = first; h && n < 6; h = h.next, n++) if (h.an === an && h.bl === bl && h.look === look) return h;
+  const b = entBox(e);
+  b.an = an; b.bl = bl; b.look = look; b.next = n < 6 && first?.bl === bl && first.look === look ? first : undefined;
+  boxCache.set(e, b);
+  return b;
+};
 
 export function distToSeg(p, a, b) {
   const d = sub(b, a), l2 = dot(d, d);
