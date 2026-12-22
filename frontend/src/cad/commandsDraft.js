@@ -7,7 +7,8 @@ import {
 } from "./geom";
 import { explodeEnt, joinEnts, offsetEnt, boundaryAt } from "./modify";
 import { pieceAt, pointsAlong } from "./paths";
-import { clampedKnots, curveOf, fitToNurbs } from "./nurbs";
+import { clampedKnots, curveOf, fitToNurbs, reverseNurbs, splineNurbs } from "./nurbs";
+import { reversePts } from "./commands2dx";
 import { textWidth } from "./font";
 import { ltypesOf } from "./render2d";
 import { calc } from "./calc";
@@ -144,7 +145,7 @@ register("SPLINEDIT", function* () {
   for (;;) {
     const o = yield* pick("Seçenek", `${e.pts ? `${e.closed ? "O:Aç" : "C:Kapat"} A:Nokta_ekle D:Nokta_sil V:Kontrol_noktalarına_çevir ` : ""}P:Çoklu_çizgiye_çevir R:Ters_çevir`);
     if (!o) return;
-    if (o === "R") { run("REVERSE"); return submitText(""); }
+    if (o === "R") return replace({ [e.id]: e.pts ? reversePts(e) : { ...e, ...reverseNurbs(splineNurbs(e)) } });
     if (o === "P") { const q = samplePts(e); replace({ [e.id]: { ...mk(poly(isClosed(e) ? q.slice(0, -1) : q, isClosed(e))), id: e.id, layer: e.layer, color: e.color } }); return; }
     if (o === "V") { const { cv, kn, deg: d } = fitToNurbs(e.pts, e.closed); const { pts, closed, ...rest } = e; replace({ [e.id]: { ...rest, deg: d, cv, kn } }); return; }
     if (o === "C" || o === "O") e = { ...e, closed: o === "C" };

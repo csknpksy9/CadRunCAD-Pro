@@ -11,7 +11,7 @@ import { StatusBar } from "@/components/cad/StatusBar";
 import { RightPanel } from "@/components/cad/RightPanel";
 import { Dialogs } from "@/components/cad/Dialogs";
 import { Icon } from "@/components/cad/Icon";
-import { useStore, getState, setState, setSheet, goSpace, subscribe, resetDoc, log, switchTab, newTab, closeTab } from "@/cad/store";
+import { useStore, getState, setState, setSheet, runtime, goSpace, subscribe, resetDoc, log, switchTab, newTab, closeTab } from "@/cad/store";
 import { activeLayout, activeVp, layoutsOf, layoutSheet, pack, patchVp } from "@/cad/spaces";
 import { loadAutosave, storeAutosave } from "@/cad/autosave";
 import { PALETTE_MODIFY } from "@/cad/menus";
