@@ -16,14 +16,17 @@ export const sceneOf = (doc) => ({ ...SCENE, ...doc.scene });
 const fill = (q) => { const L = LOOKS[q?.k]; return L && { k: q.k, name: L[0], color: (L[4]?.free && q.color) || L[1], metal: L[2], rough: L[3], ...L[4] }; };
 // The look of a computed body, also inside a component; `guess` takes that of its material when none was chosen
 export function lookOfBody(doc, id, guess) {
-  let d = doc, rest = id, found = null;
-  for (;;) {
-    found = fill(d.looks?.[rest]) || fill(d.looks?.[rest.split("/")[0]]);
-    const f = (d.features || []).find((x) => x.id === rest.split("/")[0]), part = f?.type === "component" && doc.parts?.[f.params.part];
-    if (found || !part || !rest.includes("/")) break;
-    d = part; rest = rest.slice(rest.indexOf("/") + 1);
-  }
-  return found || (guess && fill({ k: OF[doc.mats?.[rest]] })) || null;
+  const at = (d, rest) => {
+    const head = rest.split("/")[0], got = fill(d.looks?.[rest]) || fill(d.looks?.[head]);
+    if (got) return got;
+    const f = (d.features || []).find((x) => x.id === head), part = f?.type === "component" && doc.parts?.[f.params.part];
+    if (!part) return guess ? fill({ k: OF[doc.mats?.[rest]] }) : null;
+    if (rest.includes("/")) return at(part, rest.slice(head.length + 1));
+    // A part of one body goes by the name of its component alone
+    for (let i = part.features.length - 1; i >= 0; i--) { const q = !part.features[i].suppressed && at(part, part.features[i].id); if (q) return q; }
+    return null;
+  };
+  return at(doc, id) || null;
 }
 export const setLook = (ids, q) => commit((d) => { const looks = { ...d.looks }; for (const id of ids) { if (q) looks[id] = q; else delete looks[id]; } return { ...d, looks }; });
 export const setScene = (q) => commit((d) => ({ ...d, scene: { ...d.scene, ...q } }));

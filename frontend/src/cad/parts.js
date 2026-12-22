@@ -60,9 +60,9 @@ const TINT = ["#9aa9bd", "#c9a46a", "#7fb0a0", "#b08cb8", "#8aa7d8", "#c98a7a", 
 export const partColor = (doc, id) => doc.parts?.[id]?.color || TINT[Math.max(0, Object.keys(doc.parts || {}).indexOf(id)) % TINT.length];
 
 // ---------- bringing in another document ----------
-const WORD = /[A-Za-z0-9_]+/g, RAW = new Set(["name", "brep", "text", "positions", "expr", "color", "part_name", "form", "rows", "k", "letter"]);
+const WORD = /[A-Za-z0-9_]+/g, RAW = new Set(["name", "brep", "text", "positions", "expr", "color", "part_name", "form", "k", "letter"]);
 function swapIds(v, map, key) {
-  if (RAW.has(key)) return v;
+  if (RAW.has(key) || (key === "rows" && v?.[0]?.c)) return v; // tolerance frames hold letters, a table of configurations holds ids
   if (typeof v === "string") return v[0] === "=" ? v : v.replace(WORD, (w) => map.get(w) || w);
   if (Array.isArray(v)) return typeof v[0] === "number" ? v : v.map((x) => swapIds(x, map));
   return v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [map.get(k) || k, swapIds(x, map, k)])) : v;
