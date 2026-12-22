@@ -1,3 +1,4 @@
+import { ExportDialog } from "@/components/cad/ExportDialog";
 import { useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -289,7 +290,7 @@ const HELP = [
   ["Yüzey", "SURFEXTRUDE, SURFREVOLVE, SURFSWEEP, SURFLOFT, SURFPATCH (YAMA: kenar halkasını kapatır), SURFOFFSET, SURFTRIM (tıklanan taraf kalır; katıyı da yüzeyle böler), SURFRULED (cetvel yüzey), SURFEXTEND (yüzeyi uzatma), MIDSURFACE (orta yüzey), REPLACEFACE (yüzü değiştirme), MOLDSPLIT (kalıp), MOLDCORE (maça), SURFKNIT (dikme; kapanınca katı olur), THICKEN (KALINLASTIR) · LOFT kılavuz eğri de sorar"],
   ["Sac ve çeşitler", "SHEETBASE (SAC: kapalı taslak düz, açık taslak bükümlü sac), SHEETFLANGE (SACBUK: kenar bükme), SHEETHEM (kıvırma), SHEETBEND (taslaktan büküm), SHEETJOG (basamak), SHEETCORNER (köşe kapatma), SHEETCONVERT (katıyı saca çevirme), SHEETFLAT (ACINIM: 2B çizime veya modelde), CONFIGS (CESITLER: aynı parçanın farklı ölçüleri)"],
   ["Profil", "PROFILE (PROFIL: hazır veya kendi profilinizi taslak çizgileri ve kenarlar boyunca ya da tek boy olarak yerleştirir), PROFILENEW (PROFILOLUSTUR: kapalı bir şekli profil olarak kaydeder), PROFILESECTION (PROFILKESIT: kesiti çizime koyar), PROFILKIRP, SECONDARYMEMBER (ara eleman), BASEPLATE (bağlantı levhası), ENDCAP (UCKAPAGI), GUSSET (BERKITME), CUTLIST (KESIMLISTESI)"],
-  ["Dosya", "NEW, OPEN, QSAVE, SAVEAS, PROJECTS, IMPORT, EXPORTDWG (DWG), EXPORTDXF (DXF), EXPORTSTEP (STEP), EXPORTSTL (STL), EXPORTIGES"],
+  ["Dosya", "NEW, OPEN, QSAVE, SAVEAS, PROJECTS, IMPORT, EXPORTDWG (DWG), EXPORTDXF (DXF), EXPORTSTEP (STEP), EXPORTSTL (STL), EXPORTIGES, EXPORT (biçim ve sürüm seçerek kaydet: DWG, DXF R12-2018, DWT, PLT, SVG, BREP, 3MF, OBJ, PLY, GLB) · dosyaları pencereye sürükleyip bırakabilirsiniz"],
   ["Görünüm", "ZOOM (Z: kapsam, önceki, nesne, merkez, ölçek), VIEW (kayıtlı), UCS, VPORTS, LWDISPLAY, 2D, 3D, TOP/FRONT/RIGHT/ISO, VSWIRE, VSSHADED, VSEDGES, LAYER (LA)"],
   ["Koordinat", "x,y mutlak · @dx,dy göreli · @mesafe<açı kutupsal · x,y,z 3B · sayı = imleç yönünde mesafe · =12/7 hesap · <30 açı kilidi · FROM, M2P, END, MID, CEN, INT, TAN, PER... bir kezlik kenetleme · 'ZOOM gibi ' ile başlayan komut çalışan komutu bozmaz"],
   ["Araçlar", "DIST (DI), AREA (AA), ID, LIST (LI), CAL, UNITS, LIMITS, DSETTINGS (DS), PTYPE, AUDIT, SCRIPT"],
@@ -328,6 +329,7 @@ export const Dialogs = () => {
       {d === "sheetset" && <SheetSetDialog />}
       {d === "params" && <ParamDialog />}
       {d === "profiles" && <ProfileDialog />}
+      {d === "export" && <ExportDialog />}
       {d === "configs" && <ConfigDialog />}
       {d === "help" && <HelpDialog />}
       {d === "about" && <AboutDialog />}

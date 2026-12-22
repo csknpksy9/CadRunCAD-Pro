@@ -4,28 +4,8 @@ import { getState, log } from "./store";
 import { dist, fmt } from "./geom";
 import { addFeature } from "./commands3d";
 import { freeName, number, pick } from "./commandsSketch";
+import { holeOf, holesOf, hollow, refOf, sameAxis, sub } from "./bodyfaces";
 
-const sub = (a, b) => a.map((v, i) => v - b[i]), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], len = (a) => Math.hypot(...a);
-const offAxis = (p, ax) => { const d = sub(p, ax.o), k = dot(d, ax.n); return d.map((v, i) => v - ax.n[i] * k); };
-const sameAxis = (a, b) => Math.abs(Math.abs(dot(a.n, b.n)) - 1) < 1e-6 && len(offAxis(b.o, a)) < 1e-4;
-const refOf = (f) => ({ f: f.f, i: f.i, n: f.n, p: f.p });
-const near = (b, f) => b.faces.filter((q) => q !== f && b.edgeGroups.some((g) => (g.e[0] === f.f && g.e[1] === q.f) || (g.e[1] === f.f && g.e[0] === q.f)));
-const hollow = (b, f) => { // the material lies outside the round face
-  const i = b.indices[f.s] * 3;
-  return dot(b.normals.slice(i, i + 3), offAxis(b.positions.slice(i, i + 3), f.ax)) < 0;
-};
-
-// All faces of the hole that a round face belongs to: steps, countersinks and the bottom
-export function holeOf(b, f) {
-  const own = new Set([f]), todo = [f];
-  while (todo.length) for (const q of near(b, todo.pop())) {
-    if (own.has(q)) continue;
-    const round = ["cylinder", "cone"].includes(q.t) && sameAxis(f.ax, q.ax) && hollow(b, q);
-    const flat = q.t === "plane" && Math.abs(Math.abs(dot(q.fr.n, f.ax.n)) - 1) < 1e-6 && near(b, q).every((x) => own.has(x) || (["cylinder", "cone"].includes(x.t) && sameAxis(f.ax, x.ax) && hollow(b, x)));
-    if (round || flat) { own.add(q); todo.push(q); }
-  }
-  return [...own];
-}
 const faceOf = (q) => { const b = getState().bodies.find((x) => x.id === q.body); return b && { b, f: b.faces.find((x) => x.f === q.ref.f && x.i === q.ref.i) }; };
 
 register("ROUNDSIZE", function* () {
@@ -48,18 +28,12 @@ register("DELETEHOLE", function* () {
     if (!(d > 0)) return;
     const B = getState().bodies;
     if (B.length > 1) return log("Modelde birden çok gövde var; delikleri tek tek seçin", "err");
-    F = B.flatMap((b) => b.faces.filter((f) => f.t === "cylinder" && 2 * f.r <= d + 1e-6 && hollow(b, f) && full(b, f)).flatMap((f) => holeOf(b, f)));
+    F = B.flatMap((b) => holesOf(b).filter((f) => 2 * f.r <= d + 1e-6).flatMap((f) => holeOf(b, f)));
   } else for (const q of L) { const { b, f } = faceOf(q); if (!hollow(b, f)) return log("Seçilenlerden biri delik değil, dışa bakan bir yüz", "err"); F.push(...holeOf(b, f)); }
   F = [...new Set(F)];
   if (!F.length) return log("Bu ölçüde delik yok", "warn");
   addFeature("delface", { refs: F.map(refOf) }, freeName("DelikSilme"));
 }, { alias: ["DELIKSIL"], mode: "3d" });
-// Round all the way, unlike an inner fillet
-const full = (b, f) => {
-  const P = new Set(b.indices.slice(f.s, f.s + f.c)), x = b.positions, a = offAxis(x.slice(b.indices[f.s] * 3, b.indices[f.s] * 3 + 3), f.ax), others = b.faces.filter((q) => q !== f && q.t === "cylinder" && Math.abs(q.r - f.r) < 1e-6 && sameAxis(q.ax, f.ax));
-  for (const q of others) b.indices.slice(q.s, q.s + q.c).forEach((i) => P.add(i));
-  return [...P].some((i) => dot(a, offAxis(x.slice(i * 3, i * 3 + 3), f.ax)) < -0.8 * f.r * f.r);
-};
 register("COPYBODY", function* () {
   const r = yield { kind: "body", msg: "Kopyalanacak gövdeyi seçin" };
   if (r.type !== "body") return;

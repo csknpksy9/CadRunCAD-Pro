@@ -13,6 +13,8 @@ cd frontend && yarn install && yarn build && cd ..
 cd backend && ../.venv/bin/uvicorn server:app --port 8001
 ```
 
+SolidWorks, CATIA ve NX dosyalarını açmak için ek olarak Rust 1.89 veya sonrasıyla `sh backend/cadmpeg.sh` çalıştırın (15-30 dakika sürer). Windows kurulumunda bu parça hazırdır.
+
 Ardından http://localhost:8001 adresini açın.
 
 Arayüzü geliştirirken sunucuyu açık bırakıp `frontend` klasöründe `yarn start` çalıştırın (http://localhost:3000).
@@ -27,6 +29,21 @@ Kendiniz derlemek için, `frontend` klasöründe `yarn build` çalıştırdıkta
 pip install -r desktop/requirements.txt
 pyinstaller desktop/opencad.spec      # sonuç: dist/OpenCAD Pro
 ```
+
+## Dosya türleri
+
+| | Açar | Kaydeder |
+| --- | --- | --- |
+| 2B | OCAD, DWG, DXF, DWT, DWS, yedekler (BAK, SV$), PDF, AI (PDF uyumlu), SVG, PLT/HPGL, nokta listesi (CSV, TXT, XYZ), PNG/JPG/BMP/GIF/WebP | OCAD, DWG ve DWT (2000-2018), DXF (R12-2018), PDF, SVG, PLT, PNG |
+| 3B | STEP (parça ve montaj), IGES, BREP, FreeCAD (FCStd) | STEP, IGES, BREP |
+| Başka programların 3B dosyaları | SolidWorks (SLDPRT, SLDASM), CATIA V5 (CATPart), NX (PRT), Parasolid (X_T, X_B), Inventor, Solid Edge, Rhino, ACIS | |
+| Üçgen ağ | STL, 3MF, OBJ, PLY, GLTF/GLB, AMF, DAE, FBX, 3DS, WRL, VTK, OFF | STL, 3MF, OBJ, PLY, GLB |
+
+Başka programların dosyaları üreticilerin yayımlamadığı biçimlerdir; [cadmpeg](https://crates.io/crates/cadmpeg) ile okunur ve her dosya açılmayabilir. Ölçülü katılar gelir, komut geçmişi (ağaç) gelmez.
+
+- Gerçek bir SolidWorks montajıyla denendi. NX ve Parasolid yalnız üretilmiş deneme dosyalarıyla, CATIA yalnız tek yüzeylik örneklerle denendi. Inventor, Solid Edge, Rhino ve ACIS denenmedi.
+- Montajın parçaları ayrı dosyalardaysa montajla birlikte seçilmeli ya da hepsi bir ZIP'e konmalıdır.
+- Açılmayanlar: CATIA montajı (CATProduct) ve çizimleri, SolidWorks çizimi (SLDDRW), eski NX biçimleri. Bunlar STEP, DWG ya da DXF olarak alınmalıdır.
 
 ## İsteğe bağlı bulut kaydı
 
@@ -64,5 +81,7 @@ Programla birlikte gelen başkalarına ait parçalar kendi lisanslarıyla dağı
 | --- | --- | --- |
 | [acadrust](https://crates.io/crates/acadrust) | DWG okuma ve yazma | MPL-2.0 |
 | [ACadSharp](https://github.com/DomCR/ACadSharp) | acadrust'ın dayandığı DWG kodu | MIT |
+| [cadmpeg](https://crates.io/crates/cadmpeg) | SolidWorks, CATIA, NX dosyalarını okuma (ayrı program olarak) | Apache-2.0 |
 | [ezdxf](https://github.com/mozman/ezdxf) | DXF okuma ve yazma, tarama desenleri | MIT |
+| [pdfminer.six](https://github.com/pdfminer/pdfminer.six) | PDF okuma | MIT |
 | [Liberation](https://github.com/liberationfonts/liberation-fonts) yazı tipleri | metin stilleri | SIL OFL 1.1 |

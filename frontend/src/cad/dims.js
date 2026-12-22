@@ -36,7 +36,7 @@ const decimals = (x) => (fmt(x, 5).split(".")[1] || "").length;
 const signed = (v, d, sep) => (v ? (v > 0 ? "+" : "-") + Math.abs(v).toFixed(d).replace(".", sep) : "0");
 
 // Text of a dimension as runs relative to its left baseline: [{ s, x, y, h }] in units of the text height
-function label(e, sym, drawn, unit = "", dec = e.prec ?? gctx.prec) {
+export function label(e, sym, drawn, unit = "", dec = e.prec ?? gctx.prec) {
   const sep = e.dsep || gctx.dec, value = unit ? drawn : (drawn / (e.vs || 1)) * (e.lfac || 1); // vs: enlargement of the detail view being measured
   const n = (e.zeros ? value.toFixed(dec).replace(".", sep) : num(value, dec, sep)) + unit, tol = e.tol, runs = [];
   let s = (e.pre || "") + (e.text ? e.text.split("<>").join(sym + n) : sym + n), w;

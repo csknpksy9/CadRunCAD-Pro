@@ -25,16 +25,20 @@ export function mapFeatures(doc, f) {
 
 export const isComponent = (f) => f.type === "component";
 export const isAssembly = (doc) => (doc.features || []).some(isComponent);
-const keep = (doc) => (doc.part ? { ...doc.parts, [doc.part]: { ...doc.parts[doc.part], features: doc.features } } : doc.parts);
+// What else belongs to one part or to the top assembly and changes place with its features
+const OWN = ["pmi", "marks", "looks"], own = (d) => Object.fromEntries(OWN.map((k) => [k, d[k]]));
+// d with the ones of another
+export const swap = (d, from) => { const n = { ...d }; for (const k of OWN) if (from[k]) n[k] = from[k]; else delete n[k]; return n; };
+const keep = (doc) => (doc.part ? { ...doc.parts, [doc.part]: swap({ ...doc.parts[doc.part], features: doc.features }, doc) } : doc.parts);
 export function openPart(doc, id) {
   if (!doc.parts?.[id] || doc.part === id) return doc;
   const { up, part, rollback, ...d } = doc, parts = keep(doc);
-  return { ...d, parts, features: parts[id].features, rollback: null, part: id, up: { ...(part ? { part } : { features: doc.features }), rollback: rollback || null, ...(up ? { up } : {}) } };
+  return { ...swap(d, parts[id]), parts, features: parts[id].features, rollback: null, part: id, up: { ...(part ? { part } : { features: doc.features, ...own(doc) }), rollback: rollback || null, ...(up ? { up } : {}) } };
 }
 export function closePart(doc) {
   if (!doc.part) return doc;
   const { up, part, ...d } = doc, parts = keep(doc);
-  return { ...d, parts, features: up.part ? parts[up.part].features : up.features, rollback: up.rollback, ...(up.part ? { part: up.part, up: up.up } : {}) };
+  return { ...swap(d, up.part ? parts[up.part] : up), parts, features: up.part ? parts[up.part].features : up.features, rollback: up.rollback, ...(up.part ? { part: up.part, up: up.up } : {}) };
 }
 export const closeParts = (doc) => { let d = doc; while (d.part) d = closePart(d); return d; };
 // The parts that a feature list places, also through assemblies inside it
@@ -56,7 +60,7 @@ const TINT = ["#9aa9bd", "#c9a46a", "#7fb0a0", "#b08cb8", "#8aa7d8", "#c98a7a", 
 export const partColor = (doc, id) => doc.parts?.[id]?.color || TINT[Math.max(0, Object.keys(doc.parts || {}).indexOf(id)) % TINT.length];
 
 // ---------- bringing in another document ----------
-const WORD = /[A-Za-z0-9_]+/g, RAW = new Set(["name", "brep", "text", "positions", "expr", "color", "part_name"]);
+const WORD = /[A-Za-z0-9_]+/g, RAW = new Set(["name", "brep", "text", "positions", "expr", "color", "part_name", "form", "rows", "k", "letter"]);
 function swapIds(v, map, key) {
   if (RAW.has(key)) return v;
   if (typeof v === "string") return v[0] === "=" ? v : v.replace(WORD, (w) => map.get(w) || w);
@@ -64,10 +68,10 @@ function swapIds(v, map, key) {
   return v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [map.get(k) || k, swapIds(x, map, k)])) : v;
 }
 // The same feature lists, constraints and materials under ids of their own, so that a file can be brought in twice.
-export function freshIds({ features, parts = {}, cons = [], mats = {}, conf }, uid) {
+export function freshIds({ features, parts = {}, cons = [], mats = {}, conf, ...rest }, uid) {
   const map = new Map(), all = [...features, ...Object.values(parts).flatMap((p) => p.features)];
   for (const id of Object.keys(parts)) map.set(id, uid("p"));
   for (const f of all) { map.set(f.id, uid("f")); (f.params.ents || []).forEach((e) => map.set(e.id, uid())); }
   const ents = new Set(all.flatMap((f) => (f.params.ents || []).map((e) => e.id)));
-  return { features: swapIds(features, map), parts: swapIds(parts, map), mats: swapIds(mats, map), ...(conf ? { conf: swapIds(conf, map) } : {}), cons: cons.filter((c) => c.a.every((r) => ents.has(r[0]))).map((c) => ({ ...swapIds(c, map), id: uid("k") })) };
+  return { features: swapIds(features, map), parts: swapIds(parts, map), mats: swapIds(mats, map), ...(conf ? { conf: swapIds(conf, map) } : {}), ...swapIds(swap({}, rest), map), cons: cons.filter((c) => c.a.every((r) => ents.has(r[0]))).map((c) => ({ ...swapIds(c, map), id: uid("k") })) };
 }

@@ -143,7 +143,7 @@ register("MESHSOLID", function* () {
     commit((d) => ({ ...d, features: d.features.map((q) => (q.id === id ? { ...q, id: uid("f"), type: "imported", name: freeName(f.name), params: { brep: r.brep, format: "MESH" } } : q)) }));
     log(r.closed ? `Mesh katı gövde oldu: ${r.faces} yüz. Artık bütün katı araçları çalışır` : `Mesh yüzey oldu (${r.faces} yüz), çünkü kapalı değil. Geri alıp önce MESHONAR kullanın`, r.closed ? "result" : "warn");
   });
-}, { alias: ["MESHKATI", "MESHTOSOLID"], mode: "3d" });
+}, { alias: ["MESHKATI", "MESHTOSOLID", "KATIYACEVIR"], mode: "3d" });
 register("MESHSCALE", function* () {
   const id = yield* oneMesh("Ölçeklenecek mesh'i seçin");
   const k = id && (yield* number("Katsayı (inç dosyası için 25,4; metre için 1000)", 25.4));
