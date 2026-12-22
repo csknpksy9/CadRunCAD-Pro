@@ -1,15 +1,26 @@
 """Feature-based B-rep builder on OpenCASCADE (via CadQuery/OCP)."""
+import hashlib
 import io
+import json
+import logging
 import math
-import tempfile
 import os
+import tempfile
+import threading
+from collections import OrderedDict
 
 import cadquery as cq
-from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Sewing, BRepBuilderAPI_MakePolygon, BRepBuilderAPI_MakeFace
-from OCP.gp import gp_Vec, gp_Ax1, gp_Pnt, gp_Dir
+from OCP.gp import gp_Ax1, gp_Pnt, gp_Dir
 from OCP.IGESControl import IGESControl_Reader
 from OCP.IFSelect import IFSelect_RetDone
+
+import assembly
+import exchange
+import features
+import kernel
+import sheet
+from kernel import Body, Frame, boolean, mirroring, rotation, transformed, translation
 
 
 def V(x, y, z=0.0):
@@ -118,167 +129,195 @@ def _brep_from_text(text):
     return cq.Shape.importBrep(io.BytesIO(text.encode()))
 
 
-def make_feature(f, bodies, include_mesh=False):
-    t, p = f["type"], f.get("params", {})
-    fid = f["id"]
+def make_feature(f, st, include_mesh=False):
+    """Adds one feature to the state of the model (features.State)."""
+    t, p, fid, bodies = f["type"], f.get("params", {}), f["id"], st.bodies
+    if t == "part":
+        return assembly.make_part(st, fid, p, lambda feats: build_state(feats, include_mesh))
+    if t in features.MAKERS and features.handles(t, p):
+        return features.MAKERS[t](st, fid, p)
+    s = None
     if t == "box":
         s = cq.Solid.makeBox(_num(p, "l", 50), _num(p, "w", 50), _num(p, "h", 50))
-        bodies[fid] = _transform(s, p)
     elif t == "cylinder":
-        bodies[fid] = _transform(cq.Solid.makeCylinder(_num(p, "r", 20), _num(p, "h", 50)), p)
+        s = cq.Solid.makeCylinder(_num(p, "r", 20), _num(p, "h", 50))
     elif t == "sphere":
-        bodies[fid] = _transform(cq.Solid.makeSphere(_num(p, "r", 25), angleDegrees1=-90, angleDegrees2=90), p)
+        s = cq.Solid.makeSphere(_num(p, "r", 25), angleDegrees1=-90, angleDegrees2=90)
     elif t == "cone":
-        bodies[fid] = _transform(cq.Solid.makeCone(_num(p, "r1", 25), _num(p, "r2", 0), _num(p, "h", 50)), p)
+        s = cq.Solid.makeCone(_num(p, "r1", 25), _num(p, "r2", 0), _num(p, "h", 50))
     elif t == "torus":
-        bodies[fid] = _transform(cq.Solid.makeTorus(_num(p, "R", 40), _num(p, "r", 10)), p)
+        s = cq.Solid.makeTorus(_num(p, "R", 40), _num(p, "r", 10))
     elif t == "wedge":
         l, w, h = _num(p, "l", 60), _num(p, "w", 40), _num(p, "h", 30)
-        pts = [V(0, 0, 0), V(l, 0, 0), V(0, 0, h), V(0, 0, 0)]
-        face = cq.Face.makeFromWires(cq.Wire.makePolygon(pts))
-        bodies[fid] = _transform(cq.Solid.extrudeLinear(face, V(0, w, 0)), p)
-    elif t == "extrude":
-        h = _num(p, "h", 20)
-        z = _num(p, "z", 0)
-        solids = []
-        for face in _faces_from_profiles(p["profiles"], z):
-            if _num(p, "taper"):
-                solids.append(cq.Solid.extrudeLinear(face, V(0, 0, h), taper=_num(p, "taper")))
-            else:
-                solids.append(cq.Shape.cast(BRepPrimAPI_MakePrism(face.wrapped, gp_Vec(0, 0, h)).Shape()))
-        s = solids[0]
-        for o in solids[1:]:
-            s = s.fuse(o)
+        face = cq.Face.makeFromWires(cq.Wire.makePolygon([V(0, 0, 0), V(l, 0, 0), V(0, 0, h), V(0, 0, 0)]))
+        s = cq.Solid.extrudeLinear(face, V(0, w, 0))
+    if s is not None:
+        return st.put(fid, Body(_transform(s, p).wrapped, fid=fid))
+    if t == "extrude":  # a copy of closed shapes of the 2D drawing
+        h, z = _num(p, "h", 20), _num(p, "z", 0)
         if _num(p, "symmetric"):
-            s = s.translate(V(0, 0, -h / 2))
-        bodies[fid] = s
-    elif t == "revolve":
+            z -= h / 2
+        faces = [(face.wrapped, {}) for face in _faces_from_profiles(p["profiles"], z)]
+        return st.apply(fid, features.prism(faces, cq.Vector(0, 0, h), fid, _num(p, "taper")), p.get("op", "new"), p.get("target"))
+    if t == "revolve":
         a1, a2 = p["axis"]
-        d = (a2[0] - a1[0], a2[1] - a1[1])
-        ax = gp_Ax1(gp_Pnt(a1[0], a1[1], 0), gp_Dir(d[0], d[1], 0))
-        ang = math.radians(_num(p, "angle", 360))
-        solids = [cq.Shape.cast(BRepPrimAPI_MakeRevol(face.wrapped, ax, ang).Shape()) for face in _faces_from_profiles(p["profiles"])]
-        s = solids[0]
-        for o in solids[1:]:
-            s = s.fuse(o)
-        bodies[fid] = s
-    elif t == "imported":
-        bodies[fid] = _brep_from_text(p["brep"])
-    elif t == "mesh":
-        if include_mesh:
-            bodies[fid] = _mesh_shape(p["positions"])
-    else:
-        tgt = p.get("target")
-        if tgt not in bodies:
-            raise ValueError("Hedef gövde bulunamadı")
-        s = bodies[tgt]
-        if t == "fillet":
-            s = s.fillet(_num(p, "r", 2), _sel_edges(s, p.get("edges", "all")))
-        elif t == "chamfer":
-            s = s.chamfer(_num(p, "d", 2), None, _sel_edges(s, p.get("edges", "all")))
-        elif t == "hole":
-            bb = s.BoundingBox()
-            n = V(_num(p, "nx", 0), _num(p, "ny", 0), _num(p, "nz", 1)).normalized()
-            depth = _num(p, "depth", 0) or bb.DiagonalLength * 2
-            c = V(_num(p, "x"), _num(p, "y"), _num(p, "z", bb.zmax))
-            cyl = cq.Solid.makeCylinder(_num(p, "d", 10) / 2, depth + 0.01, c + n * 0.01, n * -1)
-            s = s.cut(cyl)
-        elif t == "shell":
-            wp = cq.Workplane().add(s)
-            s = wp.faces(p.get("faces", ">Z")).shell(-abs(_num(p, "t", 2))).val()
-        elif t == "boolean":
-            for tool in p.get("tools", []):
-                if tool not in bodies or tool == tgt:
-                    continue
-                o = bodies.pop(tool)
-                op = p.get("op", "union")
-                s = s.fuse(o) if op == "union" else s.cut(o) if op == "subtract" else s.intersect(o)
-            s = s.clean()
-        elif t == "move":
-            s = _transform(s, p)
-        elif t == "mirror":
-            s = s.mirror(p.get("plane", "YZ"), V(_num(p, "x"), _num(p, "y"), _num(p, "z")))
-        elif t == "pattern":
-            n = max(1, int(_num(p, "count", 3)))
-            copies = [s]
-            for i in range(1, n):
-                if p.get("kind") == "polar":
-                    copies.append(s.rotate(V(_num(p, "cx"), _num(p, "cy"), 0), V(_num(p, "cx"), _num(p, "cy"), 1), _num(p, "angle", 360) / n * i))
-                else:
-                    copies.append(s.translate(V(_num(p, "dx", 60) * i, _num(p, "dy") * i, _num(p, "dz") * i)))
-            s = copies[0]
-            for o in copies[1:]:
-                s = s.fuse(o)
-        else:
-            raise ValueError(f"Bilinmeyen özellik: {t}")
-        bodies[tgt] = s
+        ax = gp_Ax1(gp_Pnt(a1[0], a1[1], 0), gp_Dir(a2[0] - a1[0], a2[1] - a1[1], 0))
+        faces = [(face.wrapped, {}) for face in _faces_from_profiles(p["profiles"])]
+        return st.apply(fid, features.revolved(faces, ax, _num(p, "angle", 360), fid), p.get("op", "new"), p.get("target"))
+    if t == "imported":
+        return st.put(fid, Body(_brep_from_text(p["brep"]).wrapped, fid=fid))
+    if t == "mesh":
+        return st.put(fid, Body(_mesh_shape(p["positions"]).wrapped, fid=fid)) if include_mesh else None
+    if t not in LEGACY:
+        raise ValueError(f"Bilinmeyen özellik: {t}")
+    tgt = st.real(p.get("target"))
+    if tgt not in bodies:
+        raise ValueError("Hedef gövde bulunamadı")
+    b = bodies[tgt]
+    s = b.cq()
+    if t == "fillet":
+        b = features.filleted(b, [e.wrapped for e in _sel_edges(s, p.get("edges", "all"))], _num(p, "r", 2), fid)
+    elif t == "chamfer":
+        b = features.chamfered(b, [e.wrapped for e in _sel_edges(s, p.get("edges", "all"))], _num(p, "d", 2), 0, fid)
+    elif t == "hole":
+        bb = s.BoundingBox()
+        n = V(_num(p, "nx", 0), _num(p, "ny", 0), _num(p, "nz", 1)).normalized()
+        depth = _num(p, "depth", 0) or bb.DiagonalLength * 2
+        c = V(_num(p, "x"), _num(p, "y"), _num(p, "z", bb.zmax))
+        cyl = cq.Solid.makeCylinder(_num(p, "d", 10) / 2, depth + 0.01, c + n * 0.01, n * -1)
+        return st.apply(fid, Body(cyl.wrapped, fid=fid), "cut", tgt)
+    elif t == "shell":
+        b = features.shelled(b, [q.wrapped for q in cq.Workplane().add(s).faces(p.get("faces", ">Z")).vals()], _num(p, "t", 2), False, fid)
+    elif t == "boolean":
+        op = {"union": "add", "subtract": "cut", "intersect": "common"}[p.get("op", "union")]
+        tools = [q for q in dict.fromkeys(st.real(x) for x in p.get("tools", [])) if q in bodies and q != tgt]
+        for q in tools:  # one after the other: common to all of them, not to any of them
+            b = boolean(op, b, [bodies[q]], fid)
+            if b is None:
+                raise ValueError("Geriye hiçbir şey kalmıyor")
+        for q in tools:
+            st.absorb(q, tgt)
+    elif t == "move":
+        b = Body(_transform(s, p).wrapped, dict(enumerate(b.names, 1)), fid)
+    elif t == "mirror":
+        n = {"XY": (0, 0, 1), "YZ": (1, 0, 0), "XZ": (0, 1, 0)}[p.get("plane", "YZ")]
+        b = transformed(b, mirroring(Frame((_num(p, "x"), _num(p, "y"), _num(p, "z")), n)))
+    elif t == "pattern":
+        n, copies = max(1, int(_num(p, "count", 3))), []
+        for i in range(1, n):
+            if p.get("kind") == "polar":
+                mv = rotation(gp_Ax1(gp_Pnt(_num(p, "cx"), _num(p, "cy"), 0), gp_Dir(0, 0, 1)), _num(p, "angle", 360) / n * i)
+            else:
+                mv = translation(V(_num(p, "dx", 60) * i, _num(p, "dy") * i, _num(p, "dz") * i))
+            copies.append(transformed(b, mv, f"{fid}/{i}"))
+        b = boolean("add", b, copies, fid) if copies else b
+    bodies[tgt] = b
 
 
-def build_shapes(features, include_mesh=False):
-    bodies, errors = {}, []
-    for f in features:
-        if f.get("suppressed"):
-            continue
-        try:
-            make_feature(f, bodies, include_mesh)
-        except Exception as e:  # report per-feature failures to the model tree
-            errors.append({"id": f["id"], "message": str(e) or e.__class__.__name__})
-    return bodies, errors
+LEGACY = ("fillet", "chamfer", "hole", "shell", "boolean", "move", "mirror", "pattern")
+
+# States of the model after each feature, so that a change is computed from the changed feature on.
+_states, _lock, KEEP = OrderedDict(), threading.RLock(), 300
 
 
-def _edges_of(shape):
-    out = []
-    for e in shape.Edges():
-        try:
-            n = 2 if e.geomType() == "LINE" else 32
-            pts = [e.positionAt(i / (n - 1)) for i in range(n)]
-        except Exception:
-            continue
-        for a, b in zip(pts, pts[1:]):
-            out.extend([round(a.x, 4), round(a.y, 4), round(a.z, 4), round(b.x, 4), round(b.y, 4), round(b.z, 4)])
-    return out
+def build_state(feats, include_mesh=False):
+    """→ features.State after all features, with .errors"""
+    key, st = hashlib.sha1(b"mesh" if include_mesh else b""), features.State()
+    with _lock:
+        for f in feats:
+            if f.get("suppressed"):
+                continue
+            key.update(json.dumps([f["id"], f["type"], f.get("params", {})], sort_keys=True).encode())
+            k = key.hexdigest()
+            if k in _states:
+                st = _states[k]
+                _states.move_to_end(k)
+                continue
+            new = st.copy()
+            try:
+                make_feature(f, new, include_mesh)
+            except assembly.Partly as e:
+                new.errors.append({"id": f["id"], "message": str(e)})
+            except Exception as e:  # the feature is left out and marked in the model tree
+                new = st.copy()
+                msg = str(e).strip() if isinstance(e, (ValueError, KeyError)) else ""
+                new.errors.append({"id": f["id"], "message": msg or REFUSED.get(f["type"], "Bu değerlerle geometri oluşturulamadı")})
+                logging.info("feature %s (%s): %r", f["id"], f["type"], e)
+            st = _states[k] = new
+            while len(_states) > KEEP + 2 * len(feats):
+                _states.popitem(last=False)
+    return st
+
+
+REFUSED = {
+    "fillet": "Bu yarıçap bu kenarlara sığmıyor; daha küçük bir değer deneyin",
+    "chamfer": "Bu pah bu kenarlara sığmıyor; daha küçük bir değer deneyin",
+    "shell": "Kabuk oluşturulamadı; et kalınlığını küçültün veya başka bir yüz seçin",
+    "draft": "Bu yüzlere bu eğim verilemiyor",
+}
+
+
+def build_shapes(feats, include_mesh=False):
+    st = build_state(feats, include_mesh)
+    return {k: b.cq() for k, b in st.bodies.items()}, list(st.errors)
 
 
 def tessellate(shape):
-    bb = shape.BoundingBox()
-    tol = max(bb.DiagonalLength / 1500, 0.01)
-    verts, tris = shape.tessellate(tol, 0.3)
-    pos = []
-    for v in verts:
-        pos.extend([round(v.x, 4), round(v.y, 4), round(v.z, 4)])
-    idx = [i for t in tris for i in t]
-    try:
-        vol = shape.Volume()
-    except Exception:
-        vol = 0
-    return {
-        "positions": pos,
-        "indices": idx,
-        "edges": _edges_of(shape),
-        "volume": round(vol, 3),
-        "area": round(shape.Area(), 3),
-        "bbox": [bb.xmin, bb.ymin, bb.zmin, bb.xmax, bb.ymax, bb.zmax],
-        "solid": shape.isValid() and len(shape.Solids()) > 0,
-    }
+    return kernel.mesh(Body(shape.wrapped))
 
 
-def build(features):
-    bodies, errors = build_shapes(features)
-    names = {f["id"]: f.get("name", f["id"]) for f in features}
-    out = []
-    for bid, s in bodies.items():
-        try:
-            out.append({"id": bid, "name": names.get(bid, bid), **tessellate(s)})
-        except Exception as e:
-            errors.append({"id": bid, "message": f"Tessellation: {e}"})
-    return {"bodies": out, "errors": errors}
+def build(feats):
+    with _lock:
+        st, names, out = build_state(feats), {f["id"]: f.get("name", f["id"]) for f in feats}, []
+        errors = list(st.errors)
+        for bid, b in st.bodies.items():
+            try:
+                out.append({"id": bid, "src": st.src.get(bid, bid), "name": names.get(bid.split("/")[0], bid), **kernel.mesh(b)})
+            except Exception as e:
+                errors.append({"id": bid, "message": f"Tessellation: {e}"})
+        owners = {f["id"]: st.owner(f["id"]) for f in feats if st.owner(f["id"])}
+        return {"bodies": out, "errors": errors, "frames": {k: v.json() for k, v in st.frames.items()}, "owners": owners, "ext": every_ext(st), "mates": st.mates, "paths": {k: v["pts"] for k, v in st.paths.items()}}
 
 
-def export(features, fmt):
-    bodies, errors = build_shapes(features, include_mesh=True)
+def every_ext(st):
+    """Model edges copied into sketches, also those inside parts."""
+    out = dict(st.ext)
+    for p in st.parts.values():
+        out.update(every_ext(p))
+    return out
+
+
+def clashes(feats, clearance=0.0):
+    with _lock:
+        return assembly.clashes(build_state(feats), clearance)
+
+
+def flat_pattern(feats, p):
+    with _lock:
+        return sheet.drawing(build_state(feats), p)
+
+
+def areas(feats, sketch):
+    """The areas between the curves of a sketch, for choosing which of them a feature uses."""
+    with _lock:
+        return features.areas(build_state(feats).sketch(sketch))
+
+
+def project(feats, plane, refs):
+    """Edges of the model (or all edges of a face) dropped onto a sketch plane, as 2D curves with the edge each came from."""
+    with _lock:
+        st = build_state(feats)
+        return features.project(st, st.frame(plane), refs)
+
+
+def export(feats, fmt):
+    bodies, errors = build_shapes(feats, include_mesh=True)
     if not bodies:
         raise ValueError("Dışa aktarılacak gövde yok")
-    names = {f["id"]: f.get("name", f["id"]) for f in features}
+    names = {f["id"]: f.get("name", f["id"]) for f in feats}
+    if fmt in exchange.MESHES:
+        with _lock:
+            return exchange.write_mesh([(names.get(bid, bid), s) for bid, s in bodies.items()], fmt), errors
     suffix = {"step": ".step", "stl": ".stl", "brep": ".brep", "iges": ".igs"}[fmt]
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, "out" + suffix)
@@ -286,7 +325,7 @@ def export(features, fmt):
             assy = cq.Assembly(name="OpenCAD_Model")
             used = set()
             for bid, s in bodies.items():
-                base = str(names.get(bid, bid)).replace(" ", "_") or bid
+                base = str(names.get(bid.split("/")[0], bid)).replace(" ", "_") or bid
                 name, k = base, 2
                 while name in used:
                     name, k = f"{base}_{k}", k + 1

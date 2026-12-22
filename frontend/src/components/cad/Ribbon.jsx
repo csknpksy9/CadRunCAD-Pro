@@ -70,11 +70,12 @@ const Tool = ({ t }) => {
 export const Ribbon = () => {
   const tab = useStore((s) => s.ribbon);
   const panels = RIBBON[tab].panels;
-  const pick = (k) => setState({ ribbon: k, mode: k === "3b" ? "3d" : "2d" });
+  const sketch = useStore((s) => s.doc.space?.kind === "sketch");
+  const pick = (k) => setState({ ribbon: k, mode: ["3b", "yuzey", "montaj"].includes(k) ? "3d" : "2d", ...(["3b", "yuzey", "montaj"].includes(k) ? { ghost: null } : {}) });
   return (
     <div className="z-20 flex select-none flex-col border-b border-[#1A1D24] bg-[#252B37] shadow-md" data-testid="ribbon">
       <div className="flex h-[28px] items-end gap-0.5 bg-[#1E222B] px-2">
-        {Object.entries(RIBBON).map(([k, r]) => (
+        {Object.entries(RIBBON).filter(([k]) => k !== "taslak" || sketch).map(([k, r]) => (
           <button key={k} data-testid={`ribbon-tab-${k}`} onClick={() => pick(k)}
             className={`h-[24px] rounded-t px-3 text-[11.5px] font-semibold tracking-wide transition-colors ${tab === k ? "bg-[#252B37] text-[#00E5FF]" : "text-[#9DA7B3] hover:text-white"}`}>
             {r.label}

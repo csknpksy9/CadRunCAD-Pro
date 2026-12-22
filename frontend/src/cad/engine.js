@@ -15,13 +15,18 @@ export const commandNames = () => Object.keys(registry);
 let gen = null, current = null, lastCmd = null;
 const stack = []; // commands waiting under a transparent one, a selection method or a point helper
 export const lastPoint = { p: [0, 0] };
-let firstSelect = false;
+let firstSelect = false, firstPick = false;
 
 export function resolveName(raw) {
   const n = String(raw).trim().toUpperCase().replace(/^[_.'-]+/, "");
   return registry[n] ? n : aliases[n] || null;
 }
 
+// Whether a thing picked in the 3D view is of a kind that a prompt asks for
+export function fits(q, accept) {
+  const r = q.ref || {};
+  return accept.some((k) => (k === "edge" ? !!r.e : k === "face" ? !!r.f : k === "plane" ? !!(r.std || r.plane) || (!!r.f && !!q.flat) : k === "sketch" ? !!r.sketch && !r.line && !r.path : k === "path" ? !!r.sketch && !r.line : k === "area" ? !!r.area : k === "axis" ? !!(r.axis || r.line || r.std || r.plane) || (!!r.e && q.shape !== "curve") || (!!r.f && (!!q.flat || !!q.round)) : k === "feature" ? !!r.feature : false));
+}
 export function run(raw) {
   const name = resolveName(raw);
   if (!name) { log(`Bilinmeyen komut: "${raw}". YARDIM yazın.`, "err"); return; }
@@ -36,7 +41,7 @@ export function run(raw) {
   if (!g || typeof g.next !== "function") return;
   gen = g;
   current = name;
-  firstSelect = true;
+  firstSelect = firstPick = true;
   setState({ activeCmd: name });
   step(undefined);
 }
@@ -54,7 +59,13 @@ function step(value) {
     }
     if (pr.kind === "select") firstSelect = false;
     if (pr.kind === "select") setState({ removing: false });
-    if (["body", "bodies", "point3d"].includes(pr.kind) && getState().mode !== "3d") setState({ mode: "3d", ribbon: "3b" });
+    if (pr.kind === "pick") { // what was picked in the model before the command counts, as it does for objects of the drawing
+      const have = getState().pick3d.filter((q) => fits(q, pr.accept)), use = firstPick && !pr.fresh && have.length && have.length === getState().pick3d.length && (pr.multi || have.length === 1);
+      firstPick = false;
+      if (use) { log(`${have.length} seçim kullanıldı`, "info"); return step({ type: "pick", picks: have }); }
+      setState({ pick3d: pr.start || [], hover3d: null });
+    }
+    if (["body", "bodies", "point3d", "pick"].includes(pr.kind) && getState().mode !== "3d") setState({ mode: "3d", ribbon: "3b" });
     if (pr.kind === "select" && pr.need2d && getState().mode !== "2d" && !pr.allow3d) setState({ mode: "2d" });
     setState({ prompt: pr, ...(pr.kind === "select" ? { selection: [] } : {}) });
   } catch (e) {
@@ -85,7 +96,7 @@ function finish(value) {
   const name = current;
   gen = null;
   current = null;
-  setState({ prompt: null, activeCmd: null, preview: null, removing: false });
+  setState({ prompt: null, activeCmd: null, preview: null, removing: false, hover3d: null, cells: null, drag3d: null });
   runtime.finished?.(name);
 }
 
@@ -149,6 +160,7 @@ export function submitText(raw) {
   log(`${pr.msg}: ${t}`, "echo");
   if (pr.kind === "text") return respond({ type: "text", s: raw });
   if (!t && pr.kind === "select") return respond({ type: "select", ids: getState().selection, win: getState().selWin });
+  if (!t && pr.kind === "pick" && getState().pick3d.length) return respond({ type: "pick", picks: getState().pick3d });
   if (!t) return respond({ type: "enter" });
   if (pr.kind === "number" || (pr.kind === "dist" && !pr.base)) t = t.replace(/^([-+]?\d*),(\d+)$/, "$1.$2");
   const opt = (pr.options || []).find((o) => o.key.toUpperCase() === t.toUpperCase() || o.label.toUpperCase() === t.toUpperCase());

@@ -2,6 +2,7 @@
 // After every edit the objects tied together are solved again: what was edited stays, the others follow.
 //   doc.cons: [{ id, k, a: [[entity id, part], ...], ... }]    dim.par: { name, expr }    doc.params: [{ name, expr }]
 // A part is a point ("p1", "p2", "c", "a", "b", "p", a corner number, "m" + side number) or a curve ("e", "s" + side number).
+import { everyFeature } from "./parts";
 import { dist, sub, add, mul, dot, cross, norm, perp, len, polar, mid, span, polySegs, ellipseAt, ellipseOpen, isClosed, uid } from "./geom";
 import { splineNurbs, nurbsPoint } from "./nurbs";
 import { drive, again, measured, solve, tidy } from "./drive";
@@ -173,9 +174,14 @@ const refOf = (d, ents) => (d.ref && Object.keys(d.ref).length ? d.ref : findRef
 export const isPar = (e) => e.type === "dim" && !!e.par;
 const quick = (d) => (angular(d) ? measured(d) : d.r != null ? (d.kind === "diameter" ? 2 * d.r : d.kind === "arclen" ? measured(d) : d.r) : d.kind === "aligned" ? dist(d.p1, d.p2) : Math.abs(dot(sub(d.p2, d.p1), linearDir(d))));
 
-// All named values of a drawing: { name: number or null }, following the formulas
+// The dimensions with a name in a list of objects, and those in the sketches of 3D features that are not open
+const parsIn = new WeakMap();
+export const parsOf = (ents) => { let L = parsIn.get(ents); if (!L) parsIn.set(ents, (L = ents.filter(isPar))); return L; };
+export const sketchPars = (doc) => everyFeature(doc).flatMap((f) => (f.type === "sketch" && f.params.ents && f.id !== doc.space?.id ? parsOf(f.params.ents) : []));
+
+// All named values of a drawing: { name: number or null }, following the formulas. Sketches may use each other's sizes.
 export function valuesOf(doc, ents = doc.entities) {
-  const src = new Map([...ents.filter(isPar).map((d) => d.par), ...(doc.params || [])].map((q) => [q.name.toLowerCase(), q.expr])), out = Object.create(null), open = new Set();
+  const src = new Map([...sketchPars(doc).map((d) => d.par), ...ents.filter(isPar).map((d) => d.par), ...(doc.params || [])].map((q) => [q.name.toLowerCase(), q.expr])), out = Object.create(null), open = new Set();
   const get = (n) => {
     if (n in out) return out[n];
     if (!src.has(n) || open.has(n)) return null;
@@ -186,7 +192,9 @@ export function valuesOf(doc, ents = doc.entities) {
   return out;
 }
 export const nameOk = (n) => /^[a-zçğıöşü_][a-z0-9çğıöşü_]*$/i.test(n) && calc(`${n}(1)`) == null && n.toLowerCase() !== "pi";
-export function freshName(doc, base) { const used = new Set([...doc.entities.filter(isPar).map((d) => d.par.name), ...(doc.params || []).map((p) => p.name)].map((n) => n.toLowerCase())); let i = 1; while (used.has(`${base}${i}`)) i++; return `${base}${i}`; }
+// Names in use: in the open space, in the sketches and in the table of the user's own values
+export const usedNames = (doc) => new Set([...doc.entities.filter(isPar), ...sketchPars(doc), ...(doc.space?.kind === "sketch" ? parsOf(doc.model || []) : [])].map((d) => d.par.name).concat((doc.params || []).map((p) => p.name)).map((n) => n.toLowerCase()));
+export function freshName(doc, base) { const used = usedNames(doc); let i = 1; while (used.has(`${base}${i}`)) i++; return `${base}${i}`; }
 export const baseName = (d) => ({ angular: "açı", radius: "yarıçap", jogged: "yarıçap", diameter: "çap" }[d.kind] || "d");
 export const swapName = (expr, from, to) => String(expr).replace(/[a-zçğıöşü_][a-z0-9çğıöşü_]*/gi, (w) => (w.toLowerCase() === from.toLowerCase() ? to : w));
 
@@ -297,7 +305,8 @@ export function driveTied(d, value, ents, doc, locked, loose) {
 
 // Brings all dimensions that hold a value to it. Returns { ents } or { error }.
 export function applyValues(doc, ents, locked) {
-  let now = ents;
+  const tied = (e) => { const ref = isPar(e) && !e.ref && refOf(e, ents); return ref ? { ...e, ref } : e; }; // a dimension that does not know its shape yet would move it twice
+  let now = ents.some((e) => tied(e) !== e) ? ents.map(tied) : ents;
   for (let round = 0; round < 6; round++) {
     const vals = valuesOf(doc, now);
     let off = null;
@@ -311,6 +320,35 @@ export function applyValues(doc, ents, locked) {
     if (!off) return { ents: now };
   }
   return { error: "Kısıtlar bu değere izin vermiyor" };
+}
+
+// How many ways the shapes of a space can still move: 0 means that sizes and constraints fix everything. null: too many to tell.
+export function freedom(doc) {
+  const E = doc.entities.filter((e) => canTie(e) && !["text", "insert", "image", "table", "attdef", "dim", "sym", "leader"].includes(e.type)), C = E.map(codec), base = new Map(), x = [];
+  E.forEach((e, i) => { base.set(e.id, x.length); x.push(...C[i].v.map((q) => q[1])); });
+  if (x.length > 240) return null;
+  const by = idMap(doc.entities), at = new Map(E.map((e, i) => [e.id, i])), make = (id, X) => { const i = at.get(id); return i == null ? by.get(id) : C[i].put(C[i].v.map((_, j) => X[base.get(id) + j])); }, L = Math.max(1, ...x.map(Math.abs)), F = [];
+  for (const o of joints((doc.cons || []).filter((c) => c.a.every((r) => by.has(r[0]))), (id) => by.get(id))) F.push([o.a.map((r) => r[0]), (X) => lack(o, (id) => make(id, X), 1 / L)]);
+  for (const d of doc.entities.filter(isPar)) {
+    const ref = refOf(d, doc.entities), ids = ref.src ? [ref.src] : Object.values(ref).map((r) => r[0]);
+    if (ids.length && ids.every((i) => by.has(i))) F.push([ids, (X) => { const m = again({ ...d, ref }, { get: (id) => make(id, X) }); return [m ? quick(m) * (angular(d) ? Math.PI / 180 : 1 / L) : NaN]; }]);
+  }
+  const rows = [];
+  for (const [ids, f] of F) {
+    const cols = [...new Set(ids)].filter((i) => base.has(i)).flatMap((i) => C[at.get(i)].v.map((q, j) => [base.get(i) + j, q[0] === "a" ? 1 : L])), out = f(x).map(() => new Float64Array(x.length));
+    for (const [c, s] of cols) { const v = x[c], h = 1e-6 * s; x[c] = v + h; const p = f(x); x[c] = v - h; const m = f(x); x[c] = v; out.forEach((r, i) => { const g = ((p[i] - m[i]) / (2 * h)) * s; if (isFinite(g)) r[c] = g; }); }
+    rows.push(...out);
+  }
+  let rank = 0;
+  for (let c = 0; c < x.length && rank < rows.length; c++) {
+    let p = rank;
+    for (let i = rank; i < rows.length; i++) if (Math.abs(rows[i][c]) > Math.abs(rows[p][c])) p = i;
+    if (Math.abs(rows[p][c]) < 1e-5) continue;
+    [rows[p], rows[rank]] = [rows[rank], rows[p]];
+    for (let i = rank + 1; i < rows.length; i++) { const k = rows[i][c] / rows[rank][c]; if (k) for (let j = c; j < x.length; j++) rows[i][j] -= k * rows[rank][j]; }
+    rank++;
+  }
+  return x.length - rank;
 }
 
 // ---------- keeping the list in step with the drawing ----------
@@ -334,7 +372,8 @@ function refind(e, old, part) {
 export function syncCons(prev, next, cmd, locked = () => false) {
   const ents = next.entities, old = prev.entities;
   const tied = (next.cons || []).length, pars = ents.some(isPar);
-  if (!tied && !pars && !(next.settings.conInfer && ents.length > old.length)) return { doc: next };
+  const infer = next.space?.kind === "sketch" ? next.settings.skInfer !== false : next.settings.conInfer; // a sketch is tied together while it is drawn
+  if (!tied && !pars && !(infer && ents.length > old.length)) return { doc: next };
   const was = idMap(old), by = idMap(ents), relax = RELAX.has(cmd);
   let cons = next.cons || [];
   if (ents !== old && cons.length) {
@@ -387,7 +426,7 @@ export function syncCons(prev, next, cmd, locked = () => false) {
     });
     if (list.every((e, i) => e === ents[i])) list = ents;
   }
-  if (next.settings.conInfer && ents.length > old.length && ents.length - old.length < 200) {
+  if (infer && ents.length > old.length && ents.length - old.length < 200) {
     const born = list.filter((e) => !was.has(e.id) && canTie(e) && e.type !== "text" && e.type !== "insert");
     if (born.length) cons = [...cons, ...detect(born, list, cons)];
   }

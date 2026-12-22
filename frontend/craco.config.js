@@ -129,6 +129,6 @@ const configureDevServer = webpackConfig.devServer;
 webpackConfig.devServer = (devServerConfig) =>
   makeDevServerV5Compatible(configureDevServer(devServerConfig));
 
-webpackConfig.jest = { configure: { moduleNameMapper: { "^@/(.*)$": "<rootDir>/src/$1" } } };
+webpackConfig.jest = { configure: (c) => ({ ...c, moduleNameMapper: { ...c.moduleNameMapper, "^@/(.*)$": "<rootDir>/src/$1" }, transformIgnorePatterns: ["/node_modules/(?!three/)"] }) };
 
 module.exports = webpackConfig;

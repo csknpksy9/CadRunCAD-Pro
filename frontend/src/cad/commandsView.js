@@ -5,6 +5,7 @@ import { getState, setState, setEntities, log } from "./store";
 import { uid, add, sub, mul, dist, dot, norm, perp, gctx } from "./geom";
 import { API } from "./io";
 import { sheetOf } from "./sheet";
+import { payload } from "./solid";
 import { DIRS, arrange, viewEntities, sectionFrame, detailEntities } from "./views";
 
 const doc = () => getState().doc;
@@ -15,11 +16,11 @@ const sym = (e) => ({ id: uid(), type: "sym", anno: true, th: doc().settings.dim
 const nextLetter = () => { const used = new Set(doc().entities.filter((e) => e.type === "sym" && ["cut", "detail"].includes(e.kind)).map((e) => e.letter)); return [..."ABCDEFGHJKLMNPRSTUVWXYZ"].find((c) => !used.has(c)) || "A"; };
 
 async function project(views) {
-  const features = doc().features.filter((f) => !f.suppressed && f.type !== "mesh");
+  const features = payload(doc());
   if (!features.length) throw new Error("Önce 3B sekmesinde katı bir model oluşturun");
   try {
     const { data } = await axios.post(`${API}/cad/drawing`, { features, views });
-    data.errors.forEach((e) => log(`Model özelliği atlandı: ${e.message}`, "warn"));
+    data.errors.filter((e) => !e.warn).forEach((e) => log(`Model özelliği atlandı: ${e.message}`, "warn"));
     return data.views;
   } catch (e) { throw new Error(e.response?.data?.detail || e.message); }
 }

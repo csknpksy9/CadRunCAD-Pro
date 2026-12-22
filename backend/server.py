@@ -21,6 +21,9 @@ import cad_engine
 import drawing
 import dxf_read
 import dxf_write
+import exchange
+import native_cad
+import pdf_read
 
 try:  # launched as `backend.server` (the default)
     from backend.clerk_auth import clerk_router, require_user
@@ -79,15 +82,61 @@ async def cad_drawing(body: DrawingIn):
         raise HTTPException(400, str(e))
 
 
+class EdgesIn(FeaturesIn):
+    plane: dict
+    refs: List[dict]
+
+
+@api_router.post("/cad/project")
+async def cad_project(body: EdgesIn):
+    try:
+        return await run_in_threadpool(cad_engine.project, body.features, body.plane, body.refs)
+    except (ValueError, KeyError) as e:
+        raise HTTPException(400, str(e))
+
+
+class AreasIn(FeaturesIn):
+    sketch: str
+
+
+@api_router.post("/cad/areas")
+async def cad_areas(body: AreasIn):
+    try:
+        return await run_in_threadpool(cad_engine.areas, body.features, body.sketch)
+    except (ValueError, KeyError) as e:
+        raise HTTPException(400, str(e))
+
+
+class FlatIn(FeaturesIn):
+    params: dict
+
+
+@api_router.post("/cad/flat")
+async def cad_flat(body: FlatIn):
+    try:
+        return await run_in_threadpool(cad_engine.flat_pattern, body.features, body.params)
+    except (ValueError, KeyError) as e:
+        raise HTTPException(400, str(e))
+
+
+class ClashIn(FeaturesIn):
+    clearance: float = 0
+
+
+@api_router.post("/cad/clashes")
+async def cad_clashes(body: ClashIn):
+    return await run_in_threadpool(cad_engine.clashes, body.features, body.clearance)
+
+
 @api_router.post("/cad/export/{fmt}")
 async def cad_export(fmt: str, body: FeaturesIn):
-    if fmt not in ("step", "stl", "brep", "iges"):
+    if fmt not in ("step", "stl", "brep", "iges", *exchange.MESHES):
         raise HTTPException(400, "Desteklenmeyen biçim")
     try:
         data, errors = await run_in_threadpool(cad_engine.export, body.features, fmt)
     except ValueError as e:
         raise HTTPException(400, str(e))
-    ext = {"step": "step", "stl": "stl", "brep": "brep", "iges": "igs"}[fmt]
+    ext = {"step": "step", "stl": "stl", "brep": "brep", "iges": "igs"}.get(fmt, fmt)
     fname = f"{(body.name or 'model').replace(' ', '_')}.{ext}"
     return Response(data, media_type="application/octet-stream",
                     headers={"Content-Disposition": f'attachment; filename="{fname}"', "X-Feature-Errors": str(len(errors))})
@@ -102,6 +151,41 @@ async def cad_import(file: UploadFile = File(...)):
     except Exception as e:
         raise HTTPException(400, f"Dosya okunamadı: {e}")
     return {"name": file.filename.rsplit(".", 1)[0], "brep": brep}
+
+
+@api_router.post("/cad/assembly")
+async def cad_assembly(file: UploadFile = File(...), beside: List[UploadFile] = File([])):
+    """Parts and where they stand: { parts, components, notes }. The assemblies of closed programs come with their part files `beside`."""
+    ext, data = file.filename.rsplit(".", 1)[-1].lower(), await file.read()
+    try:
+        if ext in native_cad.EXT:
+            return await run_in_threadpool(native_cad.read, [(file.filename, data), *[(f.filename, await f.read()) for f in beside]])
+        return await run_in_threadpool(exchange.import_assembly, data, ext)
+    except Exception as e:
+        logging.info("assembly import: %r", e)
+        raise HTTPException(400, f"Dosya okunamadı: {e}")
+
+
+class MeshIn(BaseModel):
+    positions: List[float]
+
+
+@api_router.post("/cad/solidify")
+async def cad_solidify(body: MeshIn):
+    try:
+        return {"brep": await run_in_threadpool(exchange.solid_from_mesh, body.positions)}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@api_router.post("/pdf/import")
+async def pdf_import(file: UploadFile = File(...)):
+    data = await file.read()
+    try:
+        return await run_in_threadpool(pdf_read.read, data)
+    except Exception as e:
+        logging.info("pdf import: %r", e)
+        raise HTTPException(400, f"PDF okunamadı: {e}")
 
 
 @api_router.post("/dxf/import")

@@ -1,8 +1,6 @@
 import { idSet, layerCounts } from "@/cad/lookup";
 import { useState } from "react";
-import { useStore, getState, setState, setEntities, setFeatures, commit, log } from "@/cad/store";
-import { respond } from "@/cad/engine";
-import { FEATURES, paramsOf } from "@/cad/commands3d";
+import { useStore, getState, setState, setEntities, commit, log } from "@/cad/store";
 import { HATCH_NAMES, entArea, entLength, fmt, isClosed } from "@/cad/geom";
 import { parseTol, tolText } from "@/cad/dims";
 import { ltypesOf } from "@/cad/render2d";
@@ -12,24 +10,12 @@ import { setDyn, valueOf } from "@/cad/dyn";
 import { KINDS } from "@/cad/constrain";
 import { dropCon } from "@/cad/commandsCon";
 import { Icon } from "./Icon";
+import { FeatureProps, ModelTree, PartList } from "./FeaturePanel";
+import { NumIn, Row, inCls } from "./PanelBits";
 
 const H = ({ children }) => <div className="border-b border-[#2B3240] bg-[#151820] px-3 py-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[#6B7585]">{children}</div>;
-const Row = ({ k, children }) => (
-  <div className="grid grid-cols-[96px_1fr] items-center gap-2 px-3 py-[3px]">
-    <span className="truncate text-[11px] text-[#8C97A7]">{k}</span>
-    <div className="min-w-0 text-[11.5px] text-[#E6EDF3]">{children}</div>
-  </div>
-);
-const NumIn = ({ value, onChange, testid }) => (
-  <input data-testid={testid} defaultValue={typeof value === "number" ? +value.toFixed(4) : value} key={String(value)}
-    onBlur={(e) => { const v = e.target.value; if (String(v) !== String(value)) onChange(v); }}
-    onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-    className="h-[22px] w-full rounded border border-[#2F3746] bg-[#0F1217] px-1.5 font-mono text-[11px] text-[#E6EDF3] outline-none focus:border-[#00E5FF]" />
-);
-
 const ENT_FIELDS = { circle: [["r", "Yarıçap"]], arc: [["r", "Yarıçap"]], text: [["h", "Yükseklik"], ["text", "Metin"]], ellipse: [["rx", "Yarıçap X"], ["ry", "Yarıçap Y"]], dim: [["pre", "Ön ek (örn. 4×)"], ["text", "Metin (<> = ölçü)"], ["tol", "Tolerans"], ["suf", "Son ek"], ["prec", "Ondalık"]], hatch: [["pattern", "Desen"], ["scale", "Aralık (mm)"], ["angle", "Ek açı°"]] };
 const TYPE_TR = { line: "Çizgi", polyline: "Çoklu çizgi", circle: "Daire", arc: "Yay", ellipse: "Elips", spline: "Spline", point: "Nokta", text: "Metin", hatch: "Tarama", dim: "Ölçü", leader: "Kılavuz", sym: "Teknik resim sembolü", insert: "Blok", table: "Tablo", xline: "Yapı çizgisi", ray: "Işın", viewport: "Görünüm penceresi", image: "Resim", attdef: "Öznitelik tanımı", wipeout: "Örtü" };
-const inCls = "h-[22px] w-full rounded border border-[#2F3746] bg-[#0F1217] text-[11px] outline-none";
 
 const num = (v) => +String(v).replace(",", ".");
 const EntityProps = () => {
@@ -106,67 +92,6 @@ const EntityProps = () => {
   );
 };
 
-const FeatureProps = ({ f }) => {
-  const bodies = useStore((s) => s.bodies);
-  const errors = useStore((s) => s.buildErrors);
-  const features = useStore((s) => s.doc.features);
-  const body = bodies.find((b) => b.id === (f.params.target || f.id));
-  const err = errors.find((x) => x.id === f.id);
-  const upd = (k, v) => setFeatures((l) => l.map((x) => (x.id === f.id ? { ...x, params: { ...x.params, [k]: isNaN(+v) || v === "" ? v : +v } } : x)));
-  return (
-    <div className="py-1" data-testid="feature-props">
-      <Row k="Ad"><NumIn testid="feature-name-input" value={f.name} onChange={(v) => setFeatures((l) => l.map((x) => (x.id === f.id ? { ...x, name: v } : x)))} /></Row>
-      <Row k="Tür">{FEATURES[f.type]?.label}</Row>
-      {f.params.target && <Row k="Hedef">{features.find((x) => x.id === f.params.target)?.name}</Row>}
-      {f.params.tools && <Row k="Araçlar">{f.params.tools.map((t) => features.find((x) => x.id === t)?.name).join(", ")}</Row>}
-      {f.params.profiles && <Row k="Profil">{f.params.profiles.length} kapalı profil</Row>}
-      {f.params.format && <Row k="Biçim">{f.params.format}{f.params.triangles ? ` · ${f.params.triangles} üçgen` : ""}</Row>}
-      {paramsOf(f.type).map(([k, label, def]) => (
-        <Row key={k} k={label}><NumIn testid={`feature-param-${k}`} value={f.params[k] ?? def} onChange={(v) => upd(k, v)} /></Row>
-      ))}
-      {err && <div className="mx-3 my-1 rounded border border-[#FF6B6B]/40 bg-[#FF6B6B]/10 px-2 py-1 text-[11px] text-[#FF8A8A]" data-testid="feature-error">{err.message}</div>}
-      {body && (
-        <div className="mt-1 border-t border-[#2B3240] pt-1" data-testid="body-info">
-          <Row k="Hacim">{fmt(body.volume, 2)} mm³</Row>
-          <Row k="Yüzey alanı">{fmt(body.area, 2)} mm²</Row>
-          <Row k="Boyutlar">{fmt(body.bbox[3] - body.bbox[0], 2)} × {fmt(body.bbox[4] - body.bbox[1], 2)} × {fmt(body.bbox[5] - body.bbox[2], 2)}</Row>
-          <Row k="Geometri">{body.solid ? "Katı (B-rep)" : "Yüzey/kabuk"}</Row>
-        </div>
-      )}
-    </div>
-  );
-};
-
-const ModelTree = () => {
-  const features = useStore((s) => s.doc.features);
-  const sel = useStore((s) => s.selectedFeature);
-  const errors = useStore((s) => s.buildErrors);
-  const prompt = useStore((s) => s.prompt);
-  const click = (f) => {
-    if (prompt?.kind === "body") return respond({ type: "body", id: f.params.target || f.id });
-    setState({ selectedFeature: f.id, selectedBody: f.params.target || f.id, mode: "3d" });
-  };
-  if (!features.length) return <div className="px-3 py-3 text-[11px] text-[#5E6877]" data-testid="tree-empty">Henüz özellik yok. 3B sekmesinden kutu ekleyin veya 2B profili EXTRUDE edin.</div>;
-  return (
-    <div className="py-1" data-testid="model-tree">
-      {features.map((f, i) => (
-        <div key={f.id} data-testid={`tree-item-${i}`} onClick={() => click(f)}
-          className={`group flex cursor-pointer items-center gap-2 px-3 py-[3px] text-[11.5px] transition-colors ${sel === f.id ? "bg-[#00E5FF]/15 text-white" : "text-[#C9D1D9] hover:bg-[#232936]"} ${f.suppressed ? "opacity-45" : ""}`}>
-          <span className="w-4 font-mono text-[10px] text-[#5E6877]">{i + 1}</span>
-          <Icon name={FEATURES[f.type]?.modifier ? "Wrench" : f.type === "mesh" ? "Triangle" : "Box"} size={13} className={errors.find((e) => e.id === f.id) ? "text-[#FF6B6B]" : "text-[#64D2FF]"} />
-          <span className="flex-1 truncate">{f.name}</span>
-          <button title="Bastır / etkinleştir" data-testid={`tree-suppress-${i}`} onClick={(e) => { e.stopPropagation(); setFeatures((l) => l.map((x) => (x.id === f.id ? { ...x, suppressed: !x.suppressed } : x))); }} className="opacity-0 transition-opacity hover:text-[#FFB300] group-hover:opacity-100">
-            <Icon name={f.suppressed ? "EyeOff" : "Eye"} size={13} />
-          </button>
-          <button title="Sil" data-testid={`tree-delete-${i}`} onClick={(e) => { e.stopPropagation(); commit((d) => ({ ...d, features: d.features.filter((x) => x.id !== f.id && x.params.target !== f.id) })); setState({ selectedFeature: null }); }} className="opacity-0 transition-opacity hover:text-[#FF6B6B] group-hover:opacity-100">
-            <Icon name="Trash2" size={13} />
-          </button>
-        </div>
-      ))}
-    </div>
-  );
-};
-
 const LayersQuick = () => {
   const doc = useStore((s) => s.doc);
   const upd = (name, patch) => setState((s) => ({ doc: { ...s.doc, layers: s.doc.layers.map((l) => (l.name === name ? { ...l, ...patch } : l)) } }));
@@ -189,7 +114,7 @@ const LayersQuick = () => {
 export const RightPanel = () => {
   const mode = useStore((s) => s.mode);
   const selF = useStore((s) => s.selectedFeature);
-  const features = useStore((s) => s.doc.features);
+  const features = useStore((s) => s.doc.features), parts = useStore((s) => s.doc.parts);
   const [collapsed, setCollapsed] = useState(false);
   const f = features.find((x) => x.id === selF);
   if (collapsed) return <button onClick={() => setCollapsed(false)} data-testid="right-panel-expand" className="w-[22px] border-l border-[#2B3240] bg-[#1A1E27] text-[#8C97A7] hover:text-[#00E5FF]"><Icon name="ChevronLeft" size={14} /></button>;
@@ -200,9 +125,10 @@ export const RightPanel = () => {
         <button onClick={() => setCollapsed(true)} className="text-[#5E6877] hover:text-white" data-testid="right-panel-collapse"><Icon name="ChevronRight" size={14} /></button>
       </div>
       <div className="flex-1 overflow-y-auto">
-        {mode === "3d" && f ? <><H>Özellik: {f.name}</H><FeatureProps f={f} /></> : <><H>Seçili nesne</H><EntityProps /></>}
+        {mode === "3d" && !f ? null : mode === "3d" ? <><H>Özellik: {f.name}</H><FeatureProps f={f} /></> : <><H>Seçili nesne</H><EntityProps /></>}
         <H>Model Ağacı ({features.length})</H>
         <ModelTree />
+        {parts && Object.keys(parts).length > 0 && <><H>Parçalar</H><PartList /></>}
         <H>Katmanlar</H>
         <LayersQuick />
       </div>

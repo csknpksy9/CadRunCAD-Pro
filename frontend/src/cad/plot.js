@@ -119,3 +119,21 @@ export async function exportSVG() {
   const ok = await download(`<svg xmlns="http://www.w3.org/2000/svg" width="${fmt(W)}mm" height="${fmt(H)}mm" viewBox="0 0 ${fmt(W)} ${fmt(H)}" style="background:#000">${out.join("")}</svg>`, `${doc.name}.svg`, "image/svg+xml");
   if (ok) log(`${doc.name}.svg kaydedildi`, "result");
 }
+
+// Everything that is drawn as lines in mm with its colour; `texts` counts what cannot be a line.
+export function plainLines(doc) {
+  const lines = []; let texts = 0;
+  const one = (ent) => {
+    const e = eff(ent);
+    if (e.type === "text" || e.type === "attdef") return texts++;
+    if (e.type === "insert") return expandInsert(e).forEach(one);
+    if (["image", "point", "wipeout", "viewport", "xline", "ray"].includes(e.type)) return null;
+    if (e.type === "table" || isAnno(e)) return explodeEnt(e).forEach(one);
+    const color = entColor(doc, e);
+    if (e.type === "hatch") return e.pattern === "SOLID" || e.grad ? null : explodeEnt(e).forEach(one);
+    const pts = samplePts(e);
+    return pts.length > 1 && lines.push({ pts, color });
+  };
+  visible(doc).forEach((e) => { if (layerOf(doc, e.layer).plot !== false) one(e); });
+  return { lines, texts };
+}

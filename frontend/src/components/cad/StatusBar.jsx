@@ -24,7 +24,7 @@ export const StatusBar = () => {
   const nBody = useStore((s) => s.bodies.length);
   const layer = useStore((s) => s.doc.currentLayer);
   const nSel = useStore((s) => s.selection.length);
-  const space = useStore((s) => { const k = s.doc.space?.kind; return k === "layout" ? "KÂĞIT" : k === "vp" ? "PAFTA İÇİ MODEL" : k === "block" ? "BLOK" : "MODEL"; });
+  const space = useStore((s) => { const k = s.doc.space?.kind; return k === "layout" ? "KÂĞIT" : k === "vp" ? "PAFTA İÇİ MODEL" : k === "block" ? "BLOK" : k === "sketch" ? "TASLAK" : "MODEL"; });
   const unit = useStore((s) => UNIT_LABEL[s.doc.settings.insunits ?? 4]);
   useEffect(() => {
     const f = (w) => { const p = toUcs(w); if (coord.current) coord.current.textContent = `${fmt(p[0], 3)}, ${fmt(p[1], 3)}, 0.000`; };

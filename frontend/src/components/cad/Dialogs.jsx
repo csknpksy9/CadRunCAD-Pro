@@ -1,3 +1,4 @@
+import { ExportDialog } from "@/components/cad/ExportDialog";
 import { useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -15,6 +16,7 @@ import { PAPERS, SCALES, FIELDS, scaleLabel, fitScale, placement } from "@/cad/s
 import { FORMS, fromForm } from "@/cad/symbols";
 import { SheetSetDialog } from "./SheetSetDialog";
 import { ParamDialog } from "./ParamDialog";
+import { ConfigDialog } from "./ConfigDialog";
 import { placeSymbol } from "@/cad/commandsIso";
 import { setEntities } from "@/cad/store";
 import { Icon } from "./Icon";
@@ -278,8 +280,12 @@ const HELP = [
   ["Görünüşler", "VIEWBASE (3B modelden ön, üst, yan ve izometrik görünüş), SECTIONVIEW (kesit), DETAILVIEW (detay), VIEWUPDATE (model değişince güncelle)"],
   ["Çıktı", "SHEETSET (SSM: pafta seti), SHEETLIST, PLOT (Ctrl+P: kâğıt A4-A0, ölçek, antet), EXPORTPDF, EXPORTPNG, EXPORTSVG, PUBLISH (tüm paftalar)"],
   ["Pafta", "LAYOUT, LAYOUTNEW, LAYOUTCOPY, LAYOUTRENAME, LAYOUTDELETE, MVIEW (MV: 1-4 pencere, çokgen, nesne), VPSCALE, VPLOCK, VPCLIP, VPLAYER (pencerede dondur), VPONOFF, MSPACE, PSPACE, CHSPACE, MODELSPACE · pencereye çift tık içine girer, dışına çift tık çıkar"],
-  ["3B", "BOX, CYLINDER, SPHERE, CONE, TORUS, WEDGE, EXTRUDE (EXT), REVOLVE (REV), UNION (UNI), SUBTRACT (SU), INTERSECT (IN), FILLETEDGE, CHAMFEREDGE, HOLE, SHELL, PATTERN3D, MOVE3D, ROTATE3D, MIRROR3D, MASSPROP"],
-  ["Dosya", "NEW, OPEN, QSAVE, SAVEAS, PROJECTS, IMPORT, EXPORTDWG (DWG), EXPORTDXF (DXF), EXPORTSTEP (STEP), EXPORTSTL (STL), EXPORTIGES"],
+  ["3B taslak", "SKETCH3D (TASLAK, SK: düzlem veya düz yüz seçip çizim yapma), SKETCHEDIT, SKETCHCLOSE, CONVERTEDGES (model kenarını taslağa alma), CONSTRUCTION (yardımcı çizgi), PLANE (yeni düzlem), PARAMETERS (ölçü adları ve formüller) · taslağa çift tık açar"],
+  ["Montaj", "ASSEMBLY (MONTAJ: modeli montajın ilk parçası yapar), NEWPART (YENIPARCA), INSERTPART (PARCAEKLE: kopya veya dosyadan), EDITPART / CLOSEPART (parçayı aç / montaja dön; bileşene çift tıklamak da açar), MATE (ILISKI: çakışık, eş merkezli, mesafe, açı, paralel, dik, teğet, kilitle), DRAGPART (PARCATASI: fareyle taşı, Shift ile döndür; komutsuz Alt+sürükle), FIXCOMPONENT (SABITLE), COMPONENTPATTERN, INTERFERE (GIRISIM), EXPLODEVIEW (PATLAT), ASMLIST (parça sayıları ve kütle), PARTSLIST (2B parça listesi tablosu)"],
+  ["3B", "BOX, CYLINDER, SPHERE, CONE, TORUS, WEDGE, EXTRUDE (EXT), REVOLVE (REV), UNION (UNI), SUBTRACT (SU), INTERSECT (IN), EXTRUDECUT, REVOLVECUT, SWEEP, SWEEPCUT, LOFT, LOFTCUT, RIB, HELIX, SPRING, FILLETEDGE, CHAMFEREDGE, HOLE, SHELL, DRAFT, MOVEFACE (yüzü it/çek), DELETEFACE, SPLITBODY, SCALEBODY, LINEARPATTERN, CIRCULARPATTERN, CURVEPATTERN, POINTPATTERN, MIRRORFEATURE, MEASURE3D, SECTION3D, PATTERN3D, MOVE3D, ROTATE3D, MIRROR3D, MASSPROP"],
+  ["Yüzey", "SURFEXTRUDE, SURFREVOLVE, SURFSWEEP, SURFLOFT, SURFPATCH (YAMA: kenar halkasını kapatır), SURFOFFSET, SURFTRIM (tıklanan taraf kalır; katıyı da yüzeyle böler), SURFKNIT (dikme; kapanınca katı olur), THICKEN (KALINLASTIR) · LOFT kılavuz eğri de sorar"],
+  ["Sac ve çeşitler", "SHEETBASE (SAC: kapalı taslak düz, açık taslak bükümlü sac), SHEETFLANGE (SACBUK: kenar bükme), SHEETFLAT (ACINIM: 2B çizime veya modelde), CONFIGS (CESITLER: aynı parçanın farklı ölçüleri)"],
+  ["Dosya", "NEW, OPEN, QSAVE, SAVEAS, PROJECTS, IMPORT, EXPORTDWG (DWG), EXPORTDXF (DXF), EXPORTSTEP (STEP), EXPORTSTL (STL), EXPORTIGES, EXPORT (biçim ve sürüm seçerek kaydet: DWG, DXF R12-2018, DWT, PLT, SVG, BREP, 3MF, OBJ, PLY, GLB), MESHTOSOLID (mesh'i katıya çevir) · dosyaları pencereye sürükleyip bırakabilirsiniz"],
   ["Görünüm", "ZOOM (Z: kapsam, önceki, nesne, merkez, ölçek), VIEW (kayıtlı), UCS, VPORTS, LWDISPLAY, 2D, 3D, TOP/FRONT/RIGHT/ISO, VSWIRE, VSSHADED, VSEDGES, LAYER (LA)"],
   ["Koordinat", "x,y mutlak · @dx,dy göreli · @mesafe<açı kutupsal · x,y,z 3B · sayı = imleç yönünde mesafe · =12/7 hesap · <30 açı kilidi · FROM, M2P, END, MID, CEN, INT, TAN, PER... bir kezlik kenetleme · 'ZOOM gibi ' ile başlayan komut çalışan komutu bozmaz"],
   ["Araçlar", "DIST (DI), AREA (AA), ID, LIST (LI), CAL, UNITS, LIMITS, DSETTINGS (DS), PTYPE, AUDIT, SCRIPT"],
@@ -317,6 +323,8 @@ export const Dialogs = () => {
       {d === "attrs" && <AttrDialog />}
       {d === "sheetset" && <SheetSetDialog />}
       {d === "params" && <ParamDialog />}
+      {d === "export" && <ExportDialog />}
+      {d === "configs" && <ConfigDialog />}
       {d === "help" && <HelpDialog />}
       {d === "about" && <AboutDialog />}
     </Dialog>

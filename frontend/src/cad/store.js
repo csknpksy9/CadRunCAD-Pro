@@ -2,8 +2,10 @@ import { useSyncExternalStore } from "react";
 import { gctx, uid } from "./geom";
 import { idSet } from "./lookup";
 import { syncDims } from "./assoc";
-import { syncCons } from "./constrain";
+import { baseName, freshName, isPar, syncCons } from "./constrain";
 import { fieldValue } from "./fields";
+import { keepValues, solveSketches, valuesMoved } from "./solid";
+import { measured } from "./drive";
 import { settle, paperDims, enter, activeLayout, activeVp, layoutsOf, autoViewport, layoutSheet } from "./spaces";
 
 export const DEFAULT_LAYERS = [
@@ -36,7 +38,7 @@ let state = {
   osnap: true, ortho: false, grid: true, polar: false, snap: false, otrack: true, dyn: true, polarInc: 15,
   snaps: { end: true, mid: true, cen: true, quad: true, int: true, perp: true, tan: true, node: true, ins: true, ext: true, gcen: false, near: false, par: false },
   snapOnce: null, angleLock: null, removing: false,
-  bodies: [], buildErrors: [], building: false,
+  bodies: [], buildErrors: [], building: false, frames: {}, owners: {}, pick3d: [], before3d: null, hover3d: null, ghost: null, showPlanes: true, paths: {}, cells: null, drag3d: null, section: null, live: null, built: null, explode: 0, mates: {}, freedom: null, inserting: null,
   log: [{ t: "OpenCAD Pro hazır. Komut yazın veya menüden seçin (YARDIM için ?).", k: "info" }],
   prompt: null,
   activeCmd: null,
@@ -66,16 +68,39 @@ export function setState(patch) {
   gctx.prec = state.doc.settings.dimprec ?? 2;
   subs.forEach((f) => f());
 }
+// The ribbon that goes with the 3D view: an assembly keeps its own
+export const tab3d = (s = state) => (s.ribbon === "yuzey" ? "yuzey" : s.ribbon === "montaj" && s.doc.features.some((f) => f.type === "component") ? "montaj" : "3b");
 export const subscribe = (f) => { subs.add(f); return () => subs.delete(f); };
 export const useStore = (sel) => useSyncExternalStore(subscribe, () => sel(state));
 
 const onLocked = (doc) => (e) => !!layerOf(doc, e.layer).locked;
+// In a sketch a new dimension holds its value from the start
+const HELD = new Set(["linear", "aligned", "radius", "diameter", "angular"]);
+function holdDims(prev, doc) {
+  if (doc.space?.kind !== "sketch" || doc.entities.length <= prev.length || doc.entities.length > prev.length + 50) return doc;
+  const old = new Set(prev.map((e) => e.id));
+  let d = doc;
+  for (const e of doc.entities) if (e.type === "dim" && !old.has(e.id) && !isPar(e) && HELD.has(e.kind)) {
+    const v = measured(e), near = +v.toFixed(4), par = { name: freshName(d, baseName(e)), expr: String(Math.abs(v - near) < 1e-7 ? near : +v.toFixed(9)) };
+    d = { ...d, entities: d.entities.map((x) => (x.id === e.id ? { ...x, par } : x)) };
+  }
+  return d;
+}
 // One step of the undo history. An edit that the constraints of the drawing do not allow is refused, and its reason returned.
 export function commit(fn) {
   let doc = fn(state.doc);
   const prev = state.doc.entities, same = (doc.space?.id || doc.space?.name) === (state.doc.space?.id || state.doc.space?.name);
   let entities = doc.entities;
-  if (same) { if (doc.space?.kind === "layout") entities = paperDims(prev, settle(prev, entities)); const r = syncCons(state.doc, entities === doc.entities ? doc : { ...doc, entities }, state.activeCmd, onLocked(doc)); if (r.error) { log(r.error, "err"); return r.error; } doc = r.doc; entities = syncDims(prev, doc.entities); }
+  if (same) {
+    if (doc.space?.kind === "layout") entities = paperDims(prev, settle(prev, entities));
+    const cur = entities === doc.entities ? doc : { ...doc, entities }, held = holdDims(prev, cur);
+    let r = syncCons(state.doc, held, state.activeCmd, onLocked(doc));
+    if (r.error && held !== cur) { r = syncCons(state.doc, cur, state.activeCmd, onLocked(doc)); if (!r.error) log("Bu ölçü zaten belirli; yalnızca bilgi olarak eklendi", "warn"); }
+    if (r.error) { log(r.error, "err"); return r.error; }
+    doc = r.doc; entities = syncDims(prev, doc.entities);
+  }
+  if (doc !== state.doc) { doc = keepValues(state.doc, entities === doc.entities ? doc : { ...doc, entities }); entities = doc.entities; }
+  if (valuesMoved(state.doc, doc)) { const r = solveSketches(doc, onLocked(doc)); if (r.error) { log(r.error, "err"); return r.error; } doc = r.doc; }
   past.push(state.doc);
   if (past.length > 200) past.shift();
   future.length = 0;
@@ -102,7 +127,7 @@ export function redo() {
 }
 export function resetDoc(doc) {
   past.length = 0; future.length = 0;
-  setState({ doc: { ...newDoc(), ...doc }, selection: [], selectedFeature: null, selectedBody: null, dirty: false, opened: uid("d") });
+  setState({ doc: { ...newDoc(), ...doc }, selection: [], selectedFeature: null, selectedBody: null, pick3d: [], ghost: null, dirty: false, opened: uid("d") });
 }
 
 export function log(t, k = "info") {
@@ -151,7 +176,7 @@ export function switchTab(id) {
   parked[state.activeTab] = { doc: state.doc, past: [...past], future: [...future] };
   const p = parked[id] || { doc: newDoc(), past: [], future: [] };
   past.length = 0; future.length = 0; past.push(...p.past); future.push(...p.future);
-  setState({ doc: p.doc, activeTab: id, selection: [], tabs: state.tabs.map((t) => (t.id === state.activeTab ? { ...t, name: state.doc.name } : t)), zoomFit2d: Date.now(), opened: id });
+  setState({ doc: p.doc, activeTab: id, selection: [], pick3d: [], selectedFeature: null, ghost: null, tabs: state.tabs.map((t) => (t.id === state.activeTab ? { ...t, name: state.doc.name } : t)), zoomFit2d: Date.now(), opened: id });
 }
 export const tabDoc = (id) => (id === state.activeTab ? state.doc : parked[id]?.doc);
 export function newTab() {

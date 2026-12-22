@@ -4,6 +4,7 @@ import { register, run } from "./engine";
 import { getState, setState, setEntities, log, runtime } from "./store";
 import { uid, add, sub, mul, dot, dist, norm, perp, polar, segs, distToSeg, distToArc, gctx } from "./geom";
 import { FORMS } from "./symbols";
+import { billOf } from "./commandsAsm";
 import { parseTol } from "./dims";
 import { fit } from "./iso286";
 
@@ -138,9 +139,10 @@ register("BREAKLINE", function* () {
 register("PARTSLIST", function* () {
   const items = new Map();
   doc().entities.filter((e) => e.type === "sym" && e.kind === "balloon").forEach((e) => { if (!items.has(e.text) || e.name) items.set(e.text, e); });
-  if (!items.size) return log("Önce BALLOON ile parça numaraları ekleyin", "warn");
+  const asm = !items.size && doc().parts ? billOf(doc(), getState().bodies) : [];
+  if (!items.size && !asm.length) return log("Önce BALLOON ile parça numaraları ekleyin", "warn");
   const list = [...items.values()].sort((a, b) => String(a.text).localeCompare(String(b.text), "tr", { numeric: true }));
-  const cells = [["Poz", "Adet", "Tanım", "Parça / standart no", "Malzeme"], ...list.map((e) => [e.text, e.qty || "1", e.name || "", e.ref || "", e.material || ""])];
+  const cells = [["Poz", "Adet", "Tanım", "Parça / standart no", "Malzeme"], ...asm.map((r, i) => [String(i + 1), String(r.n), r.name, "", r.material]), ...list.map((e) => [e.text, e.qty || "1", e.name || "", e.ref || "", e.material || ""])];
   const h = doc().settings.textH, make = (p) => mk({ type: "table", anno: true, p, rows: cells.length, cols: 5, cw: 36, cws: [12, 14, 64, 50, 40], rh: h * 2.8, h, cells, layer: annoLayer() });
   const p = yield* pt("Parça listesinin sol üst köşesi", { preview: (c) => [make(c)] });
   if (p) addEnts(make(p));

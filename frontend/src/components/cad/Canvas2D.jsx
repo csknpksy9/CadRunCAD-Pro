@@ -156,6 +156,14 @@ export const Canvas2D = () => {
         ctx.strokeStyle = "#3a2226"; ctx.beginPath(); line([x0, 0], [x1, 0]); ctx.stroke();
         ctx.strokeStyle = "#1f3a26"; ctx.beginPath(); line([0, y0], [0, y1]); ctx.stroke();
       }
+      if (doc.space?.kind === "sketch" && s.ghost?.id === doc.space.id) { // the model behind the sketch; edges in its plane stand out
+        ctx.lineWidth = 1;
+        for (const on of [false, true]) {
+          ctx.strokeStyle = on ? "#6D87A8" : "#2C3747"; ctx.beginPath();
+          for (const g of s.ghost.edges) if (g.on === on) g.pts.forEach((p, i) => (i ? ctx.lineTo : ctx.moveTo).apply(ctx, v.toS(p)));
+          ctx.stroke();
+        }
+      }
       const a = v.toW(0, H), b = v.toW(W, 0), win = [a[0], a[1], b[0], b[1]];
       if (doc.space?.kind !== "vp") for (const e of around(doc.entities, win)) {
         if (sel.has(e.id) || !layerShown(layerOf(doc, e.layer)) || !inWindow(e, win)) continue;
@@ -204,7 +212,7 @@ export const Canvas2D = () => {
         S.views[S.key] = [S.cx, S.cy, S.scale]; S.key = key; S.acq = [];
         if (S.views[key]) [S.cx, S.cy, S.scale] = S.views[key]; else return fit();
       }
-      const v = view(), sig = [doc.entities, doc.model, doc.layouts, doc.layers, doc.blocks, doc.settings, doc.sheet, doc.name, doc.ltypes, doc.ucs, doc.space, s.selection, !s.selection.length || !s.prompt, s.grid, s.lwDisplay, s.regen, S.cx, S.cy, S.scale, W, H, dpr, runtime.fonts];
+      const v = view(), sig = [doc.entities, doc.model, doc.layouts, doc.layers, doc.blocks, doc.settings, doc.sheet, doc.name, doc.ltypes, doc.ucs, doc.space, s.ghost, s.selection, !s.selection.length || !s.prompt, s.grid, s.lwDisplay, s.regen, S.cx, S.cy, S.scale, W, H, dpr, runtime.fonts];
       if (!S.still || !S.sig || sig.some((x, i) => x !== S.sig[i])) {
         S.still = S.still || document.createElement("canvas");
         if (S.still.width !== canvas.width || S.still.height !== canvas.height) { S.still.width = canvas.width; S.still.height = canvas.height; }
@@ -218,6 +226,10 @@ export const Canvas2D = () => {
       const hov = S.hover && !s.selection.includes(S.hover) && entById(doc.entities, S.hover);
       if (hov) drawEntity(ctx, v, doc, hov, { width: 2.5, outline: true });
       const pr = s.prompt;
+      if (pr?.kind === "ghost" && s.ghost) for (const [g, col] of [...s.ghost.edges.filter((q) => (s.ghostSel || []).some((r) => r.e && r.i === q.ref.i && r.e.join() === q.ref.e.join())).map((q) => [q, "#BF8CFF"]), [S.ghostHover, "#00E5FF"]]) {
+        if (!g) continue;
+        ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.beginPath(); g.pts.forEach((p, i) => (i ? ctx.lineTo : ctx.moveTo).apply(ctx, v.toS(p))); ctx.stroke();
+      }
       if (pr?.preview && S.mouse) {
         try { const scaled = doc.entities.some((e) => e.vs); const L = pr.preview(S.world) || [], step = Math.ceil(L.length / 4000); for (let i = 0; i < L.length; i += step) { const q = L[i];  const e = scaled && q.type === "dim" ? previewDim(q, doc.entities) : q; drawEntity(ctx, v, doc, { layer: doc.currentLayer, ...e }, { color: ink, dash: e.ltype ? [6, 4] : [] }); } } catch (err) { /* preview of incomplete geometry */ }
       }
@@ -282,8 +294,9 @@ export const Canvas2D = () => {
         S.cx = g.W / 2; S.cy = g.H / 2; S.scale = Math.min(CW / g.W, CH / g.H) * 0.94;
         return redraw();
       }
-      if (!ents.length) { S.cx = 100; S.cy = 60; S.scale = Math.max(0.5, canvas.clientWidth / 300); return redraw(); }
-      const b = bbox(ents.flatMap((e) => { const q = boxOf(e); return [[q[0], q[1]], [q[2], q[3]]]; }).filter((p) => isFinite(p[0]) && Math.abs(p[0]) < 1e7));
+      const back = getState().ghost?.id === doc.space?.id && doc.space ? getState().ghost.edges.flatMap((g) => g.pts) : [];
+      if (!ents.some((e) => !e.org) && !back.length) { if (doc.space?.kind === "sketch") { S.cx = 0; S.cy = 0; S.scale = Math.max(0.5, canvas.clientWidth / 300); return redraw(); } S.cx = 100; S.cy = 60; S.scale = Math.max(0.5, canvas.clientWidth / 300); return redraw(); }
+      const b = bbox([...back, ...ents.flatMap((e) => { const q = boxOf(e); return [[q[0], q[1]], [q[2], q[3]]]; })].filter((p) => isFinite(p[0]) && Math.abs(p[0]) < 1e7));
       S.cx = (b[0] + b[2]) / 2; S.cy = (b[1] + b[3]) / 2;
       S.scale = Math.min(canvas.clientWidth / Math.max(b[2] - b[0], 1e-3), canvas.clientHeight / Math.max(b[3] - b[1], 1e-3)) * 0.85;
       redraw();
@@ -339,6 +352,14 @@ export const Canvas2D = () => {
     };
     const under = (w) => { const tol = 7 / view().scale; return usable(getState().doc, aroundPoint(getState().doc.entities, w, tol)).filter((e) => { const b = boxOf(e); return (endless(e) || (w[0] >= b[0] - tol && w[0] <= b[2] + tol && w[1] >= b[1] - tol && w[1] <= b[3] + tol)) && hitDist(e, w) <= tol; }); };
 
+    const nearGhost = (w) => {
+      const tol = 8 / view().scale; let best = null, bd = tol;
+      for (const g of getState().ghost?.edges || []) for (let i = 1; i < g.pts.length; i++) {
+        const a = g.pts[i - 1], u = sub(g.pts[i], a), k = Math.max(0, Math.min(1, dot(sub(w, a), u) / (dot(u, u) || 1))), d = dist(w, add(a, mul(u, k))) + (g.on ? 0 : tol * 0.2);
+        if (d < bd) { bd = d; best = g; }
+      }
+      return best;
+    };
     const local = (ev) => { const r = canvas.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; };
 
     // Resting on a snap point for a moment marks it for tracking; resting on it again lets it go.
@@ -363,7 +384,8 @@ export const Canvas2D = () => {
       const r = wantsPoint ? computeSnap(s.doc, raw, view(), pr, s, S) : { p: raw };
       S.world = r.p; S.snap = r.snap || null; S.lines = r.lines || [];
       acquire(s, wantsPoint);
-      S.hover = !wantsPoint && !S.win && !S.pan ? pickEnt(raw)?.id || null : null;
+      S.ghostHover = pr?.kind === "ghost" ? nearGhost(raw) : null;
+      S.hover = pr?.kind !== "ghost" && !wantsPoint && !S.win && !S.pan ? pickEnt(raw)?.id || null : null;
       setCursor(S.world);
       redraw();
     };
@@ -391,6 +413,7 @@ export const Canvas2D = () => {
         return respond(pr.kind === "point3d" ? { type: "point3d", p: [...S.world, 0] } : { type: "point", p: S.world });
       }
       if (pr?.kind === "entity") { const e = pickEnt(w, pr.locked); if (e) respond({ type: "entity", id: e.id, p: w, shift: ev.shiftKey }); return; }
+      if (pr?.kind === "ghost") { const g = nearGhost(w); if (g) respond({ type: "ghost", ref: g.ref }); return; }
       if (pr && pr.kind !== "select") return;
       if (S.win) return finishWindow(m);
       if (!pr && ev.detail > 1 && s.selection.length) return; // the second press of a double click is no grip
