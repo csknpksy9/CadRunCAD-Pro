@@ -3,6 +3,7 @@ import { eff, polyArea, pointInPoly, bbox, polySegs, bulgeOf, distToSeg, distToA
   add, sub, mul, dot, cross, dist, norm, perp, ang, polar, normA, span, angleIn, TAU, EPS,
   segs, segInter, entInter, uid, samplePts, isClosed, circleFrom3, expandInsert, tableLines, tableTexts,
 } from "./geom";
+import { trimPath, breakPath, cutInfinite, endPiece, withEndPiece, faceAt } from "./paths";
 import { annoGeom, isAnno, arrowPoly } from "./symbols";
 
 const base = (e) => ({ layer: e.layer, color: e.color, ...(e.lw ? { lw: e.lw } : {}), ...(e.ltype ? { ltype: e.ltype } : {}) });
@@ -36,15 +37,9 @@ function cutsOn(e, others) {
 }
 
 export function trimEnt(e, pick, all) {
-  if (e.type === "polyline") {
-    const parts = explodeEnt(e);
-    let best = 0, bd = Infinity;
-    parts.forEach((p, i) => { const d = Math.min(...segs(p).map((s) => (s.t === "line" ? distToSeg(pick, s.a, s.b) : distToArc(pick, s)))); if (d < bd) { bd = d; best = i; } });
-    const others = [...all.filter((o) => o.id !== e.id), ...parts.filter((_, i) => i !== best)];
-    const res = trimEnt(parts[best], pick, others);
-    return res && [...parts.filter((_, i) => i !== best), ...res];
-  }
+  if (["polyline", "ellipse", "spline"].includes(e.type)) return trimPath(e, pick, all.filter((o) => o.id !== e.id));
   const cuts = cutsOn(e, all);
+  if (e.type === "xline" || e.type === "ray") { const T = (p) => dot(sub(p, e.p), e.dir); return cutInfinite(e, cuts.map(T), T(pick)); }
   if (e.type === "line") {
     const tp = lineT(e, pick);
     const ts = cuts.map((p) => lineT(e, p)).filter((t) => t > 1e-7 && t < 1 - 1e-7);
@@ -77,6 +72,10 @@ export function trimEnt(e, pick, all) {
 
 export function extendEnt(e, pick, all) {
   const others = all.filter((o) => o.id !== e.id);
+  if (e.type === "polyline" && !e.closed) {
+    const n = e.pts.length, atEnd = dist(pick, e.pts[n - 1]) < dist(pick, e.pts[0]), res = extendEnt(endPiece(e, atEnd), e.pts[atEnd ? n - 1 : 0], others);
+    return res && withEndPiece(e, atEnd, res);
+  }
   if (e.type === "line") {
     const atEnd = dist(pick, e.p2) < dist(pick, e.p1);
     const ray = { t: "line", a: e.p1, b: e.p2 };
@@ -279,7 +278,11 @@ export function breakEnt(e, p1, p2) {
     if (b < S - 1e-7) out.push({ ...e, id: uid(), a0: e.a0 + b });
     return out;
   }
-  if (e.type === "polyline") return explodeEnt(e);
+  if (["polyline", "ellipse", "spline"].includes(e.type)) return breakPath(e, p1, p2);
+  if (e.type === "xline" || e.type === "ray") {
+    const T = [p1, p2].map((p) => dot(sub(p, e.p), e.dir)), [a, b] = T.sort((x, y) => x - y);
+    return cutInfinite(e, b - a < 1e-7 ? [a] : [a, b], (a + b) / 2);
+  }
   return null;
 }
 
@@ -364,6 +367,8 @@ export function closedLoops(ents) {
 
 // Smallest closed area around a point: { loops, ids } with the islands inside it, or null.
 export function boundaryAt(pt, ents) {
+  const face = faceAt(pt, ents);
+  if (face) return face;
   const all = closedLoops(ents).map((pts) => ({ pts, ids: pts.ids, a: Math.abs(polyArea(pts)), b: bbox(pts) }));
   const outer = all.filter((x) => pointInPoly(pt, x.pts)).sort((a, b) => a.a - b.a)[0];
   if (!outer) return null;

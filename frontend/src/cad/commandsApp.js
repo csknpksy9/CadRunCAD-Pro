@@ -1,7 +1,7 @@
 // Application-level commands (file, view, settings) and the background 3D rebuild loop.
 import axios from "axios";
 import { register, run } from "./engine";
-import { getState, setState, subscribe, log, resetDoc, newDoc, runtime, newTab } from "./store";
+import { getState, setState, subscribe, log, resetDoc, newDoc, runtime, newTab, selectable } from "./store";
 import { API, exportSolid, exportDXF, importFile, pickFile, IMPORT_ACCEPT, download, projectData, saveCloud } from "./io";
 import "./commands2d";
 import "./commands3d";
@@ -58,9 +58,9 @@ register("ZOOM", function* () {
 }, { alias: ["Z"] });
 register("ZE", () => setState(getState().mode === "3d" ? { zoomFit3d: Date.now() } : { zoomFit2d: Date.now() }), { alias: ["ZOOMEXTENTS"] });
 register("REGEN", () => setState({ regen: Date.now() }), { alias: ["RE"] });
-register("SELECTALL", () => setState({ selection: getState().doc.entities.map((e) => e.id) }), { alias: ["AI_SELALL"] });
+register("SELECTALL", () => setState({ selection: selectable().map((e) => e.id) }), { alias: ["AI_SELALL"] });
 const view = (v) => () => setState({ mode: "3d", viewReq: { v, t: Date.now() } });
-[["TOP", "top"], ["BOTTOM", "bottom"], ["FRONT", "front"], ["BACK", "back"], ["LEFT", "left"], ["RIGHT", "right"], ["SWISO", "iso"], ["SEISO", "iso2"]].forEach(([n, v]) => register(`-VIEW${n}`, view(v), { alias: [n === "SWISO" ? "ISO" : `VIEW${n}`] }));
+[["TOP", "top"], ["BOTTOM", "bottom"], ["FRONT", "front"], ["BACK", "back"], ["LEFT", "left"], ["RIGHT", "right"], ["SWISO", "iso"], ["SEISO", "iso2"]].forEach(([n, v]) => register(`-VIEW${n}`, view(v), { alias: [`VIEW${n}`, ...(n === "SWISO" ? ["ISO"] : [])] }));
 register("VSWIRE", () => setState({ visual: "wire", mode: "3d" }), { alias: ["WIREFRAME", "TELKAFES"] });
 register("VSSHADED", () => setState({ visual: "shaded", mode: "3d" }), { alias: ["SHADED", "GOLGELI"] });
 register("VSEDGES", () => setState({ visual: "shadedEdges", mode: "3d" }), { alias: ["SHADEDEDGES"] });

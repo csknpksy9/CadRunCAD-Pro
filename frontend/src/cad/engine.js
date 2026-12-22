@@ -103,7 +103,7 @@ export function parsePointText(t, base) {
 
 // Text typed into the command line while a prompt is active (or a new command when idle).
 export function submitText(raw) {
-  const t = raw.trim();
+  let t = raw.trim();
   const pr = getState().prompt;
   if (!gen || !pr) {
     if (!t) { if (lastCmd) run(lastCmd); return; }
@@ -113,8 +113,11 @@ export function submitText(raw) {
   if (pr.kind === "text") return respond({ type: "text", s: raw });
   if (!t && pr.kind === "select") return respond({ type: "select", ids: getState().selection, win: getState().selWin });
   if (!t) return respond({ type: "enter" });
+  if (pr.kind === "number" || (pr.kind === "dist" && !pr.base)) t = t.replace(/^([-+]?\d*),(\d+)$/, "$1.$2");
   const opt = (pr.options || []).find((o) => o.key.toUpperCase() === t.toUpperCase() || o.label.toUpperCase() === t.toUpperCase());
   if (opt) return respond({ type: "keyword", key: opt.key });
+  // where an angle or radius may be typed, a plain number is that value and not a distance towards the cursor
+  if (pr.acceptNumber && reNum.test(t)) return respond({ type: "number", v: +t });
   if (pr.kind === "point" || pr.kind === "point3d") {
     const pt = parsePointText(t, pr.base);
     if (pt) return respond(pr.kind === "point3d" ? { type: "point3d", p: [...pt.p, pt.z ?? 0] } : { type: "point", p: pt.p });
@@ -124,7 +127,6 @@ export function submitText(raw) {
       if (!d[0] && !d[1]) d = [1, 0];
       return respond({ type: "point", p: add(pr.base, mul(d, +t)) });
     }
-    if (reNum.test(t) && pr.acceptNumber) return respond({ type: "number", v: +t });
   }
   if ((pr.kind === "number" || pr.kind === "dist") && reNum.test(t)) return respond({ type: "number", v: +t });
   if (pr.kind === "dist") { const pt = parsePointText(t, pr.base); if (pt && pr.base) return respond({ type: "number", v: dist(pt.p, pr.base) }); }

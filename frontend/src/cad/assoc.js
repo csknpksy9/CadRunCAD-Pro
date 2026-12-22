@@ -1,17 +1,24 @@
 // Associative dimensions and hatches. Each dimension remembers which entity points it measures and follows them on every edit.
 import { boundaryAt } from "./modify";
-import { bbox, samplePts, snapPoints, dist, add, sub, polar, ang } from "./geom";
+import { polySegs, bbox, samplePts, snapPoints, dist, add, sub, polar, ang } from "./geom";
 import { linearDir } from "./dims";
 
 const SOURCES = new Set(["line", "polyline", "circle", "arc", "ellipse", "spline", "point", "insert", "table"]);
 const KEYS = { linear: ["p1", "p2"], aligned: ["p1", "p2"], angular: ["c", "p1", "p2"] };
+// The circle or arc a radial dimension measures; pc is the piece number on a polyline.
+const round = (e, pc) => (pc == null ? e : e && polySegs(e)[pc]);
 const same = (a, b) => dist(a, b) < 1e-6;
 const at = (e, i) => snapPoints(e)[i]?.p;
 
 function findRefs(d, ents) {
   if (d.r != null && d.c) {
     const s = ents.find((e) => (e.type === "circle" || e.type === "arc") && same(e.c, d.c) && Math.abs(e.r - d.r) < 1e-6 && (d.kind !== "arclen" || (e.type === "arc" && same(polar(e.c, e.r, e.a0), polar(d.c, d.r, d.a0)))));
-    return s ? { src: s.id } : {};
+    if (s) return { src: s.id };
+    for (const e of ents) if (e.type === "polyline" && e.bulges) {
+      const pc = polySegs(e).findIndex((q) => q.t === "arc" && same(q.c, d.c) && Math.abs(q.r - d.r) < 1e-6);
+      if (pc >= 0) return { src: e.id, pc };
+    }
+    return {};
   }
   const ref = {}, keys = KEYS[d.kind] || [];
   for (const e of ents) {
@@ -31,8 +38,8 @@ function findRefs(d, ents) {
 function follow(d, prevDim, prev, next) {
   const n = { ...d }, ref = d.ref;
   if (ref.src) {
-    const s = next.get(ref.src), o = prev.get(ref.src);
-    if (!s) return { ...d, ref: {} };
+    const s = round(next.get(ref.src), ref.pc), o = next.get(ref.src) === prev.get(ref.src) ? s : round(prev.get(ref.src), ref.pc);
+    if (!s || s.r == null) return { ...d, ref: {} };
     if (s === o || !o || !same(o.c, prevDim.c) || Math.abs(o.r - prevDim.r) > 1e-6) return d;
     const dr = s.r - d.r;
     n.off = polar(s.c, Math.max(dist(d.off, d.c) + dr, 1e-6), ang(d.c, d.off));

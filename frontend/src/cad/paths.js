@@ -1,0 +1,192 @@
+// Work along lines, arcs, polylines and curves by position: cutting, extending, measuring, and finding the area around a point.
+import { add, sub, mul, dot, dist, norm, ang, polar, normA, span, uid, TAU, polySegs, bulgeOf, segs, segInter, samplePts, isClosed, distToSeg, distToArc, polyArea, pointInPoly, bbox } from "./geom";
+
+const lerp = (a, b, t) => add(a, mul(sub(b, a), t));
+export const segDist = (p, s) => (s.t === "line" ? distToSeg(p, s.a, s.b) : distToArc(p, s));
+export const segLen = (s) => (s.t === "line" ? dist(s.a, s.b) : s.r * (s.full ? TAU : span(s.a0, s.a1)));
+
+// Ellipses and splines are cut as fine polylines; polylines pass through unchanged.
+export function curveAsPoly(e) {
+  if (e.type === "polyline") return e;
+  const { c, rx, ry, rot, ...rest } = e, closed = isClosed(e), pts = samplePts(e);
+  return { ...rest, type: "polyline", closed, pts: closed ? pts.slice(0, -1) : pts };
+}
+
+const segT = (s, p) => {
+  if (s.t === "line") { const d = sub(s.b, s.a); return Math.max(0, Math.min(1, dot(sub(p, s.a), d) / (dot(d, d) || 1))); }
+  const S = s.full ? TAU : span(s.a0, s.a1), a = normA(ang(s.c, p) - s.a0), t = a > S ? (a - S < TAU - a ? 1 : 0) : a / S;
+  return s.cw ? 1 - t : t;
+};
+const pointAt = (s, t) => (s.t === "line" ? lerp(s.a, s.b, t) : polar(s.c, s.r, s.cw ? s.a1 - t * span(s.a0, s.a1) : s.a0 + t * (s.full ? TAU : span(s.a0, s.a1))));
+const clip = (s, t0, t1) => {
+  if (s.t === "line") return { ...s, p1: pointAt(s, t0), p2: pointAt(s, t1) };
+  const S = span(s.a0, s.a1);
+  return { ...s, p1: pointAt(s, t0), p2: pointAt(s, t1), ...(s.cw ? { a0: s.a1 - t1 * S, a1: s.a1 - t0 * S } : { a0: s.a0 + t0 * S, a1: s.a0 + t1 * S }) };
+};
+const nearest = (S, p) => S.reduce((b, s, i) => (segDist(p, s) < segDist(p, S[b]) ? i : b), 0);
+// Position on a polyline: piece number plus the fraction of that piece.
+export const paramOf = (e, p) => { const S = polySegs(e), i = nearest(S, p); return i + segT(S[i], p); };
+
+// Open polyline between two positions; on a closed one u1 may run past the start (u1 up to 2n).
+export function subPath(e, u0, u1) {
+  const S = polySegs(e), n = S.length, out = [];
+  for (let i = Math.floor(u0 + 1e-9); i < u1 - 1e-9; i++) out.push(clip(S[i % n], Math.max(0, u0 - i), Math.min(1, u1 - i)));
+  if (!out.length) return null;
+  const bulges = out.map(bulgeOf);
+  return { ...e, id: uid(), closed: false, pts: [out[0].p1, ...out.map((s) => s.p2)], bulges: bulges.some((b) => b) ? bulges : undefined };
+}
+
+// Removes the piece of a polyline or curve around the picked point, up to the nearest crossings.
+export function trimPath(ent, pick, others) {
+  const e = curveAsPoly(ent), S = polySegs(e), n = S.length, u = paramOf(e, pick), cuts = [];
+  S.forEach((s, i) => {
+    for (const o of others) for (const q of segs(o)) for (const p of segInter(s, q)) cuts.push(i + segT(s, p));
+    for (let j = i + 2; j < n; j++) if (!(e.closed && i === 0 && j === n - 1)) for (const p of segInter(s, S[j])) cuts.push(i + segT(s, p), j + segT(S[j], p));
+  });
+  const T = [...new Set(cuts.map((c) => +(c % (e.closed ? n : Infinity)).toFixed(9)))].sort((a, b) => a - b);
+  // nothing crosses it: only the picked straight or arc piece goes
+  if (!T.length) { if (ent.type !== "polyline") return []; T.push(Math.min(Math.floor(u), n - 1), (Math.min(Math.floor(u), n - 1) + 1) % (e.closed ? n : Infinity)); T.sort((a, b) => a - b); }
+  if (e.closed) {
+    if (T.length < 2) return null;
+    const lo = Math.max(...T.filter((t) => t <= u), -Infinity), hi = Math.min(...T.filter((t) => t > u), Infinity);
+    const from = hi === Infinity ? T[0] : hi, to = lo === -Infinity ? T[T.length - 1] : lo;
+    return [subPath(e, from, to > from ? to : to + n)].filter(Boolean);
+  }
+  const lo = Math.max(0, ...T.filter((t) => t <= u)), hi = Math.min(n, ...T.filter((t) => t > u));
+  return [subPath(e, 0, lo), subPath(e, hi, n)].filter(Boolean);
+}
+
+export function breakPath(ent, p1, p2) {
+  const e = curveAsPoly(ent), n = polySegs(e).length, a = paramOf(e, p1), b = paramOf(e, p2);
+  if (e.closed) return [subPath(e, b, a > b + 1e-9 ? a : a + n)].filter(Boolean);
+  return [subPath(e, 0, Math.min(a, b)), subPath(e, Math.max(a, b), n)].filter(Boolean);
+}
+
+// Lines without an end (construction lines, rays): cut at the crossings around the pick, or at two given points.
+export function cutInfinite(e, ts, tp) {
+  const at = (t) => add(e.p, mul(e.dir, t)), base = { layer: e.layer, color: e.color, ...(e.lw ? { lw: e.lw } : {}), ...(e.ltype ? { ltype: e.ltype } : {}) };
+  const ok = e.type === "ray" ? ts.filter((t) => t > 1e-9) : ts, lo = Math.max(...ok.filter((t) => t <= tp), -Infinity), hi = Math.min(...ok.filter((t) => t >= tp), Infinity), out = [];
+  if (lo > -Infinity) out.push(e.type === "ray" ? { ...base, id: uid(), type: "line", p1: e.p, p2: at(lo) } : { ...base, id: uid(), type: "ray", p: at(lo), dir: mul(e.dir, -1) });
+  if (hi < Infinity) out.push({ ...base, id: uid(), type: "ray", p: at(hi), dir: e.dir });
+  return out;
+}
+
+// The end piece of an open polyline as a line or arc of its own, and the polyline with that piece replaced.
+export function endPiece(e, atEnd) {
+  const S = polySegs(e), s = S[atEnd ? S.length - 1 : 0];
+  return s.t === "line" ? { id: e.id, type: "line", p1: s.p1, p2: s.p2 } : { id: e.id, type: "arc", c: s.c, r: s.r, a0: s.a0, a1: s.a1, cw: s.cw };
+}
+export function withEndPiece(e, atEnd, x) {
+  const pts = [...e.pts], bulges = e.pts.map((_, i) => e.bulges?.[i] || 0), i = atEnd ? pts.length - 2 : 0;
+  const [p1, p2] = x.type === "line" ? [x.p1, x.p2] : x.cw ? [polar(x.c, x.r, x.a1), polar(x.c, x.r, x.a0)] : [polar(x.c, x.r, x.a0), polar(x.c, x.r, x.a1)];
+  if (atEnd) pts[pts.length - 1] = p2; else pts[0] = p1;
+  bulges[i] = x.type === "line" ? 0 : bulgeOf({ ...x, t: "arc" });
+  return { ...e, pts, ...(bulges.some((b) => b) ? { bulges } : {}) };
+}
+// Open polyline brought to a new total length at one end.
+export function setPathLength(e, atEnd, L) {
+  const S = polySegs(e), n = S.length, total = S.reduce((a, s) => a + segLen(s), 0);
+  if (L >= total) {
+    const x = endPiece(e, atEnd), d = L - total;
+    if (x.type === "line") { const u = norm(sub(x.p2, x.p1)); return withEndPiece(e, atEnd, atEnd ? { ...x, p2: add(x.p2, mul(u, d)) } : { ...x, p1: sub(x.p1, mul(u, d)) }); }
+    const sweep = Math.min(d / x.r, TAU - 1e-3 - span(x.a0, x.a1));
+    return withEndPiece(e, atEnd, atEnd !== !!x.cw ? { ...x, a1: x.a1 + sweep } : { ...x, a0: x.a0 - sweep });
+  }
+  let left = atEnd ? L : total - L, i = 0;
+  while (i < n - 1 && left > segLen(S[i])) left -= segLen(S[i++]);
+  const u = i + left / (segLen(S[i]) || 1);
+  return { ...(atEnd ? subPath(e, 0, u) : subPath(e, u, n)), id: e.id };
+}
+
+// Points at equal steps along an entity, exact on lines and arcs. A closed entity starts with a point at its beginning.
+export function pointsAlong(e, step, count) {
+  const S = segs(e), L = S.reduce((a, s) => a + segLen(s), 0), closed = isClosed(e), d = count ? L / count : step, out = [];
+  let i = 0, acc = 0;
+  for (let k = closed && count ? 0 : 1; k * d < L - 1e-7 && out.length < 5000; k++) {
+    while (i < S.length - 1 && k * d > acc + segLen(S[i]) + 1e-9) acc += segLen(S[i++]);
+    out.push(pointAt(S[i], (k * d - acc) / (segLen(S[i]) || 1)));
+  }
+  return out;
+}
+
+// The line, arc or circle under a pick: polylines answer with the picked piece, tagged with its number.
+export function pieceAt(e, p) {
+  if (e.type !== "polyline") return e;
+  const S = polySegs(e), i = nearest(S, p), s = S[i];
+  return s.t === "line" ? { type: "line", p1: s.p1, p2: s.p2 } : { type: "arc", c: s.c, r: s.r, a0: s.a0, a1: s.a1 };
+}
+
+const FACE_TYPES = new Set(["line", "polyline", "arc", "circle", "ellipse", "spline", "xline", "ray"]);
+// Smallest area enclosed around a point by lines that may run past each other: { loops, ids } with the islands in it, or null.
+export function faceAt(pt, ents) {
+  const items = [];
+  for (const e of ents) if (FACE_TYPES.has(e.type)) for (const s of segs(e)) {
+    if (s.t === "line" && dist(s.a, s.b) < 1e-9) continue;
+    const box = s.t === "line" ? bbox([s.a, s.b]) : [s.c[0] - s.r, s.c[1] - s.r, s.c[0] + s.r, s.c[1] + s.r];
+    items.push({ s, id: e.id, box, cuts: s.full ? [0, 0.5, 1] : [0, 1] });
+  }
+  if (items.length > 6000) return null;
+  for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+    const a = items[i], b = items[j];
+    if (a.box[0] > b.box[2] + 1e-6 || b.box[0] > a.box[2] + 1e-6 || a.box[1] > b.box[3] + 1e-6 || b.box[1] > a.box[3] + 1e-6) continue;
+    for (const p of segInter(a.s, b.s)) { a.cuts.push(segT(a.s, p)); b.cuts.push(segT(b.s, p)); }
+  }
+  const nodes = [], grid = new Map(), G = 1e-4;
+  const nodeOf = (p) => {
+    const gx = Math.round(p[0] / G), gy = Math.round(p[1] / G);
+    for (let x = gx - 1; x <= gx + 1; x++) for (let y = gy - 1; y <= gy + 1; y++) { const k = grid.get(`${x},${y}`); if (k != null) return k; }
+    grid.set(`${gx},${gy}`, nodes.length);
+    return nodes.push({ p, out: [] }) - 1;
+  };
+  const half = [], seen = new Set();
+  for (const { s, id, cuts } of items) {
+    const T = cuts.sort((a, b) => a - b), L = segLen(s);
+    for (let i = 0; i < T.length - 1; i++) {
+      if ((T[i + 1] - T[i]) * L < G) continue;
+      const k = s.t === "line" ? 1 : Math.max(2, Math.ceil(((T[i + 1] - T[i]) * L) / s.r / 0.08)), pts = Array.from({ length: k + 1 }, (_, j) => pointAt(s, T[i] + ((T[i + 1] - T[i]) * j) / k));
+      const a = nodeOf(pts[0]), b = nodeOf(pts[k]), m = pointAt(s, (T[i] + T[i + 1]) / 2), key = `${Math.min(a, b)}|${Math.max(a, b)}|${nodeOf(m)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      pts[0] = nodes[a].p; pts[k] = nodes[b].p;
+      const h = half.length;
+      half.push({ a, b, pts, id, twin: h + 1 }, { a: b, b: a, pts: [...pts].reverse(), id, twin: h });
+      nodes[a].out.push(h); nodes[b].out.push(h + 1);
+    }
+  }
+  // loose ends enclose nothing
+  const queue = nodes.map((_, i) => i).filter((i) => nodes[i].out.length === 1);
+  while (queue.length) {
+    const v = nodes[queue.pop()];
+    if (v.out.length !== 1) continue;
+    const h = v.out[0], w = half[h].b;
+    v.out = []; half[h].dead = half[half[h].twin].dead = true;
+    nodes[w].out = nodes[w].out.filter((x) => x !== half[h].twin);
+    if (nodes[w].out.length === 1) queue.push(w);
+  }
+  nodes.forEach((v) => {
+    v.out.sort((x, y) => ang(v.p, half[x].pts[1]) - ang(v.p, half[y].pts[1]));
+    v.out.forEach((h, i) => (half[h].pos = i));
+  });
+  const faces = [];
+  half.forEach((h0, i0) => {
+    if (h0.dead || h0.face != null) return;
+    const pts = [], ids = new Set(), own = [];
+    for (let i = i0; half[i].face == null;) {
+      const h = half[i], v = nodes[h.b].out;
+      h.face = faces.length; ids.add(h.id); own.push(h.a);
+      for (let k = 0; k < h.pts.length - 1; k++) pts.push(h.pts[k]);
+      i = v[(half[h.twin].pos - 1 + v.length) % v.length];
+    }
+    faces.push({ pts, ids: [...ids], a: polyArea(pts), nodes: own });
+  });
+  const face = faces.filter((f) => f.a > 1e-9 && pointInPoly(pt, f.pts)).sort((a, b) => a.a - b.a)[0];
+  if (!face) return null;
+  const own = new Set(face.nodes), part = nodes.map((_, i) => i), root = (i) => { while (part[i] !== i) i = part[i] = part[part[i]]; return i; };
+  half.forEach((h) => { if (!h.dead) part[root(h.a)] = root(h.b); });
+  const home = root(face.nodes[0]);
+  const isles = faces.filter((f) => f.a < -1e-9 && root(f.nodes[0]) !== home && !own.has(f.nodes[0]) && pointInPoly(f.pts[0], face.pts));
+  const holes = isles.filter((f) => !isles.some((g) => g !== f && pointInPoly(f.pts[0], g.pts)));
+  // every loop starts at its lowest left corner, so that the same area always gives the same loop
+  const loop = (l) => { const k = l.reduce((b, p, i) => (p[0] < l[b][0] - 1e-7 || (Math.abs(p[0] - l[b][0]) < 1e-7 && p[1] < l[b][1]) ? i : b), 0); return [...l.slice(k), ...l.slice(0, k), l[k]]; };
+  return { loops: [face, ...holes].map((f) => loop(f.pts)), ids: [...new Set([face, ...holes].flatMap((f) => f.ids))] };
+}

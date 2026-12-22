@@ -91,6 +91,9 @@ export function log(t, k = "info") {
 export const layerOf = (doc, name) => doc.layers.find((l) => l.name === name) || doc.layers[0];
 export const entColor = (doc, e) => (e.color && e.color !== "BYLAYER" ? e.color : layerOf(doc, e.layer).color);
 
+// Objects the user can pick: on a visible, unlocked layer.
+export const selectable = () => state.doc.entities.filter((e) => { const l = layerOf(state.doc, e.layer); return l.on !== false && !l.locked; });
+
 export function expandGroups(ids) {
   const ents = state.doc.entities, set = new Set(ids);
   const groups = new Set(ents.filter((e) => set.has(e.id) && e.group).map((e) => e.group));

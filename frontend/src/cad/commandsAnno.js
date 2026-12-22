@@ -1,6 +1,7 @@
 // Annotate-tab commands: smart DIM, arc length, jogged, QDIM, DIMSPACE, DIMTEDIT, inspection, centerline,
 // text find/replace/scale/justify, multileader align, wipeout, data extraction.
 import { register } from "./engine";
+import { pieceAt } from "./paths";
 import { getState, setState, setEntities, log } from "./store";
 import { uid, add, sub, mul, dist, ang, polar, norm, perp, dot, fmt, deg, rad, segInter, dimGeom, entBox, span, gctx } from "./geom";
 
@@ -29,17 +30,11 @@ register("DIM", function* () {
       continue;
     }
     if (r.type !== "entity") return;
-    const e = byId(r.id);
+    const e = pieceAt(byId(r.id), r.p);
     let make = null;
     if (e.type === "line") make = (c) => mkDim({ kind: "aligned", p1: e.p1, p2: e.p2, off: c });
     else if (e.type === "circle") make = (c) => mkDim({ kind: "diameter", c: e.c, r: e.r, off: c });
     else if (e.type === "arc") make = (c) => mkDim({ kind: "radius", c: e.c, r: e.r, off: c });
-    else if (e.type === "polyline") {
-      let bi = 0, bd = Infinity;
-      const P = e.closed ? [...e.pts, e.pts[0]] : e.pts;
-      for (let i = 0; i < P.length - 1; i++) { const s = segInter({ t: "line", a: r.p, b: add(r.p, [1e-9, 0]) }, { t: "line", a: P[i], b: P[i + 1] }); const d = Math.abs(dot(sub(r.p, P[i]), perp(norm(sub(P[i + 1], P[i]))))); if (d < bd && s) { bd = d; bi = i; } }
-      make = (c) => mkDim({ kind: "aligned", p1: P[bi], p2: P[bi + 1], off: c });
-    }
     if (!make) { log("Bu nesne için ölçü desteklenmiyor", "err"); continue; }
     const off = yield* pt("Ölçü konumu", { preview: (c) => [make(c)] });
     if (off) addEnts(make(off));
@@ -48,7 +43,7 @@ register("DIM", function* () {
 
 register("DIMARC", function* () {
   const r = yield { kind: "entity", msg: "Yay seçin" };
-  const e = r.type === "entity" && byId(r.id);
+  const e = r.type === "entity" && pieceAt(byId(r.id), r.p);
   if (!e || e.type !== "arc") return log("Bir yay seçin", "err");
   const make = (c) => mkDim({ kind: "arclen", c: e.c, r: e.r, a0: e.a0, a1: e.a1, off: c });
   const off = yield* pt("Yay uzunluğu ölçü konumu", { preview: (c) => [make(c)] });
@@ -57,8 +52,8 @@ register("DIMARC", function* () {
 
 register("DIMJOGGED", function* () {
   const r = yield { kind: "entity", msg: "Yay veya daire seçin" };
-  const e = r.type === "entity" && byId(r.id);
-  if (!e || !e.c) return log("Daire veya yay seçin", "err");
+  const e = r.type === "entity" && pieceAt(byId(r.id), r.p);
+  if (!e || !e.c || !e.r) return log("Daire veya yay seçin", "err");
   const jog = yield* pt("Merkez konumu geçersiz kılma noktası");
   if (!jog) return;
   const make = (c) => mkDim({ kind: "jogged", c: e.c, r: e.r, jog, off: c });
@@ -146,7 +141,7 @@ register("DIMUPDATE", function* () {
 register("CENTERLINE", function* () {
   const a = yield { kind: "entity", msg: "İlk çizgiyi seçin" };
   const b = a.type === "entity" && (yield { kind: "entity", msg: "İkinci çizgiyi seçin" });
-  const e1 = a.type === "entity" && byId(a.id), e2 = b?.type === "entity" && byId(b.id);
+  const e1 = a.type === "entity" && pieceAt(byId(a.id), a.p), e2 = b?.type === "entity" && pieceAt(byId(b.id), b.p);
   if (!e1 || !e2 || e1.type !== "line" || e2.type !== "line") return log("İki çizgi seçin", "err");
   const flip = dot(sub(e1.p2, e1.p1), sub(e2.p2, e2.p1)) < 0;
   const q1 = flip ? e2.p2 : e2.p1, q2 = flip ? e2.p1 : e2.p2;
