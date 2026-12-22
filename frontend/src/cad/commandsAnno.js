@@ -2,7 +2,7 @@
 // text find/replace/scale/justify, multileader align, wipeout, data extraction.
 import { register } from "./engine";
 import { getState, setState, setEntities, log } from "./store";
-import { uid, add, sub, mul, dist, ang, polar, norm, perp, dot, fmt, deg, rad, segInter, dimGeom, entBox, span } from "./geom";
+import { uid, add, sub, mul, dist, ang, polar, norm, perp, dot, fmt, deg, rad, segInter, dimGeom, entBox, span, gctx } from "./geom";
 
 const doc = () => getState().doc;
 const byId = (id) => doc().entities.find((e) => e.id === id);
@@ -91,9 +91,9 @@ register("DIMSPACE", function* () {
   if (!base || base.type !== "dim" || !base.p1) return log("Doğrusal bir ölçü seçin", "err");
   const ids = yield* sel("Hizalanacak ölçüleri seçin", { fresh: true });
   if (!ids) return;
-  const gap = yield* num("Aralık değeri", th() * 3);
+  const gap = yield* num("Aralık değeri (model birimi)", th() * 3 * gctx.anno);
   if (gap == null) return;
-  const g = dimGeom(base), u = norm(sub(g.lines[g.lines.length - 1][1], g.lines[g.lines.length - 1][0])), n = perp(u);
+  const g = dimGeom(base), u = norm(sub(g.dl[1], g.dl[0])), n = perp(u);
   const s0 = dot(base.off, n), sgn = Math.sign(s0 - dot(base.p1, n)) || 1;
   const dims = ids.map(byId).filter((e) => e?.type === "dim" && e.p1 && e.id !== base.id).sort((a, b) => sgn * (dot(a.off, n) - dot(b.off, n)));
   const map = {};
@@ -112,7 +112,7 @@ register("DIMTEDIT", function* () {
   if (o.type !== "keyword") return;
   const L = e.p1 ? dist(e.p1, e.p2) : 0;
   if (o.key === "H") replace({ [e.id]: { ...e, tOff: [0, 0], tRot: undefined } });
-  if (o.key === "L" || o.key === "R") { const d = dimGeom(e).lines[dimGeom(e).lines.length - 1], u = norm(sub(d[1], d[0])); replace({ [e.id]: { ...e, tOff: mul(u, (o.key === "L" ? -1 : 1) * L * 0.3) } }); }
+  if (o.key === "L" || o.key === "R") { if (!e.p1 || !dimGeom(e).dl) return; const d = dimGeom(e).dl, u = norm(sub(d[1], d[0])); replace({ [e.id]: { ...e, tOff: mul(u, (o.key === "L" ? -1 : 1) * L * 0.3) } }); }
   if (o.key === "A") { const a = yield* num("Metin açısı", 0); if (a != null) replace({ [e.id]: { ...e, tRot: rad(a) } }); }
 }, { alias: ["DIMTED"] });
 

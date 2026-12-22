@@ -1,5 +1,5 @@
 // DXF R12 (AC1009) writer. Anything R12 cannot hold exactly is reported in `notes`, never dropped silently.
-import { eff, samplePts, dimGeom, deg, normA, isClosed, tableLines } from "./geom";
+import { eff, samplePts, deg, normA, isClosed, tableLines, tableTexts } from "./geom";
 import { explodeEnt } from "./modify";
 
 const ACI = [[1, 255, 0, 0], [2, 255, 255, 0], [3, 0, 255, 0], [4, 0, 255, 255], [5, 0, 0, 255], [6, 255, 0, 255], [7, 255, 255, 255], [8, 128, 128, 128], [30, 255, 127, 0]];
@@ -13,7 +13,7 @@ function aci(hex) {
 }
 
 // Dash patterns in drawing units (mm): positive = pen down, negative = gap, 0 = dot.
-const LTYPES = { Dashed: [12, -6], Hidden: [6, -3], Center: [32, -6, 6, -6], Dot: [0, -6] };
+const LTYPES = { Dashed: [12, -6], Hidden: [6, -3], Center: [32, -6, 6, -6], Phantom: [32, -6, 6, -6, 6, -6], Dot: [0, -6] };
 const ltypeName = (l) => (LTYPES[l] ? l.toUpperCase() : l === "Continuous" ? "CONTINUOUS" : null);
 
 const FAR = 1e4; // length of the finite line standing in for rays and construction lines
@@ -64,6 +64,9 @@ export function toDXF(doc) {
     if (just) { g(72, just); xy(q, 1); }
   });
 
+  // filled polygons as a fan of SOLIDs (R12 has no filled hatch)
+  const solid = (e, l) => { for (let i = 1; i < l.length - 1; i += 2) { const q = [l[0], l[i], l[Math.min(i + 2, l.length - 1)], l[i + 1]]; head("SOLID", e); q.forEach((p, k) => xy(p, k)); } };
+
   const write = (ent) => {
     const e = eff(ent);
     switch (e.type) {
@@ -80,25 +83,17 @@ export function toDXF(doc) {
       case "ray": line(e, e.p, [e.p[0] + e.dir[0] * FAR, e.p[1] + e.dir[1] * FAR]); note("ray"); break;
       case "table":
         tableLines(e).forEach(([a, b]) => line(e, a, b));
-        (e.cells || []).forEach((row, i) => row.forEach((t, j) => t && text(e, [e.p[0] + (j + 0.5) * e.cw, e.p[1] - (i + 0.5) * e.rh - e.h / 2], t, e.h, 0, "center")));
+        tableTexts(e).forEach((t) => text(e, t.p, t.s, e.h, 0, "center"));
         break;
       case "insert":
         if (!blocks[e.name]) { note("missingBlock"); break; }
         head("INSERT", e); g(2, names[e.name]); xy(e.p);
         g(41, e.sx ?? 1); g(42, e.sy ?? 1); g(43, 1); g(50, deg(e.rot || 0));
         break;
-      case "dim": {
-        const d = dimGeom(e), centered = e.kind === "linear" || e.kind === "aligned";
-        explodeEnt(e).forEach((x) => write(x.type === "text" && centered ? { ...x, align: "center" } : x));
-        const s = (e.th || 2.5) * 0.9;
-        d.arrows.forEach(({ p, dir }) => {
-          const b = [p[0] - dir[0] * s, p[1] - dir[1] * s], n = [-dir[1] * s * 0.3, dir[0] * s * 0.3];
-          const l = [b[0] + n[0], b[1] + n[1]], r = [b[0] - n[0], b[1] - n[1]];
-          head("SOLID", e); [p, l, r, r].forEach((q, i) => xy(q, i));
-        });
+      case "dim": case "leader": case "sym": {
+        explodeEnt(e).forEach((x) => (x.type === "hatch" ? solid(e, x.loops[0]) : write(x)));
         break;
       }
-      case "leader": explodeEnt(e).forEach(write); break;
       default: note("unknown");
     }
   };

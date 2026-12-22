@@ -3,12 +3,14 @@ import { register, run } from "./engine";
 import { getState, setState, setEntities, commit, log, runtime, expandGroups, layerOf } from "./store";
 import {
   uid, add, sub, mul, dist, ang, polar, rad, deg, norm, perp, dot, fmt, TAU, span, normA,
-  transform, mTranslate, mRotate, mScale, mMul, samplePts, entLength, entBox, bbox, isClosed, dimGeom, hitDist, segInter, catmull,
+  transform, mTranslate, mRotate, mScale, mMul, samplePts, entLength, entBox, bbox, isClosed, dimGeom, hitDist, segInter, catmull, gctx, eff, colX,
 } from "./geom";
+import { num as numText } from "./dims";
 import { explodeEnt, joinEnts } from "./modify";
 import { findBoundary } from "./commands2d";
 import { plot, exportSVG } from "./plot";
 
+const num2 = (v) => numText(v, gctx.prec);
 const doc = () => getState().doc;
 const byId = (id) => doc().entities.find((e) => e.id === id);
 const mk = (e) => { const d = doc(); return { id: uid(), layer: d.currentLayer, color: d.curColor || "BYLAYER", ...(d.curLw ? { lw: d.curLw } : {}), ...e }; };
@@ -126,7 +128,7 @@ register("TABLEDIT", function* () {
   const r = yield* ent("Tablo hücresine tıklayın");
   const e = r && byId(r.id);
   if (!e || e.type !== "table") return log("Bir tablo seçin", "err");
-  const j = Math.floor((r.p[0] - e.p[0]) / e.cw), i = Math.floor((e.p[1] - r.p[1]) / e.rh);
+  const t0 = eff(e), rh = t0.rh, j = Array.from({ length: e.cols }, (_, k) => k).findIndex((k) => r.p[0] - e.p[0] < colX(t0, k + 1)), i = Math.floor((e.p[1] - r.p[1]) / rh);
   if (i < 0 || j < 0 || i >= e.rows || j >= e.cols) return;
   const t = yield* txt(`Hücre (${i + 1},${j + 1}) metni`, e.cells?.[i]?.[j]);
   if (t == null) return;
@@ -140,7 +142,7 @@ register("TEXTEDIT", function* () {
   if (!e) return;
   if (e.type === "table") return log("Tablo hücreleri için TABLEDIT kullanın veya hücreye çift tıklayın", "warn");
   if (!["text", "dim", "leader"].includes(e.type)) return log("Metin, ölçü veya kılavuz seçin", "err");
-  const cur = e.type === "dim" ? e.text || dimGeom(e).text.s : e.text;
+  const cur = e.type === "dim" ? e.text || "<>" : e.text;
   const t = yield* txt("Yeni metin (| = yeni satır)", cur);
   if (t != null) replace({ [e.id]: { ...e, text: e.type === "text" ? t.split("|").join("\n") : t } });
 }, { alias: ["ED", "DDEDIT", "METINDUZENLE"] });
@@ -150,7 +152,7 @@ const lastDim = () => [...doc().entities].reverse().find((e) => e.type === "dim"
 function* dimChain(baseline) {
   let d = lastDim();
   if (!d) return log("Önce doğrusal bir ölçü oluşturun", "err");
-  const step = doc().settings.dimtxt * 3;
+  const step = doc().settings.dimtxt * 3 * gctx.anno;
   for (;;) {
     const q = yield* pt("Sonraki uzatma çizgisi başlangıcı (Enter ile bitir)", { preview: (c) => [nextDim(d, c)] });
     if (!q) return;
@@ -159,9 +161,9 @@ function* dimChain(baseline) {
     if (!baseline) d = n; else d = { ...d, off: n.off };
   }
   function nextDim(prev, c) {
-    const g = dimGeom(prev), u = norm(sub(g.lines[g.lines.length - 1][1], g.lines[g.lines.length - 1][0])), nn = perp(u);
+    const g = dimGeom(prev), u = norm(sub(g.dl[1], g.dl[0])), nn = perp(u);
     const off = baseline ? add(prev.off, mul(nn, Math.sign(dot(sub(prev.off, prev.p1), nn)) * step)) : prev.off;
-    return { ...prev, p1: baseline ? prev.p1 : prev.p2, p2: c, off, text: undefined, rotated: prev.kind === "linear" ? (Math.abs(u[0]) > 0.5 ? "h" : "v") : undefined };
+    return { ...prev, p1: baseline ? prev.p1 : prev.p2, p2: c, off, text: undefined, tol: undefined, pre: undefined, suf: undefined, tOff: undefined, ref: undefined, rotated: prev.kind === "linear" ? (prev.rotated ?? (Math.abs(u[0]) > 0.5 ? "h" : "v")) : undefined };
   }
 }
 register("DIMCONTINUE", () => dimChain(false), { alias: ["DCO", "DIMCONT"] });
@@ -171,9 +173,9 @@ register("DIMORDINATE", function* () {
   const p = yield* pt("Detay noktasını belirtin");
   if (!p) return;
   const th = doc().settings.dimtxt;
-  const q = yield* pt("Kılavuz bitiş noktası", { base: p, preview: (c) => [{ type: "leader", anno: true, pts: [p, c], text: Math.abs(c[0] - p[0]) > Math.abs(c[1] - p[1]) ? `Y=${fmt(p[1], 2)}` : `X=${fmt(p[0], 2)}`, th }] });
+  const q = yield* pt("Kılavuz bitiş noktası", { base: p, preview: (c) => [{ type: "leader", anno: true, pts: [p, c], text: Math.abs(c[0] - p[0]) > Math.abs(c[1] - p[1]) ? num2(p[1]) : num2(p[0]), th }] });
   if (!q) return;
-  addEnts({ type: "leader", anno: true, pts: [p, q], text: Math.abs(q[0] - p[0]) > Math.abs(q[1] - p[1]) ? `Y=${fmt(p[1], 2)}` : `X=${fmt(p[0], 2)}`, th });
+  addEnts({ type: "leader", anno: true, pts: [p, q], text: Math.abs(q[0] - p[0]) > Math.abs(q[1] - p[1]) ? num2(p[1]) : num2(p[0]), th });
 }, { alias: ["DOR", "DIMORD"] });
 
 register("DIMCENTER", function* () {
@@ -183,7 +185,7 @@ register("DIMCENTER", function* () {
   const s = e.r * 0.15, L = e.r * 1.15;
   addEnts(...[[[-s, 0], [s, 0]], [[0, -s], [0, s]], [[-L, 0], [-2 * s, 0]], [[2 * s, 0], [L, 0]], [[0, -L], [0, -2 * s]], [[0, 2 * s], [0, L]]].map(([a, b]) => ({ type: "line", p1: add(e.c, a), p2: add(e.c, b), ltype: "Center" })));
 }, { alias: ["DCE", "CENTERMARK"] });
-register("DIMSTYLE", () => setState({ dialog: "layers" }), { alias: ["D", "DST", "OLCUSTILI"] });
+register("DIMSTYLE", () => setState({ dialog: "dimstyle" }), { alias: ["D", "DST", "OLCUSTILI"] });
 
 // ---------- MODIFY ----------
 register("LENGTHEN", function* () {

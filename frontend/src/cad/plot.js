@@ -1,9 +1,10 @@
 // Paper-space rendering for the layout tab and plotting (vector PDF, PNG, SVG).
 import { makeView, drawEntity, renderOpts, widthOf } from "./render2d";
 import { getState, log, entColor } from "./store";
-import { entBox, bbox, samplePts, fmt, dimGeom, expandInsert, gctx, eff } from "./geom";
+import { entBox, bbox, samplePts, fmt, expandInsert, gctx, eff } from "./geom";
 import { download } from "./io";
 import { explodeEnt } from "./modify";
+import { isAnno } from "./symbols";
 import { sheetOf, sheetGeom, placement, drawSheetFurniture, scaleLabel, visibleEnts as visible } from "./sheet";
 import { PdfContext } from "./pdfctx";
 import { FONT, CAP } from "./font";
@@ -87,7 +88,7 @@ export function exportSVG() {
     if (e.type === "insert") return expandInsert(e).forEach(one);
     if (e.type === "table") return explodeEnt(e).forEach(one);
     if (e.type === "circle") return out.push(`<circle cx="${X(e.c[0])}" cy="${Y(e.c[1])}" r="${e.r}" fill="none" stroke="${col}" stroke-width="${widthOf(doc, e)}"/>`);
-    if (e.type === "dim") { const g = dimGeom(e); out.push(`<text x="${X(g.text.p[0])}" y="${Y(g.text.p[1])}" font-size="${fmt((e.th || 2.5) / CAP)}" fill="${col}" font-family="osifont, sans-serif">${g.text.s}</text>`); }
+    if (isAnno(e)) return explodeEnt(e).forEach(one);
     const pts = samplePts(e);
     if (pts.length > 1) out.push(`<polyline points="${pts.map((p) => `${X(p[0])},${Y(p[1])}`).join(" ")}" fill="${e.type === "hatch" ? col : "none"}" fill-opacity="${e.type === "hatch" ? 0.3 : 1}" stroke="${col}" stroke-width="${widthOf(doc, e)}"/>`);
   };

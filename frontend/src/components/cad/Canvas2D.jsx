@@ -5,10 +5,10 @@ import { startGrip } from "@/cad/commands2dx";
 import { renderSheet } from "@/cad/plot";
 import { respond, isActive, submitText, run } from "@/cad/engine";
 import { makeView, drawEntity, drawGrips, drawSnapMarker, renderOpts } from "@/cad/render2d";
-import { entBox, snapPoints, entInter, perpFoot, tangentPts, hitDist, dist, ang, polar, rad, segs, segInter, samplePts, bbox } from "@/cad/geom";
+import { entBox, snapPoints, entInter, perpFoot, tangentPts, hitDist, dist, ang, polar, rad, segs, segInter, samplePts, bbox, gctx } from "@/cad/geom";
 
 const boxCache = new WeakMap();
-const boxOf = (e) => { let b = boxCache.get(e); if (!b) { b = entBox(e); boxCache.set(e, b); } return b; };
+const boxOf = (e) => { let b = boxCache.get(e); if (!b || b.anno !== gctx.anno) { b = entBox(e); b.anno = gctx.anno; boxCache.set(e, b); } return b; };
 const visible = (doc) => doc.entities.filter((e) => layerOf(doc, e.layer).on !== false);
 
 function gridStep(scale) {
@@ -240,7 +240,7 @@ export const Canvas2D = () => {
       if (isActive()) return;
       const w = view().toW(...local(ev)), e = pickEnt(w);
       if (!e) return;
-      const cmd = e.type === "table" ? "TABLEDIT" : ["text", "dim", "leader"].includes(e.type) ? "TEXTEDIT" : null;
+      const cmd = e.type === "sym" ? "SYMEDIT" : e.type === "table" ? "TABLEDIT" : ["text", "dim", "leader"].includes(e.type) ? "TEXTEDIT" : null;
       if (cmd) { setState({ selection: [] }); run(cmd); respond({ type: "entity", id: e.id, p: w }); }
     };
     canvas.addEventListener("dblclick", onDblClick);

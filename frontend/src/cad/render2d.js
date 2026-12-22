@@ -1,7 +1,8 @@
-import { samplePts, dimGeom, arcPts, TAU, expandInsert, tableLines, hatchLines, eff } from "./geom";
+import { samplePts, arcPts, TAU, expandInsert, tableLines, tableTexts, hatchLines, eff } from "./geom";
+import { annoGeom, arrowPoly } from "./symbols";
 import { gripsOf } from "./grips";
 import { entColor, layerOf } from "./store";
-import { FONT, CAP, textWidth } from "./font";
+import { FONT, CAP } from "./font";
 
 // paper: the context is in paper millimetres (sheets and plots) instead of screen pixels.
 export const renderOpts = { lw: false, paper: false, mono: false };
@@ -17,7 +18,7 @@ const px = () => (renderOpts.paper ? 0.25 : 1); // one "screen pixel" of symbol 
 export function widthOf(doc, e) {
   if (e.lw) return e.lw;
   const w = layerOf(doc, e.layer).lw || DEFAULT_LW;
-  return w > DEFAULT_LW && ["dim", "leader", "hatch"].includes(e.type) ? w / 2 : w;
+  return w > DEFAULT_LW && ["dim", "leader", "hatch", "sym"].includes(e.type) ? w / 2 : w;
 }
 
 export function makeView(cx, cy, scale, w, h) {
@@ -30,16 +31,6 @@ export function makeView(cx, cy, scale, w, h) {
 
 function path(ctx, v, pts) {
   pts.forEach((p, i) => { const [x, y] = v.toS(p); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
-}
-
-function arrow(ctx, v, p, dir, size) {
-  const [x, y] = v.toS(p), s = size * v.scale, dx = dir[0], dy = -dir[1];
-  ctx.beginPath();
-  ctx.moveTo(x, y);
-  ctx.lineTo(x - dx * s - dy * s * 0.3, y - dy * s + dx * s * 0.3);
-  ctx.lineTo(x - dx * s + dy * s * 0.3, y - dy * s - dx * s * 0.3);
-  ctx.closePath();
-  ctx.fill();
 }
 
 function text(ctx, v, p, s, h, rot, align = "left") {
@@ -92,7 +83,6 @@ export function drawEntity(ctx, v, doc, ent, opt = {}) {
     ctx.lineWidth = opt.width || (renderOpts.lw ? Math.max(1, lw * 4) : 1);
     ctx.setLineDash(opt.dash || DASH[ltype] || []);
   }
-  const th = e.th || doc.settings.dimtxt;
   switch (e.type) {
     case "point": {
       const [x, y] = v.toS(e.p);
@@ -108,34 +98,24 @@ export function drawEntity(ctx, v, doc, ent, opt = {}) {
       break;
     }
     case "hatch": hatch(ctx, v, e, color); break;
-    case "dim": {
-      const g = dimGeom({ ...e, th });
-      ctx.beginPath(); g.lines.forEach((l) => path(ctx, v, l)); g.arcs.forEach((a) => path(ctx, v, arcPts(a.c, a.r, a.a0, a.a1))); ctx.stroke();
-      ctx.setLineDash([]);
-      g.arrows.forEach((a) => arrow(ctx, v, a.p, a.dir, th * 0.9));
-      const al = e.kind === "linear" || e.kind === "aligned" ? "center" : "left";
-      text(ctx, v, g.text.p, g.text.s, th, g.text.rot, al);
-      if (e.inspect) {
-        const [x, y] = v.toS(g.text.p), w = textWidth(g.text.s, th) * v.scale + 8 * u, hh = th * v.scale + 6 * u;
-        ctx.save(); ctx.translate(x, y); ctx.rotate(-(g.text.rot || 0)); ctx.strokeRect(al === "center" ? -w / 2 : -4 * u, -hh + 3 * u, w, hh); ctx.restore();
+    case "dim": case "leader": case "sym": {
+      const g = annoGeom(e.th ? e : { ...e, th: doc.settings.dimtxt }), w = ctx.lineWidth;
+      ctx.beginPath(); g.lines.forEach((l) => path(ctx, v, l)); ctx.stroke();
+      g.arcs.forEach((a) => { ctx.beginPath(); path(ctx, v, arcPts(a.c, a.r, a.a0, a.a1)); ctx.stroke(); });
+      if (g.center.length) {
+        const d = opt.dash || (renderOpts.paper ? ISO_DASH.Center.map((k) => k * w) : DASH.Center);
+        ctx.setLineDash(d); ctx.beginPath(); g.center.forEach((l) => path(ctx, v, l)); ctx.stroke();
       }
-      break;
-    }
-    case "leader": {
-      ctx.beginPath(); path(ctx, v, e.pts); ctx.stroke();
       ctx.setLineDash([]);
-      if (e.pts.length > 1) {
-        const [a, b] = [e.pts[0], e.pts[1]], d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-        arrow(ctx, v, a, [(a[0] - b[0]) / d, (a[1] - b[1]) / d], th);
-      }
-      const last = e.pts[e.pts.length - 1];
-      if (e.text) text(ctx, v, [last[0] + th * 0.4, last[1] - th * 0.4], e.text, th, 0);
+      if (g.wide.length) { ctx.lineWidth = w * 2; ctx.beginPath(); g.wide.forEach((l) => path(ctx, v, l)); ctx.stroke(); ctx.lineWidth = w; }
+      [...g.fills, ...g.arrows.map((a) => arrowPoly(a, g.T))].forEach((l) => { ctx.beginPath(); path(ctx, v, l); ctx.closePath(); ctx.fill(); });
+      g.texts.forEach((t) => text(ctx, v, t.p, t.s, t.h, t.rot));
       break;
     }
     case "insert": expandInsert(e).forEach((c) => drawEntity(ctx, v, doc, c, opt)); break;
     case "table": {
       ctx.beginPath(); tableLines(e).forEach((l) => path(ctx, v, l)); ctx.stroke();
-      (e.cells || []).forEach((row, i) => row.forEach((t, j) => t && text(ctx, v, [e.p[0] + (j + 0.5) * e.cw, e.p[1] - (i + 0.5) * e.rh - e.h / 2], t, e.h, 0, "center")));
+      tableTexts(e).forEach((t) => text(ctx, v, t.p, t.s, e.h, 0, "center"));
       break;
     }
     case "ray": {

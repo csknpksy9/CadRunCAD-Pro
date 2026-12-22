@@ -7,6 +7,7 @@ import "./commands2d";
 import "./commands3d";
 import "./commands2dx";
 import "./commandsAnno";
+import "./commandsIso";
 
 const toggle = (k, label) => () => { setState((s) => ({ [k]: !s[k] })); log(`<${label} ${getState()[k] ? "açık" : "kapalı"}>`); };
 

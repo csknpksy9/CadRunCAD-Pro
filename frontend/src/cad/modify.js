@@ -1,8 +1,9 @@
 // Editing algorithms: trim, extend, offset, fillet, chamfer, break, join, explode, profile chaining.
 import { eff,
   add, sub, mul, dot, cross, dist, norm, perp, ang, polar, normA, span, angleIn, TAU, EPS,
-  segs, segInter, entInter, uid, samplePts, dimGeom, isClosed, circleFrom3, expandInsert, tableLines,
+  segs, segInter, entInter, uid, samplePts, isClosed, circleFrom3, expandInsert, tableLines, tableTexts,
 } from "./geom";
+import { annoGeom, isAnno, arrowPoly } from "./symbols";
 
 const base = (e) => ({ layer: e.layer, color: e.color });
 const lineT = (e, p) => { const d = sub(e.p2, e.p1); return dot(sub(p, e.p1), d) / (dot(d, d) || 1); };
@@ -10,21 +11,22 @@ const arcT = (e, p) => normA(ang(e.c, p) - e.a0);
 
 export function explodeEnt(ent) {
   const e = eff(ent);
-  if (e.type === "polyline" || e.type === "leader") {
+  if (e.type === "polyline") {
     const p = e.closed ? [...e.pts, e.pts[0]] : e.pts, out = [];
     for (let i = 0; i < p.length - 1; i++) out.push({ ...base(e), id: uid(), type: "line", p1: p[i], p2: p[i + 1] });
-    if (e.type === "leader" && e.text) out.push({ ...base(e), id: uid(), type: "text", p: add(p[p.length - 1], [1, 0]), h: e.th || 2.5, text: e.text, rot: 0 });
     return out;
   }
-  if (e.type === "dim") {
-    const g = dimGeom(e);
-    return [...g.lines.map(([a, b]) => ({ ...base(e), id: uid(), type: "line", p1: a, p2: b })),
-      ...g.arcs.map((a) => ({ ...base(e), id: uid(), type: "arc", ...a })),
-      { ...base(e), id: uid(), type: "text", p: g.text.p, h: e.th || 2.5, text: g.text.s, rot: g.text.rot }];
+  if (isAnno(e)) {
+    const g = annoGeom(e), mk = (o) => ({ ...base(e), id: uid(), ...o });
+    const seg = (l, o) => l.slice(1).map((q, i) => mk({ type: "line", p1: l[i], p2: q, ...o }));
+    return [...g.lines.flatMap((l) => seg(l)), ...g.center.flatMap((l) => seg(l, { ltype: "Center" })), ...g.wide.flatMap((l) => seg(l, { lw: 0.5 })),
+      ...g.arcs.map((a) => (a.a1 - a.a0 > TAU - 1e-9 ? mk({ type: "circle", c: a.c, r: a.r }) : mk({ type: "arc", ...a }))),
+      ...[...g.fills, ...g.arrows.map((a) => arrowPoly(a, g.T))].map((l) => mk({ type: "hatch", pattern: "SOLID", loops: [l] })),
+      ...g.texts.map((t) => mk({ type: "text", p: t.p, h: t.h, text: t.s, rot: t.rot }))];
   }
   if (e.type === "insert") return expandInsert(e).map((c) => ({ ...c, id: uid() }));
   if (e.type === "table") return [...tableLines(e).map(([a, b]) => ({ ...base(e), id: uid(), type: "line", p1: a, p2: b })),
-    ...(e.cells || []).flatMap((row, i) => row.map((t, j) => t && { ...base(e), id: uid(), type: "text", text: t, h: e.h, rot: 0, p: [e.p[0] + j * e.cw + e.h * 0.4, e.p[1] - (i + 0.5) * e.rh - e.h / 2] }).filter(Boolean))];
+    ...tableTexts(e).map((t) => ({ ...base(e), id: uid(), type: "text", text: t.s, h: e.h, rot: 0, align: "center", p: t.p }))];
   if (e.type === "spline" || e.type === "ellipse") return explodeEnt({ ...e, type: "polyline", pts: samplePts(e).slice(0, isClosed(e) ? -1 : undefined), closed: isClosed(e) });
   return null;
 }

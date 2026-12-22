@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { useStore, getState, setState, setEntities, setFeatures, commit } from "@/cad/store";
+import { useStore, getState, setState, setEntities, setFeatures, commit, log } from "@/cad/store";
 import { respond } from "@/cad/engine";
 import { FEATURES, paramsOf } from "@/cad/commands3d";
 import { entArea, entLength, fmt, isClosed } from "@/cad/geom";
+import { parseTol, tolText } from "@/cad/dims";
 import { Icon } from "./Icon";
 
 const H = ({ children }) => <div className="border-b border-[#2B3240] bg-[#151820] px-3 py-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[#6B7585]">{children}</div>;
@@ -19,8 +20,8 @@ const NumIn = ({ value, onChange, testid }) => (
     className="h-[22px] w-full rounded border border-[#2F3746] bg-[#0F1217] px-1.5 font-mono text-[11px] text-[#E6EDF3] outline-none focus:border-[#00E5FF]" />
 );
 
-const ENT_FIELDS = { circle: [["r", "Yarıçap"]], arc: [["r", "Yarıçap"]], text: [["h", "Yükseklik"], ["text", "Metin"]], ellipse: [["rx", "Yarıçap X"], ["ry", "Yarıçap Y"]], dim: [["text", "Metin geçersiz kıl"]], hatch: [["pattern", "Desen"], ["scale", "Ölçek"]] };
-const TYPE_TR = { line: "Çizgi", polyline: "Çoklu çizgi", circle: "Daire", arc: "Yay", ellipse: "Elips", spline: "Spline", point: "Nokta", text: "Metin", hatch: "Tarama", dim: "Ölçü", leader: "Kılavuz", xline: "Yapı çizgisi" };
+const ENT_FIELDS = { circle: [["r", "Yarıçap"]], arc: [["r", "Yarıçap"]], text: [["h", "Yükseklik"], ["text", "Metin"]], ellipse: [["rx", "Yarıçap X"], ["ry", "Yarıçap Y"]], dim: [["pre", "Ön ek (örn. 4×)"], ["text", "Metin (<> = ölçü)"], ["tol", "Tolerans"], ["suf", "Son ek"], ["prec", "Ondalık"]], hatch: [["pattern", "Desen"], ["scale", "Ölçek"]] };
+const TYPE_TR = { line: "Çizgi", polyline: "Çoklu çizgi", circle: "Daire", arc: "Yay", ellipse: "Elips", spline: "Spline", point: "Nokta", text: "Metin", hatch: "Tarama", dim: "Ölçü", leader: "Kılavuz", sym: "Teknik resim sembolü", insert: "Blok", table: "Tablo", xline: "Yapı çizgisi" };
 
 const EntityProps = () => {
   const sel = useStore((s) => s.selection);
@@ -46,7 +47,11 @@ const EntityProps = () => {
         </div>
       </Row>
       {one && (ENT_FIELDS[e.type] || []).map(([k, label]) => (
-        <Row key={k} k={label}><NumIn testid={`props-${k}`} value={e[k] ?? ""} onChange={(v) => upd({ [k]: ["text", "pattern"].includes(k) ? v : +v || e[k] })} /></Row>
+        <Row key={k} k={label}><NumIn testid={`props-${k}`} value={k === "tol" ? tolText(e.tol) : e[k] ?? ""} onChange={(v) => {
+          if (k === "tol") { const tol = parseTol(v); if (tol === undefined) return log(`Tolerans anlaşılamadı: "${v}". Örnekler: H7, H7!, ±0,1, +0,2/-0,1, lim +0,2/-0,1, [], ()`, "err"); return upd({ tol: tol || undefined }); }
+          if (k === "prec") return upd({ prec: v === "" ? undefined : Math.max(0, Math.min(6, Math.round(+v) || 0)) });
+          upd({ [k]: ["text", "pattern", "pre", "suf"].includes(k) ? v : +v || e[k] });
+        }} /></Row>
       ))}
       {one && e.type === "line" && <Row k="Uzunluk">{fmt(entLength(e), 3)}</Row>}
       {one && (e.type === "circle" || e.type === "arc") && <Row k="Merkez">{fmt(e.c[0], 3)}, {fmt(e.c[1], 3)}</Row>}

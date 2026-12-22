@@ -420,6 +420,7 @@ register("STRETCH", function* () {
 }, { alias: ["S", "UZAT2", "ESNET"] });
 
 // ---------- DIMENSIONS ----------
+const dimLayer = () => (doc().layers.find((l) => l.name === "Ölçü") ? "Ölçü" : doc().currentLayer);
 function* dimLinear(kind) {
   const a = yield P("İlk uzatma çizgisi başlangıcı (veya Enter ile nesne seç)");
   let p1, p2;
@@ -435,7 +436,7 @@ function* dimLinear(kind) {
   } else return;
   const th = doc().settings.dimtxt;
   const r = yield P("Ölçü çizgisi konumu", { preview: (c) => [{ type: "dim", anno: true, kind, p1, p2, off: c, th }] });
-  if (r.type === "point") addEnts({ type: "dim", anno: true, kind, p1, p2, off: r.p, th, layer: doc().layers.find((l) => l.name === "Ölçü") ? "Ölçü" : doc().currentLayer });
+  if (r.type === "point") addEnts({ type: "dim", anno: true, kind, p1, p2, off: r.p, th, layer: dimLayer() });
 }
 register("DIMLINEAR", () => dimLinear("linear"), { alias: ["DLI", "DIM"] });
 register("DIMALIGNED", () => dimLinear("aligned"), { alias: ["DAL"] });
@@ -446,7 +447,7 @@ function* dimRad(kind) {
   if (!e || (e.type !== "circle" && e.type !== "arc")) return log("Daire veya yay seçin", "err");
   const th = doc().settings.dimtxt;
   const q = yield P("Ölçü çizgisi konumu", { preview: (c) => [{ type: "dim", anno: true, kind, c: e.c, r: e.r, off: c, th }] });
-  if (q.type === "point") addEnts({ type: "dim", anno: true, kind, c: e.c, r: e.r, off: q.p, th });
+  if (q.type === "point") addEnts({ type: "dim", anno: true, kind, c: e.c, r: e.r, off: q.p, th, layer: dimLayer() });
 }
 register("DIMRADIUS", () => dimRad("radius"), { alias: ["DRA"] });
 register("DIMDIAMETER", () => dimRad("diameter"), { alias: ["DDI"] });
@@ -458,11 +459,12 @@ register("DIMANGULAR", function* () {
   if (!e1 || !e2 || e1.type !== "line" || e2.type !== "line") return log("İki çizgi seçin", "err");
   const X = segInter({ t: "line", a: e1.p1, b: e1.p2 }, { t: "line", a: e2.p1, b: e2.p2 }, true, true)[0];
   if (!X) return log("Çizgiler paralel", "err");
-  const far = (e, k) => (dist(e.p1, X) > dist(e.p2, X) ? e.p1 : e.p2);
-  const p1 = dist(a.p, X) > 1e-6 ? a.p : far(e1), p2 = dist(b.p, X) > 1e-6 ? b.p : far(e2);
+  // measure to the end point on the picked side, so the angle can follow the lines
+  const leg = (e, p) => [e.p1, e.p2].sort((s, t) => dist(t, X) - dist(s, X)).find((q) => dot(sub(q, X), sub(p, X)) > 1e-9) || p;
+  const p1 = leg(e1, a.p), p2 = leg(e2, b.p);
   const th = doc().settings.dimtxt;
   const q = yield P("Ölçü yayı konumu", { preview: (c) => [{ type: "dim", anno: true, kind: "angular", c: X, p1, p2, off: c, th }] });
-  if (q.type === "point") addEnts({ type: "dim", anno: true, kind: "angular", c: X, p1, p2, off: q.p, th });
+  if (q.type === "point") addEnts({ type: "dim", anno: true, kind: "angular", c: X, p1, p2, off: q.p, th, layer: dimLayer() });
 }, { alias: ["DAN"] });
 
 register("LEADER", function* () {
