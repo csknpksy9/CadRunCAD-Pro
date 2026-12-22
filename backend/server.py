@@ -106,6 +106,15 @@ async def cad_areas(body: AreasIn):
         raise HTTPException(400, str(e))
 
 
+class ClashIn(FeaturesIn):
+    clearance: float = 0
+
+
+@api_router.post("/cad/clashes")
+async def cad_clashes(body: ClashIn):
+    return await run_in_threadpool(cad_engine.clashes, body.features, body.clearance)
+
+
 @api_router.post("/cad/export/{fmt}")
 async def cad_export(fmt: str, body: FeaturesIn):
     if fmt not in ("step", "stl", "brep", "iges", *exchange.MESHES):
@@ -132,15 +141,11 @@ async def cad_import(file: UploadFile = File(...)):
 
 
 @api_router.post("/cad/assembly")
-async def cad_assembly(file: UploadFile = File(...), flat: bool = False):
-    """Parts and where they stand; with `flat`, separate bodies already moved to their places."""
+async def cad_assembly(file: UploadFile = File(...)):
+    """Parts and where they stand: { parts, components, notes }"""
     ext, data = file.filename.rsplit(".", 1)[-1].lower(), await file.read()
-
-    def work():
-        a = exchange.import_assembly(data, ext)
-        return {"bodies": exchange.flattened(a), "notes": a["notes"]} if flat else a
     try:
-        return await run_in_threadpool(work)
+        return await run_in_threadpool(exchange.import_assembly, data, ext)
     except Exception as e:
         logging.info("assembly import: %r", e)
         raise HTTPException(400, f"Dosya okunamadı: {e}")

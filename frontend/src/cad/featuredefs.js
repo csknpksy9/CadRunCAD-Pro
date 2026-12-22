@@ -6,7 +6,11 @@ const SKETCH = { k: "sketch", l: "Taslak", t: "ref", acc: ["sketch"], id: true }
 const FLIP = { k: "flip", l: "Ters yön", d: 0, t: "bool" };
 const WHAT = { k: "feats", l: "Özellikler", t: "feats", acc: ["feature"] };
 
+const SIDE = { t: "ref", acc: ["face", "edge", "plane"] };
 export const SOLID = {
+  component: { label: "Bileşen", icon: "Package", params: [{ k: "fixed", l: "Yerinde sabit", d: 0, t: "bool" }, { k: 3, l: "X", t: "at" }, { k: 7, l: "Y", t: "at" }, { k: 11, l: "Z", t: "at" }] },
+  mate: { label: "İlişki", icon: "Link2", params: [{ k: "k", l: "Tür", d: "coincident", t: "sel", o: [["coincident", "Çakışık"], ["concentric", "Eş merkezli"], ["distance", "Mesafe"], ["angle", "Açı"], ["parallel", "Paralel"], ["perpendicular", "Dik"], ["tangent", "Teğet"]], when: (p) => p.k !== "lock" }, { ...SIDE, k: "a", l: "Birinci" }, { ...SIDE, k: "b", l: "İkinci" },
+    { k: "d", l: "Mesafe", d: 10, t: "num", when: (p) => p.k === "distance" }, { k: "angle", l: "Açı°", d: 45, t: "num", when: (p) => p.k === "angle" }, { k: "flip", l: "Ters çevir", d: 0, t: "bool", when: (p) => !["lock", "angle"].includes(p.k) }] },
   sketch: { label: "Taslak", icon: "PencilRuler", params: [{ k: "plane", l: "Düzlem", t: "ref", acc: ["plane"] }, { k: "d", in: "plane", l: "Düzlemden uzaklık", d: 0, t: "num", when: (p) => !!p.plane?.std }] },
   extrude: { label: "Extrude", icon: "ArrowUpFromLine", params: [SKETCH, { ...AREAS, when: (p) => !(p.thin > 0) }, JOIN,
     { k: "end", l: "Bitiş", d: "blind", t: "sel", o: [["blind", "Verilen boy"], ["sym", "Ortadan iki yana"], ["all", "Tümünden geç"], ["face", "Seçilen yüze kadar"]] },

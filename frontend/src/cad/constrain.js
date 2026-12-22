@@ -2,6 +2,7 @@
 // After every edit the objects tied together are solved again: what was edited stays, the others follow.
 //   doc.cons: [{ id, k, a: [[entity id, part], ...], ... }]    dim.par: { name, expr }    doc.params: [{ name, expr }]
 // A part is a point ("p1", "p2", "c", "a", "b", "p", a corner number, "m" + side number) or a curve ("e", "s" + side number).
+import { everyFeature } from "./parts";
 import { dist, sub, add, mul, dot, cross, norm, perp, len, polar, mid, span, polySegs, ellipseAt, ellipseOpen, isClosed, uid } from "./geom";
 import { splineNurbs, nurbsPoint } from "./nurbs";
 import { drive, again, measured, solve, tidy } from "./drive";
@@ -176,7 +177,7 @@ const quick = (d) => (angular(d) ? measured(d) : d.r != null ? (d.kind === "diam
 // The dimensions with a name in a list of objects, and those in the sketches of 3D features that are not open
 const parsIn = new WeakMap();
 export const parsOf = (ents) => { let L = parsIn.get(ents); if (!L) parsIn.set(ents, (L = ents.filter(isPar))); return L; };
-export const sketchPars = (doc) => (doc.features || []).flatMap((f) => (f.type === "sketch" && f.params.ents && f.id !== doc.space?.id ? parsOf(f.params.ents) : []));
+export const sketchPars = (doc) => everyFeature(doc).flatMap((f) => (f.type === "sketch" && f.params.ents && f.id !== doc.space?.id ? parsOf(f.params.ents) : []));
 
 // All named values of a drawing: { name: number or null }, following the formulas. Sketches may use each other's sizes.
 export function valuesOf(doc, ents = doc.entities) {
@@ -304,7 +305,8 @@ export function driveTied(d, value, ents, doc, locked, loose) {
 
 // Brings all dimensions that hold a value to it. Returns { ents } or { error }.
 export function applyValues(doc, ents, locked) {
-  let now = ents;
+  const tied = (e) => { const ref = isPar(e) && !e.ref && refOf(e, ents); return ref ? { ...e, ref } : e; }; // a dimension that does not know its shape yet would move it twice
+  let now = ents.some((e) => tied(e) !== e) ? ents.map(tied) : ents;
   for (let round = 0; round < 6; round++) {
     const vals = valuesOf(doc, now);
     let off = null;

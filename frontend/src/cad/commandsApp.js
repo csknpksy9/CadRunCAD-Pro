@@ -4,11 +4,13 @@ import { register, run } from "./engine";
 import { getState, setState, subscribe, log, resetDoc, newDoc, runtime, newTab, selectable, layerOf } from "./store";
 import { API, exportSolid, exportDXF, exportDWG, openFiles, pickFiles, saveDrawing, savePLT, download, projectData, saveCloud } from "./io";
 import { IMPORT_ACCEPT } from "./formats";
-import { followModel, payload } from "./solid";
+import { followModel, linked as follows, payload } from "./solid";
 import { modelEnts } from "./spaces";
 import "./commands2d";
 import "./commands3d";
 import "./commandsSketch";
+import "./commandsAsm";
+import { freedoms, placesOf, solveMates, withPlaces } from "./mates";
 import "./commands2dx";
 import "./commandsAnno";
 import "./commandsIso";
@@ -94,23 +96,23 @@ register("RENAME", function* () {
 // --- background rebuild of the B-rep model whenever features, named values or the shapes they are made from change
 let last = [], timer = null, seq = 0;
 subscribe(() => {
-  const { doc, before3d } = getState(), linked = doc.features.some((f) => f.params.link), now = [doc.features, doc.params, doc.rollback, linked && modelEnts(doc), before3d];
+  const { doc, before3d } = getState(), linked = follows(doc), now = [doc.features, doc.params, doc.rollback, doc.parts, linked && modelEnts(doc), before3d];
   if (now.every((v, i) => v === last[i])) return;
   last = now;
   clearTimeout(timer);
   timer = setTimeout(rebuild, 150);
 });
 
-let told = "";
+let told = "", unmet = "";
 export async function rebuild() {
-  const { before3d } = getState(), features = payload(getState().doc, before3d ? { upTo: before3d } : {}), my = ++seq;
-  if (!features.length) return setState({ bodies: [], buildErrors: [], frames: {}, owners: {}, paths: {}, building: false });
+  const { before3d } = getState(), built = placesOf(getState().doc), features = payload(getState().doc, before3d ? { upTo: before3d } : {}), my = ++seq;
+  if (!features.length) return setState({ bodies: [], buildErrors: [], frames: {}, owners: {}, paths: {}, freedom: null, building: false });
   setState({ building: true });
   try {
     const { data } = await axios.post(`${API}/cad/build`, { features });
     if (my !== seq) return;
-    if (before3d) return setState({ bodies: data.bodies, frames: data.frames || {}, paths: data.paths || {}, building: false });
-    setState({ bodies: data.bodies, buildErrors: data.errors, frames: data.frames || {}, owners: data.owners || {}, paths: data.paths || {}, building: false });
+    if (before3d) return setState({ bodies: data.bodies, built, live: null, frames: data.frames || {}, paths: data.paths || {}, building: false });
+    setState({ bodies: data.bodies, built, live: null, buildErrors: data.errors, mates: data.mates || {}, frames: data.frames || {}, owners: data.owners || {}, paths: data.paths || {}, building: false });
     const say = JSON.stringify(data.errors);
     if (say !== told) data.errors.forEach((e) => {
       const f = getState().doc.features.find((x) => x.id === e.id);
@@ -119,7 +121,16 @@ export async function rebuild() {
     told = say;
     // edges copied into sketches come along with the model; the next round builds what stands on them
     const doc = getState().doc, next = data.ext && followModel(doc, data.ext, (e) => !!layerOf(doc, e.layer).locked);
-    if (next) setState({ doc: next, dirty: true });
+    if (next) return setState({ doc: next, dirty: true });
+    if (!Object.keys(data.mates || {}).length) return setState({ freedom: doc.features.some((f) => f.type === "component") ? freedoms(doc, {}) : null });
+    const { moved, bad } = solveMates(doc, data.mates);
+    if (bad.length) {
+      setState({ buildErrors: [...data.errors, ...bad.map((id) => ({ id, message: "Bu ilişki öbürleriyle birlikte sağlanamıyor. Silin, ters çevirin veya değerini değiştirin" }))] });
+      const now = bad.join();
+      if (now !== unmet) bad.forEach((id) => log(`${doc.features.find((f) => f.id === id).name}: öbür ilişkilerle birlikte sağlanamıyor`, "err"));
+    }
+    unmet = bad.join();
+    if (moved.size) setState({ doc: withPlaces(doc, moved), dirty: true }); else setState({ freedom: freedoms(doc, data.mates) });
   } catch (e) {
     if (my === seq) { setState({ building: false }); log(`Model oluşturulamadı: ${e.message}`, "err"); }
   }

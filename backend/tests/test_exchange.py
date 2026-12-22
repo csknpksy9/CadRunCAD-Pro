@@ -51,6 +51,14 @@ def test_step_assembly(assembly):
     assert abs(got.Volume() - want.Volume()) < 1e-3 and box_of(got) == box_of(want)
 
 
+def test_mirrored_copy_becomes_a_part():
+    part = {"p1": {"name": "Sol", "features": [{"id": "i1", "type": "imported", "name": "Sol", "params": {"brep": exchange.brep_text(cq.Workplane().box(10, 10, 10, centered=False).val().wrapped), "format": "STEP"}}]}}
+    c = {"id": "c1", "type": "component", "name": "Sağ", "params": {"part": "p1", "m": [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]}}
+    out = exchange.made_rigid(part, [c])
+    assert out[0]["params"] == {"part": "p2", "m": exchange.IDENTITY} and part["p2"]["name"] == "Sağ"
+    assert box_of(shapes(exchange.flattened({"parts": part, "components": out}))) == [-10, 0, 0, 10, 0, 10]
+
+
 def test_compressed_step(assembly):
     import gzip
     assert len(exchange.import_assembly(gzip.compress(assembly[0]), "stpz")["components"]) == 2
@@ -118,8 +126,8 @@ def test_pdf():
 
 
 def test_endpoints(assembly):
-    r = requests.post(f"{API}/cad/assembly", params={"flat": True}, files={"file": ("a.step", assembly[0])}, timeout=60)
-    assert r.status_code == 200 and len(r.json()["bodies"]) == 4
+    r = requests.post(f"{API}/cad/assembly", files={"file": ("a.step", assembly[0])}, timeout=60)
+    assert r.status_code == 200 and len(r.json()["components"]) == 2
     assert requests.post(f"{API}/cad/assembly", files={"file": ("a.step", b"bozuk")}, timeout=60).status_code == 400
     assert requests.post(f"{API}/pdf/import", files={"file": ("a.pdf", pdf("0 0 m 9 9 l S"))}, timeout=60).json()["pages"][0]["items"]
     assert requests.post(f"{API}/pdf/import", files={"file": ("a.pdf", b"bozuk")}, timeout=60).status_code == 400

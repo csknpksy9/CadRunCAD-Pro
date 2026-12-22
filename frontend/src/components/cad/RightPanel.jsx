@@ -10,7 +10,7 @@ import { setDyn, valueOf } from "@/cad/dyn";
 import { KINDS } from "@/cad/constrain";
 import { dropCon } from "@/cad/commandsCon";
 import { Icon } from "./Icon";
-import { FeatureProps, ModelTree } from "./FeaturePanel";
+import { FeatureProps, ModelTree, PartList } from "./FeaturePanel";
 import { NumIn, Row, inCls } from "./PanelBits";
 
 const H = ({ children }) => <div className="border-b border-[#2B3240] bg-[#151820] px-3 py-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[#6B7585]">{children}</div>;
@@ -114,7 +114,7 @@ const LayersQuick = () => {
 export const RightPanel = () => {
   const mode = useStore((s) => s.mode);
   const selF = useStore((s) => s.selectedFeature);
-  const features = useStore((s) => s.doc.features);
+  const features = useStore((s) => s.doc.features), parts = useStore((s) => s.doc.parts);
   const [collapsed, setCollapsed] = useState(false);
   const f = features.find((x) => x.id === selF);
   if (collapsed) return <button onClick={() => setCollapsed(false)} data-testid="right-panel-expand" className="w-[22px] border-l border-[#2B3240] bg-[#1A1E27] text-[#8C97A7] hover:text-[#00E5FF]"><Icon name="ChevronLeft" size={14} /></button>;
@@ -128,6 +128,7 @@ export const RightPanel = () => {
         {mode === "3d" && !f ? null : mode === "3d" ? <><H>Özellik: {f.name}</H><FeatureProps f={f} /></> : <><H>Seçili nesne</H><EntityProps /></>}
         <H>Model Ağacı ({features.length})</H>
         <ModelTree />
+        {parts && Object.keys(parts).length > 0 && <><H>Parçalar</H><PartList /></>}
         <H>Katmanlar</H>
         <LayersQuick />
       </div>

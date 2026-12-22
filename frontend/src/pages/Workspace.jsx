@@ -87,7 +87,9 @@ function useDroppedFiles() {
       openFiles(F, true);
     };
     window.addEventListener("dragover", over); window.addEventListener("drop", drop);
-    if (window.pywebview?.api) started(); else window.addEventListener("pywebviewready", started);
+    // the bridge to the desktop program is there before its functions are
+    if (window.pywebview?.api?.start_files) started();
+    else window.addEventListener("pywebviewready", started);
     return () => { window.removeEventListener("dragover", over); window.removeEventListener("drop", drop); window.removeEventListener("pywebviewready", started); };
   }, []);
 }

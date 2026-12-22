@@ -67,11 +67,11 @@ class Assembly:
 
     def solid(self, name, shape, color=None):
         self.n += 1
-        return self.part(name, [{"id": f"i{self.n}", "type": "imported", "name": name or f"Gövde{self.n}", "params": {"brep": brep_text(shape), "format": self.fmt}}], color)
+        return self.part(name, [{"id": f"i{self.n}", "type": "imported", "name": name or f"Gövde{self.n}", "params": {"brep": brep_text(shape), "format": self.fmt}, "suppressed": False}], color)
 
     def component(self, pid, m, name=None):
         self.n += 1
-        return {"id": f"c{self.n}", "type": "component", "name": name or self.parts[pid]["name"], "params": {"part": pid, "m": m}}
+        return {"id": f"c{self.n}", "type": "component", "name": name or self.parts[pid]["name"], "params": {"part": pid, "m": m}, "suppressed": False}
 
 
 def brep_text(shape):
@@ -271,6 +271,32 @@ def _read_fcstd(data):
     return asm.parts, comps, getattr(asm, "notes", [])
 
 
+def rigid(m):
+    """Whether a matrix only turns and moves"""
+    c = [[m[r * 4 + k] for r in range(3)] for k in range(3)]
+    dots = [sum(x * y for x, y in zip(c[a], c[b])) for a, b in ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))]
+    det = sum(c[0][i] * (c[1][(i + 1) % 3] * c[2][(i + 2) % 3] - c[1][(i + 2) % 3] * c[2][(i + 1) % 3]) for i in range(3))
+    return det > 0 and all(abs(d - w) < 1e-6 for d, w in zip(dots, (1, 1, 1, 0, 0, 0)))
+
+
+def made_rigid(parts, comps):
+    """A component only turns and moves; a mirrored or scaled copy becomes a part of its own."""
+    def fixed(l):
+        out = []
+        for c in l:
+            if c["type"] == "component" and not rigid(c["params"]["m"]):
+                pid, feats = f"p{len(parts) + 1}", []
+                parts[pid] = {"name": c["name"], "features": feats}
+                for i, b in enumerate(flattened({"parts": parts, "components": [c]})):
+                    feats.append({"id": f"{c['id']}b{i}", "type": "imported", "name": b["name"] or c["name"], "params": {"brep": b["brep"], "format": b["format"]}, "suppressed": False})
+                c = {**c, "params": {"part": pid, "m": IDENTITY}}
+            out.append(c)
+        return out
+    for pid in list(parts):
+        parts[pid]["features"] = fixed(parts[pid]["features"])
+    return fixed(comps)
+
+
 def import_assembly(data, fmt):
     """→ { parts, components, notes }, see above"""
     fmt, notes = fmt.lower(), []
@@ -290,6 +316,7 @@ def import_assembly(data, fmt):
         raise ValueError("Desteklenmeyen biçim")
     if not comps:
         raise ValueError("Dosyada yüzey ya da katı yok")
+    comps = made_rigid(parts, comps)
     return {"parts": parts, "components": comps, "notes": notes}
 
 

@@ -3,12 +3,11 @@ import math
 
 import cadquery as cq
 from OCP.BOPAlgo import BOPAlgo_Tools
-from OCP.BRepAdaptor import BRepAdaptor_CompCurve, BRepAdaptor_Surface
+from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Defeaturing
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
 from OCP.BRepOffset import BRepOffset_MakeOffset, BRepOffset_Skin
 from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism
-from OCP.GCPnts import GCPnts_AbscissaPoint
 from OCP.GeomAbs import GeomAbs_Intersection, GeomAbs_Plane
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.TopoDS import TopoDS_Shape
@@ -213,18 +212,6 @@ def helix(fr, u, v, r, pitch, turns, left, cone=0.0):
     return cq.Wire(w.moved(cq.Location(cq.Plane(fr.at(u, v), fr.x, fr.n))).wrapped)
 
 
-def along(wire, n, step, back=False):
-    """n points on a path, step apart, or spread over its whole length when step is 0."""
-    c = BRepAdaptor_CompCurve(wire.wrapped)
-    length = wire.Length()
-    if step <= 0:
-        step = length / n if wire.IsClosed() else length / max(1, n - 1)
-    if step * (n - 1) > length + 1e-6:
-        raise ValueError(f"Yol {length:.6g} mm uzunluğunda; {n} kopya bu aralıkla sığmıyor")
-    u, k = (c.LastParameter(), -1) if back else (c.FirstParameter(), 1)
-    return [cq.Vector(c.Value(GCPnts_AbscissaPoint(c, k * min(step * i, length), u).Parameter())) for i in range(n)]
-
-
 def centre(tools):
     v = [(q.volume(), q.cq().Center()) for q in tools]
     s = sum(q for q, _ in v)
@@ -268,10 +255,34 @@ def make_scale(st, fid, p, k):
     st.gone[fid] = bid
 
 
+def nearest(wire, p):
+    """How far along the path the place nearest to p is."""
+    gap, length = lambda t: (wire.positionAt(t) - p).Length, wire.Length()
+    k = min(range(101), key=lambda i: round(gap(i / 100), 7))
+    lo, hi = max(0, k - 1) / 100, min(100, k + 1) / 100
+    for _ in range(40):
+        a, b = lo + (hi - lo) / 3, hi - (hi - lo) / 3
+        lo, hi = (lo, b) if gap(a) <= gap(b) else (a, hi)
+    return (lo + hi) / 2 * length
+
+
 def curve_moves(wire, n, step, tools):
-    """From the end of the path that is nearer to the original."""
-    a, b, c = wire.positionAt(0), wire.positionAt(1), centre(tools)
-    P = along(wire, n, step, (b - c).Length < (a - c).Length - 1e-6)
+    """Along the path from where the original stands beside it, away from the nearer end; spread out, they keep the same margin at the far end."""
+    at, length = nearest(wire, centre(tools)), wire.Length()
+    if wire.IsClosed():
+        P = [wire.positionAt(((at + (step or length / n) * i) / length) % 1) for i in range(n)]
+        if step * n > length + 1e-6:
+            raise ValueError(f"Yol {length:.6g} mm uzunluğunda; {n} kopya bu aralıkla sığmıyor")
+    else:
+        back = at > length / 2
+        start = length - at if back else at
+        start = 0 if start < 1e-6 else start
+        free = length - start
+        step = step or (free - min(start, free / 2)) / max(1, n - 1)
+        if step * (n - 1) > free + 1e-6:
+            raise ValueError(f"Yolun kalan boyu {free:.6g} mm; {n} kopya bu aralıkla sığmıyor")
+        far = [min(1, (start + step * i) / length) for i in range(n)]
+        P = [wire.positionAt(1 - t if back else t) for t in far]
     return [translation(q - P[0]) for q in P[1:]]
 
 

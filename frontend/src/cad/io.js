@@ -7,7 +7,7 @@ import { pack, everyEnt } from "./spaces";
 import { payload } from "./solid";
 import { extOf, isPicture, kindOf, refusal } from "./formats";
 import { loadMesh } from "./meshfiles";
-import { getState, setState, log, setFeatures, resetDoc, newDoc, commit, runtime } from "./store";
+import { getState, setState, log, setFeatures, resetDoc, newDoc, commit, runtime, newTab } from "./store";
 
 export const API = `${process.env.REACT_APP_BACKEND_URL || ""}/api`;
 
@@ -217,6 +217,14 @@ const READ = {
   points: async (file) => (await import("./readers")).fromPoints(await file.text()),
 };
 
+// A file of solids: { parts, components, notes }, and `one` where it holds a single part that stands in its own place
+export async function readSolid(file) {
+  const fd = new FormData(); fd.append("file", file);
+  const got = (await axios.post(`${API}/cad/assembly`, fd)).data, [c, more] = got.components, F = got.parts[c.params.part].features;
+  const home = c.params.m.every((v, i) => Math.abs(v - (i % 5 ? 0 : 1)) < 1e-12);
+  return { ...got, one: !more && home && F.length === 1 && F[0].type === "imported" ? F[0].params : null };
+}
+
 const mayLeave = () => !getState().dirty || window.confirm("Kaydedilmemiş değişiklikler kaybolacak. Dosya açılsın mı?");
 
 export async function importFile(file, open = false, beside = []) {
@@ -228,11 +236,11 @@ export async function importFile(file, open = false, beside = []) {
   try {
     if (kind === "brep") {
       log(`${file.name} okunuyor...`);
-      const fd = new FormData(); fd.append("file", file);
-      const { bodies, notes } = (await axios.post(`${API}/cad/assembly?flat=true`, fd)).data;
-      bodies.forEach((b) => addFeature("imported", { brep: b.brep, format: b.format }, bodies.length === 1 ? base : b.name || base));
-      if (bodies.length > 1) log(`${file.name}: ${bodies.length} parça yerlerinde açıldı`, "result");
-      if (notes.length) log(notes.join(", "), "warn");
+      const got = await readSolid(file), d = getState().doc;
+      if (open && (d.entities.length || d.features.length)) { newTab(); log("Önceki çizim öbür sekmede duruyor"); }
+      if (got.one) addFeature("imported", got.one, base);
+      else { const { addAssembly } = await import("./commandsAsm"); addAssembly(got, base); }
+      if (got.notes.length) log(got.notes.join(", "), "warn");
       fit3d();
     } else if (kind === "mesh") {
       const positions = await loadMesh(file, ext), tris = positions.length / 9;

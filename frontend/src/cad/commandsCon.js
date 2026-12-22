@@ -1,4 +1,5 @@
 // Commands of the Parametrik tab: constraints between objects, dimensions that hold their value, named values.
+import { mapFeatures } from "./parts";
 import { setState, log, commit, layerOf } from "./store";
 import { register, commandFn, ucs } from "./engine";
 import { doc, ent, pick, sel, setSettings, yes } from "./ask";
@@ -129,7 +130,7 @@ export function hold(d) {
   if (!HOLD.includes(d.kind)) { log("Bu ölçü türü değer tutamaz", "err"); return "x"; }
   return setPar(d, String(+shownValue(d).toFixed(4)));
 }
-export const release = (d) => commit((c) => { const go = (l) => l.map((e) => (e.id === d.id ? free(e) : e)); return c.entities.some((e) => e.id === d.id) ? { ...c, entities: go(c.entities) } : { ...c, features: c.features.map((f) => (f.params.ents?.some((e) => e.id === d.id) ? { ...f, params: { ...f.params, ents: go(f.params.ents) } } : f)) }; });
+export const release = (d) => commit((c) => { const go = (l) => l.map((e) => (e.id === d.id ? free(e) : e)); return c.entities.some((e) => e.id === d.id) ? { ...c, entities: go(c.entities) } : mapFeatures(c, (F) => F.map((f) => (f.params.ents?.some((e) => e.id === d.id) ? { ...f, params: { ...f.params, ents: go(f.params.ents) } } : f))); });
 register("DCCONVERT", function* () {
   const ids = yield* sel("Değerini tutacak ölçüleri seçin");
   if (!ids) return;
@@ -152,12 +153,12 @@ export function setParam(i, name, expr) {
   const d = doc(), L = d.params || [], old = L[i], used = usedNames(d);
   if (old?.name.toLowerCase() !== name.toLowerCase() && used.has(name.toLowerCase())) return say(`"${name}" adı kullanılıyor`);
   const re = (x) => (old ? swapName(x, old.name, name) : x), p = { name, expr }, params = (i == null ? [...L, p] : L.map((q, j) => (j === i ? p : { ...q, expr: re(q.expr) })));
-  const next = { ...d, params, features: old && old.name !== name ? rewrite(d.features, re) : d.features, entities: d.entities.map((e) => (isPar(e) ? { ...e, par: { ...e.par, expr: re(e.par.expr) } } : e)) };
+  const next = { ...(old && old.name !== name ? mapFeatures(d, (F) => rewrite(F, re)) : d), params, entities: d.entities.map((e) => (isPar(e) ? { ...e, par: { ...e.par, expr: re(e.par.expr) } } : e)) };
   if (valuesOf(next)[name.toLowerCase()] == null) return say(`"${expr}" hesaplanamıyor`);
   return commit(() => next);
 }
 export function dropParam(i) {
   const d = doc(), p = d.params[i], v = valuesOf(d)[p.name.toLowerCase()], re = (x) => swapName(x, p.name, String(+(v ?? 0).toFixed(6)));
-  commit(() => ({ ...d, features: rewrite(d.features, re), params: d.params.filter((_, j) => j !== i).map((q) => ({ ...q, expr: re(q.expr) })), entities: d.entities.map((e) => (isPar(e) ? { ...e, par: { ...e.par, expr: re(e.par.expr) } } : e)) }));
+  commit(() => ({ ...mapFeatures(d, (F) => rewrite(F, re)), params: d.params.filter((_, j) => j !== i).map((q) => ({ ...q, expr: re(q.expr) })), entities: d.entities.map((e) => (isPar(e) ? { ...e, par: { ...e.par, expr: re(e.par.expr) } } : e)) }));
 }
 export const newParamName = () => freshName(doc(), "p");
