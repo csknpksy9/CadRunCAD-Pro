@@ -302,6 +302,12 @@ def every_ext(st):
     return out
 
 
+def with_state(feats, work):
+    """What `work` finds in the finished model."""
+    with _lock:
+        return work(build_state(feats))
+
+
 def clashes(feats, clearance=0.0):
     with _lock:
         return assembly.clashes(build_state(feats), clearance)

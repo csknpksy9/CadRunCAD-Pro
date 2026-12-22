@@ -20,6 +20,7 @@ from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Vec
 import assembly
 import drawing2d
 import members
+import prepare
 import shaping
 import sheet
 import surfaces
@@ -1028,6 +1029,7 @@ MAKERS = {
     "patch": surfaces.make_patch, "offsurf": surfaces.make_offsurf, "knit": surfaces.make_knit, "trim": surfaces.make_trim, "thicken": surfaces.make_thicken,
     "smbase": sheet.make_base, "smflange": sheet.make_flange, "smflat": sheet.make_flat,
     "member": members.make_member, "endcap": members.make_endcap, "gusset": members.make_gusset,
+    "splitface": lambda st, fid, p: prepare.make_splitface(st, fid, p, faces_by_body(st, p.get("refs") or [])),
     "component": assembly.make_component, "mate": assembly.make_mate,
 }
 

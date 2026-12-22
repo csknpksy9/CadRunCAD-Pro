@@ -21,6 +21,8 @@ import cad_engine
 import drawing
 import dxf_read
 import dxf_write
+import jobs
+import prepare
 
 try:  # launched as `backend.server` (the default)
     from backend.clerk_auth import clerk_router, require_user
@@ -123,6 +125,56 @@ class ClashIn(FeaturesIn):
 @api_router.post("/cad/clashes")
 async def cad_clashes(body: ClashIn):
     return await run_in_threadpool(cad_engine.clashes, body.features, body.clearance)
+
+
+# ---------- analysis ----------
+
+class StudyIn(FeaturesIn):
+    study: dict
+
+
+@api_router.post("/cae/run")
+async def cae_run(body: StudyIn):
+    return {"job": jobs.start(body.features, body.study)}
+
+
+@api_router.get("/cae/job/{jid}")
+async def cae_job(jid: str):
+    try:
+        return await run_in_threadpool(jobs.look, jid)
+    except KeyError:
+        raise HTTPException(404, "Bu analiz artık bellekte yok; yeniden çalıştırın")
+
+
+@api_router.delete("/cae/job/{jid}")
+async def cae_stop(jid: str):
+    jobs.stop(jid)
+    return {"ok": True}
+
+
+@api_router.post("/cae/job/{jid}/cut")
+async def cae_cut(jid: str, body: dict):
+    try:
+        return await run_in_threadpool(jobs.cut, jid, body)
+    except KeyError:
+        raise HTTPException(404, "Bu analiz artık bellekte yok; yeniden çalıştırın")
+    except (ValueError, IndexError) as e:
+        raise HTTPException(400, str(e))
+
+
+@api_router.post("/cae/check")
+async def cae_check(body: FeaturesIn):
+    return await run_in_threadpool(cad_engine.with_state, body.features, prepare.check)
+
+
+class SmallIn(FeaturesIn):
+    hole: float = 0
+    fillet: float = 0
+
+
+@api_router.post("/cae/small")
+async def cae_small(body: SmallIn):
+    return await run_in_threadpool(cad_engine.with_state, body.features, lambda st: prepare.small(st, {"hole": body.hole, "fillet": body.fillet}))
 
 
 @api_router.post("/cad/export/{fmt}")
