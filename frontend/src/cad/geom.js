@@ -2,6 +2,8 @@
 import { textWidth } from "./font";
 import { linearDir } from "./dims";
 import { annoGeom, isAnno, arrowPoly } from "./symbols";
+import { nurbsPts, splineNurbs, ellipseAt, ellipseOpen, ellipseEnd, curveOf, curveParam, curveLength } from "./nurbs";
+import PATTERNS from "./patterns.json";
 
 export const EPS = 1e-9;
 export const TAU = Math.PI * 2;
@@ -167,8 +169,8 @@ export function samplePts(ent) {
       if (hasArcs(e)) return polySegs(e).flatMap((s, i) => { const p = s.t === "line" ? [s.p1, s.p2] : [s.p1, ...arcPts(s.c, s.r, s.a0, s.a1)[s.cw ? "reverse" : "slice"]().slice(1, -1), s.p2]; return i ? p.slice(1) : p; });
       return e.closed ? [...e.pts, e.pts[0]] : e.pts;
     case "wipeout": return [...e.pts, e.pts[0]];
-    case "spline": return catmull(e.pts, e.closed);
-    case "ellipse": return ellipsePts(e);
+    case "spline": return e.cv ? nurbsPts(splineNurbs(e)) : catmull(e.pts, e.closed);
+    case "ellipse": return ellipseOpen(e) ? ellipsePts(e, 96, e.t0, ellipseEnd(e)) : ellipsePts(e);
     case "circle": return arcPts(e.c, e.r, 0, TAU, 96);
     case "arc": return arcPts(e.c, e.r, e.a0, e.a1);
     case "point": return [e.p];
@@ -193,33 +195,54 @@ export function textBox(ent) {
   return [[x0, y0], [x0 + w, y0], [x0 + w, e.h], [x0, e.h]].map(([x, y]) => [e.p[0] + x * c - y * s, e.p[1] + x * s + y * c]);
 }
 
-// Hatch strokes clipped to the even-odd area of the loops; a line through the origin keeps neighbouring hatches aligned.
-// Pattern = line families as [angle, offsets within one spacing]
+// Hatch strokes clipped to the even-odd area of the loops. A pattern is a list of line families [angle, base, offset, dashes].
+// The simple patterns are given by the distance between their lines (mm on paper); all others by a scale factor.
 const Q = Math.PI / 4;
 const HATCHES = { ANSI31: [[Q, [0]]], ANSI32: [[Q, [0, 0.3]]], ANSI37: [[Q, [0]], [-Q, [0]]], LINE: [[0, [0]]], NET: [[0, [0]], [Math.PI / 2, [0]]] };
-export const HATCH_NAMES = ["SOLID", ...Object.keys(HATCHES)];
-const hatchCache = new WeakMap();
-export function hatchLines(e, gap = e.scale || 2) {
+export const HATCH_NAMES = ["SOLID", ...Object.keys(HATCHES), ...Object.keys(PATTERNS).filter((k) => !HATCHES[k])];
+export const byGap = (e) => !e.pat && (!!HATCHES[e.pattern] || !PATTERNS[e.pattern]);
+export function hatchFamilies(e, k = e.scale || (byGap(e) ? 2 : 1)) {
+  const org = e.org || [0, 0];
+  if (byGap(e)) return (HATCHES[e.pattern] || HATCHES.ANSI31).flatMap(([a0, offs]) => offs.map((o) => { const a = a0 + (e.angle || 0), n = [-Math.sin(a), Math.cos(a)]; return [a, add(org, mul(n, o * k)), mul(n, k), []]; }));
+  const r = e.angle || 0, R = (p) => [k * (p[0] * Math.cos(r) - p[1] * Math.sin(r)), k * (p[0] * Math.sin(r) + p[1] * Math.cos(r))];
+  return (e.pat || PATTERNS[e.pattern]).map(([a, b, o, d]) => [rad(a) + r, add(org, R(b)), R(o), d.map((x) => x * k)]);
+}
+const hatchCache = new WeakMap(), MAX_STROKES = 60000;
+export function hatchLines(e, k = e.scale || (byGap(e) ? 2 : 1), detail = 0) {
   const hit = hatchCache.get(e);
-  if (hit && hit.gap === gap) return hit.out;
+  if (hit && hit.k === k && hit.detail === detail) return hit.out;
   const out = [];
-  for (const [a0, offs] of HATCHES[e.pattern] || HATCHES.ANSI31) for (const o of offs) {
-    const a = a0 + (e.angle || 0), u = [Math.cos(a), Math.sin(a)], n = [-u[1], u[0]], rows = new Map();
+  for (const [a, base, off, dashes] of hatchFamilies(e, k)) {
+    const u = [Math.cos(a), Math.sin(a)], n = [-u[1], u[0]], bn = dot(base, n), bu = dot(base, u), shift = dot(off, u), rows = new Map();
+    let gap = dot(off, n), step = 1;
+    if (Math.abs(gap) < 1e-9) continue;
+    while (Math.abs(gap) * step < detail) step *= 2;
     for (const l of e.loops) for (let i = 0; i < l.length; i++) {
-      const p = l[i], q = l[(i + 1) % l.length], sp = dot(p, n) / gap - o, sq = dot(q, n) / gap - o;
+      const p = l[i], q = l[(i + 1) % l.length], sp = (dot(p, n) - bn) / gap / step, sq = (dot(q, n) - bn) / gap / step;
       if (Math.abs(sp - sq) < 1e-12) continue;
-      for (let k = Math.ceil(Math.min(sp, sq)); k < Math.max(sp, sq); k++) {
-        const t = (k - sp) / (sq - sp), x = dot(p, u) + t * (dot(q, u) - dot(p, u));
-        rows.has(k) ? rows.get(k).push(x) : rows.set(k, [x]);
+      for (let r = Math.ceil(Math.min(sp, sq)); r < Math.max(sp, sq); r++) {
+        const t = (r - sp) / (sq - sp), x = dot(p, u) + t * (dot(q, u) - dot(p, u));
+        rows.has(r) ? rows.get(r).push(x) : rows.set(r, [x]);
       }
     }
-    for (const [k, xs] of rows) {
+    const period = dashes.reduce((s, d) => s + Math.abs(d), 0), plain = !period || period < detail;
+    for (const [r, xs] of rows) {
       xs.sort((x, y) => x - y);
-      const h = (k + o) * gap;
-      for (let i = 0; i + 1 < xs.length; i += 2) if (xs[i + 1] - xs[i] > 1e-9) out.push([xs[i], xs[i + 1]].map((x) => [u[0] * x + n[0] * h, u[1] * x + n[1] * h]));
+      const h = bn + r * step * gap, x0 = bu + r * step * shift, pt = (x) => [u[0] * x + n[0] * h, u[1] * x + n[1] * h];
+      for (let i = 0; i + 1 < xs.length; i += 2) {
+        const lo = xs[i], hi = xs[i + 1];
+        if (hi - lo < 1e-9) continue;
+        if (plain) { out.push([pt(lo), pt(hi)]); continue; }
+        for (let c = x0 + Math.floor((lo - x0) / period) * period; c < hi && out.length < MAX_STROKES;) for (const d of dashes) {
+          const c1 = c + Math.abs(d);
+          if (d >= 0 && c1 >= lo && c <= hi) out.push([pt(Math.max(lo, c)), pt(Math.min(hi, d ? c1 : c + 1e-3))]);
+          c = c1;
+        }
+      }
+      if (out.length >= MAX_STROKES) break;
     }
   }
-  hatchCache.set(e, { gap, out });
+  hatchCache.set(e, { k, detail, out });
   return out;
 }
 
@@ -261,7 +284,7 @@ export function hitDist(e, p) {
   return best;
 }
 
-export const isClosed = (e) => e.type === "circle" || e.type === "ellipse" || ((e.type === "polyline" || e.type === "spline") && e.closed);
+export const isClosed = (e) => e.type === "circle" || (e.type === "ellipse" && !ellipseOpen(e)) || ((e.type === "polyline" || e.type === "spline") && e.closed);
 
 export function polyArea(pts) {
   let a = 0;
@@ -271,13 +294,14 @@ export function polyArea(pts) {
 export function entArea(e) {
   if (hasArcs(e)) return Math.abs(polyArea(e.pts) + polySegs(e).reduce((n, s) => { if (s.t === "line") return n; const a = span(s.a0, s.a1); return n + ((s.cw ? -1 : 1) * s.r * s.r * (a - Math.sin(a))) / 2; }, 0));
   if (e.type === "circle") return Math.PI * e.r * e.r;
-  if (e.type === "ellipse") return Math.PI * e.rx * e.ry;
+  if (e.type === "ellipse" && !ellipseOpen(e)) return Math.PI * e.rx * e.ry;
   return Math.abs(polyArea(samplePts(e).slice(0, -1)));
 }
 export function entLength(e) {
   if (e.type === "polyline") return polySegs(e).reduce((n, s) => n + (s.t === "line" ? dist(s.p1, s.p2) : s.r * span(s.a0, s.a1)), 0);
   if (e.type === "circle") return TAU * e.r;
   if (e.type === "arc") return e.r * span(e.a0, e.a1);
+  if (e.type === "ellipse" || e.type === "spline") return curveLength(curveOf(e));
   const p = samplePts(e);
   let l = 0;
   for (let i = 0; i < p.length - 1; i++) l += dist(p[i], p[i + 1]);
@@ -295,12 +319,27 @@ export function mMirror(a, b) {
   return [m[0], m[1], m[2], m[3], a[0] - q[0], a[1] - q[1]];
 }
 
+// Unequal scaling turns circles, arcs and ellipses into ellipses, and polyline arcs into fine corners.
+function skewed(e, m) {
+  if (e.type === "polyline" && e.bulges) { const p = samplePts(e); return { ...e, bulges: undefined, pts: (e.closed ? p.slice(0, -1) : p).map((q) => apply(m, q)) }; }
+  if (!["circle", "arc", "ellipse"].includes(e.type)) return null;
+  const { r, a0, a1, ...o } = e, el = e.type === "ellipse" ? e : { ...o, rx: r, ry: r, rot: 0, ...(e.type === "arc" ? { t0: a0, t1: a1 } : {}) };
+  const c = apply(m, el.c), u = sub(apply(m, ellipseAt(el, 0)), c), v = sub(apply(m, ellipseAt(el, Math.PI / 2)), c);
+  // principal axes of c + u cos t + v sin t
+  const t = 0.5 * Math.atan2(2 * dot(u, v), dot(u, u) - dot(v, v)), A = add(mul(u, Math.cos(t)), mul(v, Math.sin(t))), B = sub(mul(v, Math.cos(t)), mul(u, Math.sin(t))), flip = cross(A, B) < 0;
+  const ends = el.t0 == null ? {} : flip ? { t0: t - el.t1, t1: t - el.t0 } : { t0: el.t0 - t, t1: el.t1 - t };
+  return { ...o, type: "ellipse", c, rx: len(A), ry: Math.max(len(B), 1e-9), rot: Math.atan2(A[1], A[0]), ...ends };
+}
+
 export function transform(e, m) {
+  if (Math.abs(m[0] * m[2] + m[1] * m[3]) > 1e-9 * (m[0] ** 2 + m[1] ** 2) || Math.abs(Math.hypot(m[0], m[1]) - Math.hypot(m[2], m[3])) > 1e-9 * Math.hypot(m[0], m[1])) { const k = skewed(e, m); if (k) return k; }
   const det = m[0] * m[3] - m[1] * m[2], s = Math.sqrt(Math.abs(det)), rot = Math.atan2(m[1], m[0]);
   const P = (p) => apply(m, p);
   const n = { ...e };
   for (const k of ["p", "p1", "p2", "p3", "c", "off", "q", "jog", "seed"]) if (Array.isArray(e[k])) n[k] = P(e[k]);
   if (e.pts) n.pts = e.pts.map(P);
+  if (e.cv) n.cv = e.cv.map(P);
+  if (e.org) n.org = P(e.org);
   if (e.bulges && det < 0) n.bulges = e.bulges.map((b) => -b);
   if (e.loops) n.loops = e.loops.map((l) => l.map(P));
   if (e.dir) n.dir = norm(sub(P(add(e.p, e.dir)), n.p));
@@ -325,7 +364,7 @@ export function transform(e, m) {
   }
   if (e.type === "ellipse") {
     const ax = sub(P(polar(e.c, e.rx, e.rot || 0)), n.c);
-    Object.assign(n, { rx: e.rx * s, ry: e.ry * s, rot: Math.atan2(ax[1], ax[0]) });
+    Object.assign(n, { rx: e.rx * s, ry: e.ry * s, rot: Math.atan2(ax[1], ax[0]) }, ellipseOpen(e) && det < 0 ? { t0: -e.t1, t1: -e.t0 } : {});
   }
   if (e.type === "text") Object.assign(n, { h: e.h * s, rot: (e.rot || 0) + (det < 0 ? 0 : rot) });
   return n;
@@ -389,7 +428,7 @@ export function snapPoints(e) {
       for (let i = 0; i < pts.length - 1; i++) P(mid(pts[i], pts[i + 1]), "mid");
       break;
     }
-    case "spline": e.pts.forEach((p) => P(p, "end")); break;
+    case "spline": { const C = curveOf(e); if (e.pts) e.pts.forEach((p) => P(p, "end")); else { P(C.at(C.a), "end"); P(C.at(C.b), "end"); } break; }
     case "circle": P(e.c, "cen"); for (let i = 0; i < 4; i++) P(polar(e.c, e.r, (i * Math.PI) / 2), "quad"); break;
     case "arc": {
       P(e.c, "cen"); P(polar(e.c, e.r, e.a0), "end"); P(polar(e.c, e.r, e.a1), "end");
@@ -397,7 +436,11 @@ export function snapPoints(e) {
       for (let i = 0; i < 4; i++) if (angleIn((i * Math.PI) / 2, e.a0, e.a1)) P(polar(e.c, e.r, (i * Math.PI) / 2), "quad");
       break;
     }
-    case "ellipse": P(e.c, "cen"); ellipsePts(e, 4).slice(0, 4).forEach((p) => P(p, "quad")); break;
+    case "ellipse":
+      P(e.c, "cen");
+      if (ellipseOpen(e)) { P(ellipseAt(e, e.t0), "end"); P(ellipseAt(e, e.t1), "end"); }
+      [0, 1, 2, 3].forEach((i) => { const t = (i * Math.PI) / 2; if (!ellipseOpen(e) || angleIn(t, e.t0, e.t1)) P(ellipseAt(e, t), "quad"); });
+      break;
     case "point": P(e.p, "node"); break;
     case "insert": P(e.p, "ins"); expandInsert(e).forEach((c) => out.push(...snapPoints(c))); break;
     case "table": tableLines(e).forEach(([a, b]) => { P(a, "end"); P(b, "end"); }); break;
@@ -437,3 +480,4 @@ export function tangentPts(e, base) {
 }
 
 export { dimGeom } from "./dims";
+export { ellipseAt, ellipseOpen, curveOf, curveParam, curveLength };

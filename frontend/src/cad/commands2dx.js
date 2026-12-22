@@ -7,7 +7,8 @@ import {
 } from "./geom";
 import { num as numText } from "./dims";
 import { explodeEnt, joinEnts } from "./modify";
-import { pointsAlong, setPathLength, breakPath, pieceAt } from "./paths";
+import { pointsAlong, setPathLength, setCurveLength, breakPath, pieceAt } from "./paths";
+import { curveOf, reverseNurbs, splineNurbs } from "./nurbs";
 import { findBoundary } from "./commands2d";
 import { plot, exportSVG } from "./plot";
 
@@ -197,7 +198,10 @@ register("LENGTHEN", function* () {
       replace({ [e.id]: atEnd ? { ...e, a1: e.a0 + sp } : { ...e, a0: e.a1 - sp } });
     } else if (e.type === "polyline" && !e.closed) {
       replace({ [e.id]: setPathLength(e, dist(r.p, e.pts[e.pts.length - 1]) < dist(r.p, e.pts[0]), newL) });
-    } else log("Çizgi, yay veya açık çoklu çizgi seçin", "err");
+    } else if (["ellipse", "spline"].includes(e.type) && !isClosed(e)) {
+      const C = curveOf(e), n = setCurveLength(e, dist(r.p, C.at(C.b)) < dist(r.p, C.at(C.a)), newL);
+      n ? replace({ [e.id]: n }) : log("Spline yalnızca kısaltılabilir", "err");
+    } else log("Çizgi, yay veya açık bir eğri seçin", "err");
   }
 }, { alias: ["LEN", "UZUNLUK"] });
 
@@ -232,6 +236,7 @@ register("REVERSE", function* () {
   ids.map(byId).forEach((e) => {
     if (e.type === "line") map[e.id] = { ...e, p1: e.p2, p2: e.p1 };
     if (e.pts) map[e.id] = reversePts(e);
+    if (e.cv) map[e.id] = { ...e, ...reverseNurbs(splineNurbs(e)) };
   });
   replace(map);
   log(`${Object.keys(map).length} nesnenin yönü ters çevrildi`);
@@ -285,7 +290,7 @@ register("BREAKATPOINT", function* () {
   let res = null;
   if (e.type === "line") res = [{ ...e, id: uid(), p2: p }, { ...e, id: uid(), p1: p }];
   if (e.type === "arc") { const a = ang(e.c, p); res = [{ ...e, id: uid(), a1: a }, { ...e, id: uid(), a0: a }]; }
-  if (["polyline", "spline"].includes(e.type)) res = breakPath(e, p, p);
+  if (["polyline", "spline", "ellipse"].includes(e.type)) res = breakPath(e, p, p);
   if (!res) return log("Bu nesne noktada kırılamaz", "err");
   setEntities((l) => [...l.filter((x) => x.id !== e.id), ...res]);
 }, { alias: ["BREAKAT"] });

@@ -60,11 +60,10 @@ function hatch(ctx, v, e, color) {
     ctx.restore();
     return;
   }
-  let gap = e.scale || 2;
-  if (!renderOpts.paper) while (gap * v.scale < 3) gap *= 2; // keep dense hatches legible and cheap when zoomed out
   ctx.setLineDash([]);
   ctx.beginPath();
-  hatchLines(e, gap).forEach((l) => path(ctx, v, l));
+  // when zoomed out, rows closer than 3 pixels are thinned so that dense hatches stay legible and cheap
+  hatchLines(e, undefined, renderOpts.paper ? 0 : 3 / v.scale).forEach((l) => path(ctx, v, l));
   ctx.stroke();
 }
 

@@ -1,14 +1,50 @@
 // Work along lines, arcs, polylines and curves by position: cutting, extending, measuring, and finding the area around a point.
 import { add, sub, mul, dot, dist, norm, ang, polar, normA, span, uid, TAU, polySegs, bulgeOf, segs, segInter, samplePts, isClosed, distToSeg, distToArc, polyArea, pointInPoly, bbox } from "./geom";
+import { curveOf, curveParam, curveCrossings, curveLength } from "./nurbs";
 
 const lerp = (a, b, t) => add(a, mul(sub(b, a), t));
 export const segDist = (p, s) => (s.t === "line" ? distToSeg(p, s.a, s.b) : distToArc(p, s));
 export const segLen = (s) => (s.t === "line" ? dist(s.a, s.b) : s.r * (s.full ? TAU : span(s.a0, s.a1)));
 
-// Ellipses and splines are cut as fine polylines; polylines pass through unchanged.
+const onSeg = (s, p) => segDist(p, s) < 1e-6 * (1 + Math.abs(p[0]) + Math.abs(p[1]));
+// Pieces of an ellipse or spline between two parameters, exact and of the same kind; bits of no length are left out.
+const piece = (C, u0, u1) => (u1 - u0 > (C.b - C.a) * 1e-9 ? [{ ...C.sub(u0, u1), id: uid() }] : []);
+function trimCurve(e, pick, others) {
+  const C = curveOf(e), T = curveCrossings(C, others.flatMap(segs), onSeg), u = curveParam(C, pick), L = C.b - C.a;
+  if (!T.length) return [];
+  if (C.closed) {
+    if (T.length < 2) return null;
+    const lo = Math.max(...T.filter((t) => t <= u), -Infinity), hi = Math.min(...T.filter((t) => t > u), Infinity), from = hi === Infinity ? T[0] : hi, to = lo === -Infinity ? T[T.length - 1] : lo;
+    return piece(C, from, to > from ? to : to + L);
+  }
+  return [...piece(C, C.a, Math.max(C.a, ...T.filter((t) => t <= u))), ...piece(C, Math.min(C.b, ...T.filter((t) => t > u)), C.b)];
+}
+function breakCurve(e, p1, p2) {
+  const C = curveOf(e), a = curveParam(C, p1), b = curveParam(C, p2);
+  if (C.closed) return piece(C, b, a > b + 1e-9 ? a : a + C.b - C.a);
+  return [...piece(C, C.a, Math.min(a, b)), ...piece(C, Math.max(a, b), C.b)];
+}
+// Open ellipse or spline cut (or, for an ellipse, grown) at one end to a new length
+export function setCurveLength(e, atEnd, L) {
+  const C = curveOf(e), room = e.type === "ellipse" ? TAU - 1e-6 : C.b - C.a;
+  const len = (d) => (atEnd ? curveLength(C, C.a, C.a + d) : curveLength(C, C.b - d, C.b));
+  let lo = 0, hi = room;
+  if (len(room) < L) return null;
+  for (let i = 0; i < 50; i++) { const m = (lo + hi) / 2; if (len(m) < L) lo = m; else hi = m; }
+  return { ...(atEnd ? C.sub(C.a, C.a + lo) : C.sub(C.b - lo, C.b)), id: e.id };
+}
+// Ellipse arc grown to the next crossing with the others
+export function extendEllipse(e, atEnd, others) {
+  const C = curveOf(e), full = curveOf({ ...e, t0: undefined, t1: undefined }), T = curveCrossings(full, others.flatMap(segs), onSeg);
+  const d = T.map((t) => (atEnd ? normA(t - C.b) : normA(C.a - t))).filter((x) => x > 1e-7 && x < TAU - (C.b - C.a) - 1e-7);
+  if (!d.length) return null;
+  return atEnd ? { ...e, t0: C.a, t1: C.b + Math.min(...d) } : { ...e, t0: C.a - Math.min(...d), t1: C.b };
+}
+
+// Ellipses and splines as fine polylines, for work that needs straight pieces; polylines pass through unchanged.
 export function curveAsPoly(e) {
   if (e.type === "polyline") return e;
-  const { c, rx, ry, rot, ...rest } = e, closed = isClosed(e), pts = samplePts(e);
+  const { c, rx, ry, rot, t0, t1, cv, kn, deg, w, ...rest } = e, closed = isClosed(e), pts = samplePts(e);
   return { ...rest, type: "polyline", closed, pts: closed ? pts.slice(0, -1) : pts };
 }
 
@@ -38,6 +74,7 @@ export function subPath(e, u0, u1) {
 
 // Removes the piece of a polyline or curve around the picked point, up to the nearest crossings.
 export function trimPath(ent, pick, others) {
+  if (ent.type !== "polyline") return trimCurve(ent, pick, others);
   const e = curveAsPoly(ent), S = polySegs(e), n = S.length, u = paramOf(e, pick), cuts = [];
   S.forEach((s, i) => {
     for (const o of others) for (const q of segs(o)) for (const p of segInter(s, q)) cuts.push(i + segT(s, p));
@@ -45,7 +82,7 @@ export function trimPath(ent, pick, others) {
   });
   const T = [...new Set(cuts.map((c) => +(c % (e.closed ? n : Infinity)).toFixed(9)))].sort((a, b) => a - b);
   // nothing crosses it: only the picked straight or arc piece goes
-  if (!T.length) { if (ent.type !== "polyline") return []; T.push(Math.min(Math.floor(u), n - 1), (Math.min(Math.floor(u), n - 1) + 1) % (e.closed ? n : Infinity)); T.sort((a, b) => a - b); }
+  if (!T.length) { T.push(Math.min(Math.floor(u), n - 1), (Math.min(Math.floor(u), n - 1) + 1) % (e.closed ? n : Infinity)); T.sort((a, b) => a - b); }
   if (e.closed) {
     if (T.length < 2) return null;
     const lo = Math.max(...T.filter((t) => t <= u), -Infinity), hi = Math.min(...T.filter((t) => t > u), Infinity);
@@ -57,6 +94,7 @@ export function trimPath(ent, pick, others) {
 }
 
 export function breakPath(ent, p1, p2) {
+  if (ent.type !== "polyline") return breakCurve(ent, p1, p2);
   const e = curveAsPoly(ent), n = polySegs(e).length, a = paramOf(e, p1), b = paramOf(e, p2);
   if (e.closed) return [subPath(e, b, a > b + 1e-9 ? a : a + n)].filter(Boolean);
   return [subPath(e, 0, Math.min(a, b)), subPath(e, Math.max(a, b), n)].filter(Boolean);
