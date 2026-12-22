@@ -1,5 +1,7 @@
 import { idSet, entById } from "@/cad/lookup";
+import { useEffect, useState } from "react";
 import { RIBBON } from "@/cad/menus";
+import { setTab, tabOn } from "@/cad/tabs";
 import { run } from "@/cad/engine";
 import { useStore, setState, getState, setEntities } from "@/cad/store";
 import { Icon } from "./Icon";
@@ -67,21 +69,42 @@ const Tool = ({ t }) => {
   );
 };
 
+// Which tabs are shown
+const TabMenu = ({ x, own, tab, close }) => {
+  useEffect(() => {
+    const out = (e) => { if (!e.target.closest?.("[data-testid=tab-menu],[data-testid=ribbon-tabs-menu]")) close(); }, key = (e) => e.key === "Escape" && close();
+    window.addEventListener("mousedown", out); window.addEventListener("keydown", key);
+    return () => { window.removeEventListener("mousedown", out); window.removeEventListener("keydown", key); };
+  }, [close]);
+  const flip = (k) => { const on = !tabOn(k, own); setTab(k, on); if (!on && k === tab) setState({ ribbon: RIBBON[k].d3 ? "3b" : "giris" }); };
+  return (
+    <div data-testid="tab-menu" className="fixed top-[60px] z-50 max-h-[80vh] w-[230px] overflow-y-auto rounded-md border border-[#2F3746] bg-[#1E222B] py-1 text-[12px] text-[#D1D7E0] shadow-2xl shadow-black/60" style={{ left: Math.max(4, Math.min(x, window.innerWidth - 240)) }}>
+      {Object.entries(RIBBON).filter(([k]) => !["taslak", "giris", "3b"].includes(k)).map(([k, r]) => {
+        const on = tabOn(k, own);
+        return <button key={k} data-testid={`tab-toggle-${k}`} onClick={() => flip(k)} className="flex w-full items-center gap-2 px-3 py-[5px] text-left hover:bg-[#00E5FF]/15 hover:text-white"><span className={`grid h-4 w-4 place-items-center rounded-sm border ${on ? "border-[#00E5FF] text-[#00E5FF]" : "border-[#4A5568]"}`}>{on && <Icon name="Check" size={12} />}</span>{r.label}</button>;
+      })}
+    </div>
+  );
+};
+
 export const Ribbon = () => {
   const tab = useStore((s) => s.ribbon);
   const panels = RIBBON[tab].panels;
   const sketch = useStore((s) => s.doc.space?.kind === "sketch");
-  const pick = (k) => setState({ ribbon: k, mode: ["3b", "yuzey", "profil", "montaj"].includes(k) ? "3d" : "2d", ...(["3b", "yuzey", "profil", "montaj"].includes(k) ? { ghost: null } : {}) });
+  const pick = (k) => setState({ ribbon: k, mode: RIBBON[k].d3 ? "3d" : "2d", ...(RIBBON[k].d3 ? { ghost: null } : {}) });
+  const own = useStore((s) => s.ribbonTabs), [menu, setMenu] = useState(null);
   return (
     <div className="z-20 flex select-none flex-col border-b border-[#1A1D24] bg-[#252B37] shadow-md" data-testid="ribbon">
-      <div className="flex h-[28px] items-end gap-0.5 bg-[#1E222B] px-2">
-        {Object.entries(RIBBON).filter(([k]) => k !== "taslak" || sketch).map(([k, r]) => (
+      <div className="flex h-[28px] items-end gap-0.5 overflow-x-auto overflow-y-hidden bg-[#1E222B] px-2 [scrollbar-width:none]" onContextMenu={(e) => { e.preventDefault(); setMenu(e.clientX); }}>
+        {Object.entries(RIBBON).filter(([k]) => (k === "taslak" ? sketch : k === tab || tabOn(k, own))).map(([k, r]) => (
           <button key={k} data-testid={`ribbon-tab-${k}`} onClick={() => pick(k)}
-            className={`h-[24px] rounded-t px-3 text-[11.5px] font-semibold tracking-wide transition-colors ${tab === k ? "bg-[#252B37] text-[#00E5FF]" : "text-[#9DA7B3] hover:text-white"}`}>
+            className={`h-[24px] shrink-0 whitespace-nowrap rounded-t px-2.5 text-[11.5px] font-semibold tracking-wide transition-colors ${tab === k ? "bg-[#252B37] text-[#00E5FF]" : "text-[#9DA7B3] hover:text-white"}`}>
             {r.label}
           </button>
         ))}
+        <button data-testid="ribbon-tabs-menu" title="Sekmeleri göster veya gizle" onClick={(e) => setMenu(menu == null ? e.clientX : null)} className="mb-[3px] ml-1 flex h-[18px] shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 text-[11px] text-[#9DA7B3] hover:bg-[#343D4E] hover:text-white"><Icon name="ListChecks" size={13} />Sekmeler</button>
       </div>
+      {menu != null && <TabMenu x={menu} own={own} tab={tab} close={() => setMenu(null)} />}
       <div className="flex h-[92px] items-stretch overflow-x-auto px-1">
         {panels.map((p) => {
           const big = p.tools.filter((t) => t[3]), small = p.tools.filter((t) => !t[3]);

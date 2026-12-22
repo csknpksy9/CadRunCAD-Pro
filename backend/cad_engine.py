@@ -7,6 +7,7 @@ import math
 import os
 import tempfile
 import threading
+import time
 from collections import OrderedDict
 
 import cadquery as cq
@@ -16,6 +17,7 @@ from OCP.IGESControl import IGESControl_Reader
 from OCP.IFSelect import IFSelect_RetDone
 
 import assembly
+import evaluate
 import features
 import kernel
 import members
@@ -218,7 +220,11 @@ LEGACY = ("fillet", "chamfer", "hole", "shell", "boolean", "move", "mirror", "pa
 
 # States of the model after each feature, so that a change is computed from the changed feature on.
 _rows = {}  # id of a shape: (shape, row of the cut list)
-_states, _lock, KEEP = OrderedDict(), threading.RLock(), 300
+_states, _took, _lock, KEEP = OrderedDict(), {}, threading.RLock(), 300
+
+
+def _said(f):
+    return json.dumps([f["id"], f["type"], f.get("params", {})], sort_keys=True).encode()
 
 
 def build_state(feats, include_mesh=False):
@@ -228,13 +234,13 @@ def build_state(feats, include_mesh=False):
         for f in feats:
             if f.get("suppressed"):
                 continue
-            key.update(json.dumps([f["id"], f["type"], f.get("params", {})], sort_keys=True).encode())
+            key.update(_said(f))
             k = key.hexdigest()
             if k in _states:
                 st = _states[k]
                 _states.move_to_end(k)
                 continue
-            new = st.copy()
+            new, begun = st.copy(), time.perf_counter()
             try:
                 make_feature(f, new, include_mesh)
             except assembly.Partly as e:
@@ -245,8 +251,9 @@ def build_state(feats, include_mesh=False):
                 new.errors.append({"id": f["id"], "message": msg or REFUSED.get(f["type"], "Bu değerlerle geometri oluşturulamadı")})
                 logging.info("feature %s (%s): %r", f["id"], f["type"], e)
             st = _states[k] = new
+            _took[k] = time.perf_counter() - begun
             while len(_states) > KEEP + 2 * len(feats):
-                _states.popitem(last=False)
+                _took.pop(_states.popitem(last=False)[0], None)
     return st
 
 
@@ -305,6 +312,25 @@ def every_ext(st):
 def clashes(feats, clearance=0.0):
     with _lock:
         return assembly.clashes(build_state(feats), clearance)
+
+
+def evaluated(feats, kind, p):
+    with _lock:
+        st = build_state(feats)
+        if kind == "speed":
+            return {"rows": _speeds(feats)}
+        return evaluate.evaluate(st, kind, p)
+
+
+def _speeds(feats):
+    """How long each feature took when it was last computed, in seconds."""
+    key, rows = hashlib.sha1(), []
+    for f in feats:
+        if f.get("suppressed"):
+            continue
+        key.update(_said(f))
+        rows.append({"id": f["id"], "name": f.get("name", f["id"]), "type": f["type"], "t": round(_took.get(key.hexdigest(), 0.0), 4)})
+    return rows
 
 
 def flat_pattern(feats, p):

@@ -182,12 +182,3 @@ register("MIRROR3D", function* () {
   const p = yield { kind: "number", msg: "Düzlem [XY / YZ / XZ] <YZ>", options: [{ key: "XY", label: "XY" }, { key: "YZ", label: "YZ" }, { key: "XZ", label: "XZ" }] };
   addFeature("mirror", { target, plane: p.type === "keyword" ? p.key : "YZ", x: 0, y: 0, z: 0 });
 }, { alias: ["3DMIRROR", "AYNA3B"], mode: "3d" });
-
-register("MASSPROP", function* () {
-  const id = yield* body("Gövdeyi seçin");
-  clearHl();
-  const b = getState().bodies.find((x) => x.id === id);
-  if (!b) return;
-  const [x0, y0, z0, x1, y1, z1] = b.bbox;
-  log(`${b.name}: Hacim = ${fmt(b.volume, 2)} mm³, Yüzey alanı = ${fmt(b.area, 2)} mm², Sınır kutusu = ${fmt(x1 - x0, 2)} × ${fmt(y1 - y0, 2)} × ${fmt(z1 - z0, 2)}`, "result");
-}, { alias: ["MP", "OZELLIK3B"], mode: "3d" });

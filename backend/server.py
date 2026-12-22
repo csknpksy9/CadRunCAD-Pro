@@ -116,6 +116,18 @@ async def cad_flat(body: FlatIn):
         raise HTTPException(400, str(e))
 
 
+class EvaluateIn(FeaturesIn):
+    params: dict = {}
+
+
+@api_router.post("/cad/evaluate/{kind}")
+async def cad_evaluate(kind: str, body: EvaluateIn):
+    try:
+        return await run_in_threadpool(cad_engine.evaluated, body.features, kind, body.params)
+    except (ValueError, KeyError) as e:
+        raise HTTPException(400, str(e))
+
+
 class ClashIn(FeaturesIn):
     clearance: float = 0
 
