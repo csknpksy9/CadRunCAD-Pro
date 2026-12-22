@@ -66,6 +66,13 @@ function follow(d, prevDim, prev, next) {
   return n;
 }
 
+// Dimensions on an enlarged detail view show the real size.
+const scaleOf = (d, map) => {
+  const id = d.ref.src || Object.values(d.ref)[0]?.[0], vs = map.get(id)?.vs;
+  return vs ? { ...d, vs } : d;
+};
+export const previewDim = (d, ents) => scaleOf({ ...d, ref: findRefs(d, ents) }, new Map(ents.map((e) => [e.id, e])));
+
 // A hatch is recomputed from the entities that bounded it when any of them changes.
 function followHatch(h, prev, next, fresh) {
   const p = prev.get(h.id);
@@ -95,7 +102,7 @@ export function syncDims(prevEnts, ents) {
     const p = prev.get(e.id);
     let d = e;
     if (d.kind === "linear" && d.rotated == null) d = { ...d, rotated: linearDir(d)[0] ? "h" : "v" };
-    if (!p) return { ...d, ref: findRefs(d, ents) };
+    if (!p) return scaleOf({ ...d, ref: findRefs(d, ents) }, next);
     if (!d.ref) d = { ...d, ref: findRefs(p, prevEnts) };
     return Object.keys(d.ref).length ? follow(d, p, prev, next) : d;
   });

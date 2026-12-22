@@ -20,6 +20,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.cors import CORSMiddleware
 
 import cad_engine
+import drawing
 
 try:  # launched as `backend.server` (the default)
     from backend.clerk_auth import clerk_router, require_user
@@ -64,6 +65,18 @@ async def root():
 @api_router.post("/cad/build")
 async def cad_build(body: FeaturesIn):
     return await run_in_threadpool(cad_engine.build, body.features)
+
+
+class DrawingIn(FeaturesIn):
+    views: List[dict]
+
+
+@api_router.post("/cad/drawing")
+async def cad_drawing(body: DrawingIn):
+    try:
+        return await run_in_threadpool(drawing.drawing, body.features, body.views)
+    except (ValueError, KeyError) as e:
+        raise HTTPException(400, str(e))
 
 
 @api_router.post("/cad/export/{fmt}")

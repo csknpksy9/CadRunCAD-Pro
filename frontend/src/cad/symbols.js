@@ -146,10 +146,23 @@ function cut(o, e, h) {
   }
 }
 
-const KIND = { fcf, datum, surface, weld, balloon, edge, cut };
+// Name of a section or detail view with its scale when that differs from the sheet; p is the view origin, q the label place.
+function view(o, e, h) {
+  if (!e.label) return;
+  const H = h * 1.4, k = e.vs && e.vs !== 1 ? e.vs / gctx.anno : 0, s = `${e.label}${k ? ` (${k >= 1 ? `${+k.toFixed(3)}:1` : `1:${+(1 / k).toFixed(3)}`})` : ""}`;
+  o.texts.push({ p: [e.q[0] - textWidth(s, H) / 2, e.q[1]], s, h: H, rot: 0 });
+}
+// Circle around the area shown enlarged elsewhere, with its letter.
+function detail(o, e, h) {
+  const H = h * 1.4, d = Math.SQRT1_2 * e.r;
+  o.arcs.push({ c: e.p, r: e.r, a0: 0, a1: TAU });
+  o.texts.push({ p: [e.p[0] + d + h * 0.5, e.p[1] + d + h * 0.5], s: e.letter, h: H, rot: 0 });
+}
+
+const KIND = { view, detail, fcf, datum, surface, weld, balloon, edge, cut };
 const cache = new WeakMap();
 export function annoGeom(ent) {
-  const e = eff(ent), key = `${gctx.dec}${gctx.prec}`, hit = cache.get(e);
+  const e = eff(ent), key = `${gctx.dec}${gctx.prec}|${gctx.anno}`, hit = cache.get(e);
   if (hit?.key === key) return hit;
   const o = Object.assign(empty(), e.type === "dim" ? dimGeom(e) : e.type === "leader" ? leaderGeom(e) : {});
   o.T = e.th || 2.5; o.key = key;

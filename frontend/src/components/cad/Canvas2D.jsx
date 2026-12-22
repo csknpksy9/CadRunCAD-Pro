@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { getState, setState, subscribe, setCursor, layerOf, runtime, expandGroups } from "@/cad/store";
 import { gripsOf } from "@/cad/grips";
 import { startGrip } from "@/cad/commands2dx";
+import { previewDim } from "@/cad/assoc";
 import { renderSheet } from "@/cad/plot";
 import { respond, isActive, submitText, run } from "@/cad/engine";
 import { makeView, drawEntity, drawGrips, drawSnapMarker, renderOpts } from "@/cad/render2d";
@@ -97,7 +98,7 @@ export const Canvas2D = () => {
       for (const e of doc.entities) if (sel.has(e.id)) { drawEntity(ctx, v, doc, e, { color: "#5AB0FF", dash: [6, 4], width: 1.5 }); if (!s.prompt) drawGrips(ctx, v, e); }
       const pr = s.prompt;
       if (pr?.preview && S.mouse) {
-        try { for (const e of pr.preview(S.world) || []) drawEntity(ctx, v, doc, { layer: doc.currentLayer, ...e }, { color: "#E6EDF3", dash: e.ltype ? [6, 4] : [] }); } catch (err) { /* preview of incomplete geometry */ }
+        try { const scaled = doc.entities.some((e) => e.vs); for (const q of pr.preview(S.world) || []) { const e = scaled && q.type === "dim" ? previewDim(q, doc.entities) : q; drawEntity(ctx, v, doc, { layer: doc.currentLayer, ...e }, { color: "#E6EDF3", dash: e.ltype ? [6, 4] : [] }); } } catch (err) { /* preview of incomplete geometry */ }
       }
       if (pr?.base && S.mouse && (pr.kind === "point" || pr.kind === "dist")) {
         const a = v.toS(pr.base), b = v.toS(S.world);

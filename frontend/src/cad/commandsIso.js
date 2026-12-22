@@ -2,6 +2,7 @@
 import { register, run } from "./engine";
 import { getState, setState, setEntities, log, runtime } from "./store";
 import { uid, add, sub, mul, dot, dist, norm, perp, polar, segs, distToSeg, distToArc, gctx } from "./geom";
+import { FORMS } from "./symbols";
 import { parseTol } from "./dims";
 import { fit } from "./iso286";
 
@@ -40,6 +41,7 @@ register("SYMEDIT", function* () {
   let ids = getState().selection;
   if (ids.length !== 1 || byId(ids[0])?.type !== "sym") { const r = yield { kind: "entity", msg: "Düzenlenecek sembolü seçin" }; ids = r.type === "entity" ? [r.id] : []; }
   const e = byId(ids[0]);
+  if (e?.type === "sym" && !FORMS[e.kind]) return log("Bu görünüş etiketi komutuyla birlikte oluşturulur", "warn");
   if (e?.type === "sym") setState({ dialog: "symbol", symKind: e.kind, symId: e.id });
 }, { alias: ["SEMBOLDUZENLE"] });
 
