@@ -85,7 +85,7 @@ function finish(value) {
   const name = current;
   gen = null;
   current = null;
-  setState({ prompt: null, activeCmd: null, preview: null });
+  setState({ prompt: null, activeCmd: null, preview: null, removing: false });
   runtime.finished?.(name);
 }
 

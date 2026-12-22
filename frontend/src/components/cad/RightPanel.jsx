@@ -8,6 +8,7 @@ import { parseTol, tolText } from "@/cad/dims";
 import { ltypesOf } from "@/cad/render2d";
 import { sizesOf, measured } from "@/cad/drive";
 import { applyValue, shownValue } from "@/cad/commandsValue";
+import { setDyn, valueOf } from "@/cad/dyn";
 import { KINDS } from "@/cad/constrain";
 import { dropCon } from "@/cad/commandsCon";
 import { Icon } from "./Icon";
@@ -75,6 +76,11 @@ const EntityProps = () => {
         <Row k="Donuk katman">{(e.frozen || []).join(", ") || "yok"}</Row>
       </>}
       {one && e.type === "insert" && <Row k="Blok">{e.name}{doc.blocks[e.name]?.xref ? " (dış referans)" : ""}</Row>}
+      {one && e.type === "insert" && (doc.blocks[e.name]?.dyn || []).map((q) => {
+        const v = valueOf(e, q), set = (x) => setEntities((l) => l.map((o) => (o.id === e.id ? setDyn(o, q, x) : o)));
+        return <Row key={q.name} k={q.name}>{q.k === "vis" || q.list ? <select data-testid={`props-dyn-${q.name}`} value={v} onChange={(ev) => set(q.list ? +ev.target.value : ev.target.value)} className={inCls}>{(q.list ? [...new Set([v, ...q.list])] : q.states.map((s) => s.n)).map((n) => <option key={n} value={n}>{n}</option>)}</select>
+          : q.k === "flip" ? <input type="checkbox" data-testid={`props-dyn-${q.name}`} checked={v} onChange={(ev) => set(ev.target.checked)} /> : <NumIn testid={`props-dyn-${q.name}`} value={v} onChange={(x) => !isNaN(num(x)) && set(num(x))} />}</Row>;
+      })}
       {one && e.type === "insert" && Object.entries(e.attrs || {}).map(([k, v]) => <Row key={k} k={k}><NumIn testid={`props-attr-${k}`} value={v} onChange={(x) => upd({ attrs: { ...e.attrs, [k]: x } })} /></Row>)}
       {one && e.type === "dim" && <Row k="Ölçü değeri"><NumIn testid="props-value" value={shownValue(e)} onChange={(v) => applyValue(e, v)} /></Row>}
       {one && ["line", "polyline", "ellipse", "spline", "insert", "image"].includes(e.type) && sizesOf(e).slice(0, 12).map((d, i) => <Row key={i} k={d.box ? (d.rotated === "h" ? "Genişlik" : "Yükseklik") : d.kind === "radius" ? `Yarıçap ${i + 1}` : e.type === "line" ? "Uzunluk" : e.type === "ellipse" ? `Eksen ${i + 1}` : `Kenar ${i + 1}`}><NumIn testid={`props-size-${i}`} value={measured(d)} onChange={(v) => applyValue(d, v)} /></Row>)}

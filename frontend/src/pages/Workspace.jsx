@@ -110,6 +110,7 @@ const SpaceTabs = () => {
     return (
       <div className="flex h-[24px] items-center gap-2 border-t border-[#2B3240] bg-[#1d2a22] px-2 text-[11px]" data-testid="block-bar">
         <span className="text-[#30D158]">Blok düzenleniyor: {sp.name}</span>
+        <button data-testid="block-param" onClick={() => run("BPARAMETER")} className="rounded border border-[#00B8D9]/50 px-2 text-[#5CD8EE] hover:bg-[#00B8D9]/15">Parametre ekle</button>
         <button data-testid="block-close" onClick={() => run("BCLOSE")} className="rounded border border-[#30D158]/50 px-2 text-[#30D158] hover:bg-[#30D158]/15">Kaydet ve kapat</button>
       </div>
     );

@@ -303,11 +303,20 @@ export function drawEntity(ctx, v, doc, ent, opt = {}) {
 }
 
 export function drawGrips(ctx, v, e) {
-  const pts = gripsOf(e).map((g) => g.p);
+  const G = gripsOf(e), pts = G.filter((g) => !g.k).map((g) => g.p);
   ctx.fillStyle = "#0A84FF";
   ctx.strokeStyle = "#E6EDF3";
   ctx.lineWidth = 1;
   pts.slice(0, 200).forEach((p) => { const [x, y] = v.toS(p); ctx.fillRect(x - 3.5, y - 3.5, 7, 7); ctx.strokeRect(x - 3.5, y - 3.5, 7, 7); });
+  // grips of a dynamic block: arrow to stretch, dots to repeat, circle to turn, double arrow to flip, triangle to choose
+  ctx.fillStyle = "#00B8D9";
+  for (const g of G) if (g.k) {
+    const [x, y] = v.toS(g.p), P = (l) => { ctx.beginPath(); l.forEach((q, i) => (i ? ctx.lineTo(x + q[0], y + q[1]) : ctx.moveTo(x + q[0], y + q[1]))); ctx.closePath(); ctx.fill(); ctx.stroke(); };
+    if (g.k === "rotate") { ctx.beginPath(); ctx.arc(x, y, 5, 0, TAU); ctx.fill(); ctx.stroke(); }
+    else if (g.k === "vis") P([[-6, -4], [6, -4], [0, 6]]);
+    else if (g.k === "flip") P([[-7, 0], [-2, -5], [-2, -2], [2, -2], [2, -5], [7, 0], [2, 5], [2, 2], [-2, 2], [-2, 5]]);
+    else { const w = v.toS(g.to ? e.p : g.p), a = Math.atan2(y - w[1], x - w[0]), k = Math.abs(Math.cos(a)) > Math.abs(Math.sin(a)) ? [Math.sign(Math.cos(a)), 0] : [0, Math.sign(Math.sin(a))]; P([[7, 0], [-3, 6], [-3, -6]].map(([p, q]) => (k[0] ? [p * k[0], q] : [q, p * k[1]]))); }
+  }
 }
 
 export function drawSnapMarker(ctx, v, s) {

@@ -1,5 +1,6 @@
 // The drawing as the DXF/DWG writer of the server needs it: every object with its real size in the drawing, plus the drawn
 // shape (`geo`) of dimensions, symbols, leaders and tables, which other programs show from a block.
+import { bakeDyn } from "./dyn";
 import { eff, gctx, hatchFamilies, isClosed, polar, ang, norm, sub, samplePts } from "./geom";
 import { explodeEnt } from "./modify";
 import { splineNurbs } from "./nurbs";
@@ -54,7 +55,7 @@ function furniture(sheet) {
 }
 
 export function exportDoc(open, notes = []) {
-  const doc = pack(open), keep = gctx.anno, vp = activeVp(open), anno = 1 / (vp?.scale || doc.sheet?.scale || layoutSheet(doc).scale || 1);
+  const doc = bakeDyn(pack(open)), keep = gctx.anno, vp = activeVp(open), anno = 1 / (vp?.scale || doc.sheet?.scale || layoutSheet(doc).scale || 1);
   const count = (l) => l.filter((e) => e.type === "image").length;
   const images = count(doc.entities) + (doc.layouts || []).reduce((n, l) => n + count(l.entities || []), 0);
   if (images) notes.push(`${images} resmin yalnızca çerçevesi yazıldı (DWG ve DXF resmi dosyanın içinde taşımaz)`);
