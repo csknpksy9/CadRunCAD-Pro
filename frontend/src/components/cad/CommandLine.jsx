@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useStore } from "@/cad/store";
-import { submitText, respond, commandNames, resolveName } from "@/cad/engine";
+import { submitText, respond, commandNames, resolveName, SELECT_HINT } from "@/cad/engine";
 
 const COLORS = { cmd: "#F0F6FC", echo: "#8C97A7", info: "#9DA7B3", warn: "#FFB300", err: "#FF6B6B", result: "#00E676" };
 
@@ -69,7 +69,7 @@ export const CommandLine = () => {
           onKeyDown={onKeyDown}
           spellCheck={false}
           autoComplete="off"
-          placeholder={prompt ? "" : "Komut yazın (L, C, REC, TR, EXT, BOX...)"}
+          placeholder={prompt ? (prompt.kind === "select" ? SELECT_HINT : "") : "Komut yazın (L, C, REC, TR, EXT, BOX...)"}
           className={`min-w-0 flex-1 bg-transparent outline-none placeholder:text-[#3C4554] ${known ? "text-[#00E5FF]" : "text-[#F0F6FC]"}`}
         />
         {suggestions.length > 0 && (

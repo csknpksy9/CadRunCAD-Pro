@@ -50,6 +50,17 @@ try {
   await cmd("REC", "0,0", "100,50", "DXF");
   await until(async () => fs.readdirSync(out).some((f) => f.endsWith(".dxf")), "DXF file");
   check(fs.readFileSync(path.join(out, fs.readdirSync(out).find((f) => f.endsWith(".dxf"))), "latin1").includes("POLYLINE"), "DXF saved with the rectangle");
+  await cmd("DLI", "0,0", "100,0", "50,-20");
+  await page.waitForSelector("[data-testid=value-input]", { timeout: 5000 });
+  await page.keyboard.type("140"); await page.keyboard.press("Enter"); await sleep(300);
+  await cmd("EXPORTDWG");
+  const dwg = await until(async () => fs.readdirSync(out).find((f) => f.endsWith(".dwg")), "DWG file");
+  check(fs.readFileSync(path.join(out, dwg), "latin1").startsWith("AC10"), "DWG saved");
+  const [chooser] = await Promise.all([page.waitForFileChooser({ timeout: 20000 }), cmd("IMPORT")]);
+  await chooser.accept([path.join(out, dwg)]);
+  await until(async () => /4 nesne/.test(await text(page)), "DWG read back");
+  check(true, "a changed dimension, DWG saved and read back (4 objects)");
+  await cmd("U");
   await cmd("BOX", "0,0,0", "60", "40", "20");
   await until(async () => (await text(page)).includes("48000 mm³"), "solid volume");
   check(true, "3D engine built a 60×40×20 box (48000 mm³)");

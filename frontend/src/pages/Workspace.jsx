@@ -11,13 +11,13 @@ import { StatusBar } from "@/components/cad/StatusBar";
 import { RightPanel } from "@/components/cad/RightPanel";
 import { Dialogs } from "@/components/cad/Dialogs";
 import { Icon } from "@/components/cad/Icon";
-import { useStore, getState, setState, subscribe, resetDoc, updateDoc, log, switchTab, newTab, closeTab } from "@/cad/store";
+import { useStore, getState, setState, setSheet, goSpace, subscribe, resetDoc, log, switchTab, newTab, closeTab } from "@/cad/store";
+import { activeLayout, activeVp, layoutsOf, layoutSheet, pack, patchVp } from "@/cad/spaces";
+import { loadAutosave, storeAutosave } from "@/cad/autosave";
 import { PALETTE_MODIFY } from "@/cad/menus";
-import { PAPERS } from "@/cad/sheet";
+import { PAPERS, SCALES, scaleLabel } from "@/cad/sheet";
 import { run, cancel, isActive } from "@/cad/engine";
 import "@/cad/commandsApp";
-
-const LS_KEY = "opencad.autosave.v1";
 
 const HeaderRight = () => (
   <>
@@ -45,10 +45,10 @@ function useGlobalKeys() {
   useEffect(() => {
     const onKey = (e) => {
       const inField = ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName);
-      const F = { F3: "osnap", F7: "grid", F8: "ortho", F9: "snap", F10: "polar" };
+      const F = { F3: "osnap", F7: "grid", F8: "ortho", F9: "snap", F10: "polar", F11: "otrack", F12: "dyn" };
       if (F[e.key]) { e.preventDefault(); const k = F[e.key]; setState({ [k]: !getState()[k] }); log(`<${k.toUpperCase()} ${getState()[k] ? "açık" : "kapalı"}>`); return; }
       if (e.key === "F1") { e.preventDefault(); return run("HELP"); }
-      if (e.key === "Escape") { if (isActive()) cancel(); else setState({ selection: [], selectedBody: null, hlBodies: [] }); return; }
+      if (e.key === "Escape") { if (isActive()) cancel(); else { runtime.view2d?.dropWindow?.(); setState({ selection: [], selectedBody: null, hlBodies: [] }); } return; }
       if (inField) return;
       const mod = e.ctrlKey || e.metaKey;
       if (e.key === "Delete" && getState().selection.length && !isActive()) { return run("ERASE"); }
@@ -65,21 +65,20 @@ function useGlobalKeys() {
 
 function useAutosave() {
   useEffect(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(LS_KEY) || "null");
-      if (saved?.entities) { resetDoc(saved); setState({ zoomFit2d: Date.now() }); log("Önceki oturumdaki çizim geri yüklendi (tarayıcı kaydı).", "info"); }
-    } catch (e) { /* corrupted autosave is ignored */ }
-    let t, last;
-    return subscribe(() => {
-      const d = getState().doc;
-      if (d === last) return;
-      last = d;
-      clearTimeout(t);
-      t = setTimeout(() => {
-        try { localStorage.setItem(LS_KEY, JSON.stringify(d)); }
-        catch (e) { localStorage.setItem(LS_KEY, JSON.stringify({ ...d, features: d.features.filter((f) => f.type !== "mesh") })); }
-      }, 800);
+    let t, last, off = () => {};
+    const start = getState().doc;
+    loadAutosave().then((saved) => {
+      if (saved?.entities && getState().doc === start) { resetDoc(saved); setState({ zoomFit2d: Date.now() }); log("Önceki oturumdaki çizim geri yüklendi (tarayıcı kaydı).", "info"); }
+    }).catch(() => { /* corrupted autosave is ignored */ }).finally(() => {
+      off = subscribe(() => {
+        const d = getState().doc;
+        if (d === last) return;
+        last = d;
+        clearTimeout(t);
+        t = setTimeout(() => storeAutosave(pack(getState().doc)), 800);
+      });
     });
+    return () => { clearTimeout(t); off(); };
   }, []);
 }
 
@@ -101,20 +100,40 @@ const DocTabs = () => {
   );
 };
 
+const SMALL = "h-[18px] rounded border border-[#2F3746] bg-[#0F1217] text-[10.5px] text-[#C9D1D9]";
 const SpaceTabs = () => {
-  const space = useStore((s) => s.space);
-  const paper = useStore((s) => s.doc.sheet?.paper || "A3");
-  const T = (k, l) => (
-    <button data-testid={`space-tab-${k}`} onClick={() => setState({ space: k })}
-      className={`h-[20px] rounded-b px-3 text-[11px] ${space === k ? "bg-[#0B0D10] text-[#00E5FF]" : "text-[#8C97A7] hover:text-white"}`}>{l}</button>
+  const doc = useStore((s) => s.doc);
+  const sp = doc.space, vp = activeVp(doc), layout = activeLayout(doc);
+  if (sp?.kind === "block") {
+    return (
+      <div className="flex h-[24px] items-center gap-2 border-t border-[#2B3240] bg-[#1d2a22] px-2 text-[11px]" data-testid="block-bar">
+        <span className="text-[#30D158]">Blok düzenleniyor: {sp.name}</span>
+        <button data-testid="block-close" onClick={() => run("BCLOSE")} className="rounded border border-[#30D158]/50 px-2 text-[#30D158] hover:bg-[#30D158]/15">Kaydet ve kapat</button>
+      </div>
+    );
+  }
+  const tab = (key, label, on, go, more = {}) => (
+    <button key={key} data-testid={`space-tab-${key}`} onClick={go} {...more}
+      className={`h-[20px] shrink-0 rounded-b px-3 text-[11px] ${on ? "bg-[#0B0D10] text-[#00E5FF]" : "text-[#8C97A7] hover:text-white"}`}>{label}</button>
   );
   return (
-    <div className="flex h-[22px] items-start gap-0.5 border-t border-[#2B3240] bg-[#161A21] px-2" data-testid="space-tabs">
-      {T("model", "Model")}{T("layout", "Layout1")}
-      {space === "layout" && (
-        <select data-testid="layout-paper-select" value={paper} onChange={(e) => updateDoc({ sheet: { ...getState().doc.sheet, paper: e.target.value } })} className="ml-2 h-[18px] rounded border border-[#2F3746] bg-[#0F1217] text-[10.5px] text-[#C9D1D9]">
-          {PAPERS.map((p) => <option key={p}>{p}</option>)}
-        </select>
+    <div className="flex h-[22px] items-start gap-0.5 overflow-x-auto border-t border-[#2B3240] bg-[#161A21] px-2" data-testid="space-tabs">
+      {tab("model", "Model", !sp, () => goSpace(null))}
+      {layoutsOf(doc).map((l, i) => tab(i ? `layout-${i + 1}` : "layout", l.name, layout?.id === l.id, () => goSpace({ kind: "layout", id: l.id }), { title: "Adını değiştirmek için çift tıklayın", onDoubleClick: () => run("LAYOUTRENAME") }))}
+      <button data-testid="space-tab-new" onClick={() => run("LAYOUTNEW")} title="Yeni pafta" className="px-2 text-[14px] leading-[18px] text-[#8C97A7] hover:text-[#00E5FF]">+</button>
+      {layout && (
+        <span className="ml-2 flex shrink-0 items-center gap-2 text-[10.5px] text-[#8C97A7]">
+          <select data-testid="layout-paper-select" value={layoutSheet(doc, layout).paper} onChange={(e) => setSheet({ paper: e.target.value })} className={SMALL}>
+            {[...new Set([...PAPERS, layoutSheet(doc, layout).paper])].map((p) => <option key={p}>{p}</option>)}
+          </select>
+          <button data-testid="space-paper-toggle" onClick={() => run(vp ? "PSPACE" : "MSPACE")} className="hover:text-[#00E5FF]" title="Kâğıtta çalış veya görünüm penceresinden modele gir">{vp ? "MODEL (pencere içi)" : "KÂĞIT"}</button>
+          {vp && <>
+            <select data-testid="vp-scale" value={vp.scale} disabled={vp.locked} onChange={(e) => setState((s) => ({ doc: patchVp(s.doc, { scale: +e.target.value }), dirty: true }))} className={SMALL}>
+              {(SCALES.includes(vp.scale) ? SCALES : [vp.scale, ...SCALES]).map((x) => <option key={x} value={x}>{SCALES.includes(x) ? scaleLabel(x) : `1:${(1 / x).toFixed(2)}`}</option>)}
+            </select>
+            <button data-testid="vp-lock" onClick={() => setState((s) => ({ doc: patchVp(s.doc, { locked: !vp.locked }), dirty: true }))} className={vp.locked ? "text-[#FF9F0A]" : "hover:text-white"}><Icon name={vp.locked ? "Lock" : "LockOpen"} size={12} /></button>
+          </>}
+        </span>
       )}
     </div>
   );

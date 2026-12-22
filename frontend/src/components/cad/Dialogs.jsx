@@ -4,10 +4,13 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { useStore, setState, getState, resetDoc, log, runtime } from "@/cad/store";
 import { API, authHeaders, saveCloud } from "@/cad/io";
 import { commandNames } from "@/cad/engine";
-import { LTYPES, drawEntity, makeView } from "@/cad/render2d";
+import { ltypesOf, drawEntity, makeView } from "@/cad/render2d";
+import { TextDialog, StyleDialog, DimStyleDialog, HatchDialog, SettingsDialog, QSelectDialog, AttrDialog } from "./DraftDialogs";
+import { activeLayout, layoutSheet, layoutsOf } from "@/cad/spaces";
+import { setSheet } from "@/cad/store";
 import { entBox } from "@/cad/geom";
 import { plot, renderSheet } from "@/cad/plot";
-import { PAPERS, SCALES, FIELDS, scaleLabel, sheetOf, fitScale, placement } from "@/cad/sheet";
+import { PAPERS, SCALES, FIELDS, scaleLabel, fitScale, placement } from "@/cad/sheet";
 import { FORMS, fromForm } from "@/cad/symbols";
 import { placeSymbol } from "@/cad/commandsIso";
 import { setEntities } from "@/cad/store";
@@ -27,30 +30,40 @@ const LayerDialog = () => {
     setDoc({ layers: [...doc.layers, { name: n, color: "#ffffff", ltype: "Continuous", on: true, locked: false }], currentLayer: n });
     setName("");
   };
+  const every = (d, f) => ({ entities: f(d.entities), ...(d.model ? { model: f(d.model) } : {}), ...(d.layouts ? { layouts: d.layouts.map((x) => (x.entities ? { ...x, entities: f(x.entities) } : x)) } : {}), blocks: Object.fromEntries(Object.entries(d.blocks).map(([k, b]) => [k, { ...b, entities: f(b.entities) }])) });
+  const rename = (a, b) => {
+    if (!b || a === b) return;
+    if (doc.layers.some((l) => l.name === b)) return log(`"${b}" katmanı zaten var`, "err");
+    setState((s) => ({ doc: { ...s.doc, ...every(s.doc, (l) => l.map((e) => (e.layer === a ? { ...e, layer: b } : e))), layers: s.doc.layers.map((l) => (l.name === a ? { ...l, name: b } : l)), currentLayer: s.doc.currentLayer === a ? b : s.doc.currentLayer }, dirty: true }));
+  };
   const del = (n) => {
-    if (n === "0" || doc.entities.some((e) => e.layer === n)) return log("0 katmanı veya nesne içeren katmanlar silinemez", "err");
+    let used = false; every(doc, (l) => { used = used || l.some((e) => e.layer === n); return l; });
+    if (n === "0" || used) return log("0 katmanı veya nesne içeren katmanlar silinemez", "err");
     setDoc({ layers: doc.layers.filter((l) => l.name !== n), currentLayer: doc.currentLayer === n ? "0" : doc.currentLayer });
   };
   const S = doc.settings;
   const setS = (k, v) => setDoc({ settings: { ...S, [k]: +v || S[k] } });
   return (
-    <DialogContent className={`${DLG} max-w-[760px]`} data-testid="katman-yoneticisi-modal">
+    <DialogContent className={`${DLG} max-h-[92vh] max-w-[940px] overflow-y-auto`} data-testid="katman-yoneticisi-modal">
       <DialogHeader><DialogTitle className="text-[14px] text-white">Katman Özellikleri Yöneticisi</DialogTitle><DialogDescription className="text-[11px] text-[#8C97A7]">Geçerli katman: {doc.currentLayer}</DialogDescription></DialogHeader>
       <div className="overflow-hidden rounded border border-[#2F3746]">
         <table className="w-full text-[11.5px]">
           <thead className="bg-[#151820] text-[10.5px] uppercase tracking-wider text-[#6B7585]">
-            <tr>{["", "Ad", "Açık", "Kilit", "Renk", "Çizgi tipi", "Kalınlık", "Nesne", ""].map((h, i) => <th key={i} className="px-2 py-1.5 text-left font-semibold">{h}</th>)}</tr>
+            <tr>{["", "Ad", "Açık", "Dondur", "Kilit", "Yazdır", "Renk", "Çizgi tipi", "Kalınlık", "Saydam %", "Nesne", ""].map((h, i) => <th key={i} className="px-2 py-1.5 text-left font-semibold">{h}</th>)}</tr>
           </thead>
           <tbody>
             {doc.layers.map((l) => (
               <tr key={l.name} className="border-t border-[#262C38] hover:bg-[#202632]" data-testid={`layer-row-${l.name}`}>
                 <td className="px-2"><button onClick={() => setDoc({ currentLayer: l.name })} data-testid={`layer-current-${l.name}`} className={doc.currentLayer === l.name ? "text-[#00E676]" : "text-[#3E485C] hover:text-[#00E676]"}><Icon name="Check" size={14} /></button></td>
-                <td className="px-2 py-1">{l.name}</td>
+                <td className="px-2 py-1">{l.name === "0" ? "0" : <input data-testid={`layer-name-${l.name}`} defaultValue={l.name} onBlur={(e) => rename(l.name, e.target.value.trim())} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} className="w-32 rounded border border-transparent bg-transparent px-1 hover:border-[#2F3746] focus:border-[#00E5FF] focus:outline-none" />}</td>
                 <td className="px-2"><button data-testid={`layer-on-${l.name}`} onClick={() => upd(l.name, { on: !l.on })} className={l.on ? "text-[#FFD60A]" : "text-[#5E6877]"}><Icon name={l.on ? "Lightbulb" : "LightbulbOff"} size={14} /></button></td>
+                <td className="px-2"><button data-testid={`layer-freeze-${l.name}`} disabled={l.name === doc.currentLayer} onClick={() => upd(l.name, { frozen: !l.frozen })} className={l.frozen ? "text-[#64D2FF]" : "text-[#5E6877] disabled:opacity-30"}><Icon name="Snowflake" size={14} /></button></td>
                 <td className="px-2"><button data-testid={`layer-lock-${l.name}`} onClick={() => upd(l.name, { locked: !l.locked })} className={l.locked ? "text-[#FF9F0A]" : "text-[#5E6877]"}><Icon name={l.locked ? "Lock" : "LockOpen"} size={14} /></button></td>
+                <td className="px-2"><button data-testid={`layer-plot-${l.name}`} onClick={() => upd(l.name, { plot: l.plot === false })} className={l.plot === false ? "text-[#FF6B6B]" : "text-[#5E6877]"}><Icon name="Printer" size={14} /></button></td>
                 <td className="px-2"><input type="color" data-testid={`layer-color-${l.name}`} value={l.color} onChange={(e) => upd(l.name, { color: e.target.value })} className="h-5 w-8 cursor-pointer border-0 bg-transparent" /></td>
-                <td className="px-2"><select value={l.ltype} data-testid={`layer-ltype-${l.name}`} onChange={(e) => upd(l.name, { ltype: e.target.value })} className="rounded border border-[#2F3746] bg-[#0F1217] text-[11px]">{LTYPES.map((t) => <option key={t}>{t}</option>)}</select></td>
+                <td className="px-2"><select value={l.ltype} data-testid={`layer-ltype-${l.name}`} onChange={(e) => upd(l.name, { ltype: e.target.value })} className="rounded border border-[#2F3746] bg-[#0F1217] text-[11px]">{ltypesOf(doc).map((t) => <option key={t}>{t}</option>)}</select></td>
                 <td className="px-2"><select value={l.lw || 0} data-testid={`layer-lw-${l.name}`} onChange={(e) => upd(l.name, { lw: +e.target.value })} className="rounded border border-[#2F3746] bg-[#0F1217] text-[11px]">{[0, 0.13, 0.18, 0.25, 0.35, 0.5, 0.7, 1, 1.4, 2].map((w) => <option key={w} value={w}>{w ? `${w} mm` : "Varsayılan"}</option>)}</select></td>
+                <td className="px-2"><input data-testid={`layer-tr-${l.name}`} defaultValue={l.tr || 0} onBlur={(e) => upd(l.name, { tr: Math.max(0, Math.min(90, +e.target.value || 0)) || undefined })} className="w-10 rounded border border-[#2F3746] bg-[#0F1217] px-1 text-[11px]" /></td>
                 <td className="px-2 font-mono text-[#8C97A7]">{doc.entities.filter((e) => e.layer === l.name).length}</td>
                 <td className="px-2"><button onClick={() => del(l.name)} data-testid={`layer-delete-${l.name}`} className="text-[#5E6877] hover:text-[#FF6B6B]"><Icon name="Trash2" size={13} /></button></td>
               </tr>
@@ -135,10 +148,11 @@ const inputCls = "h-7 w-full rounded border border-[#2F3746] bg-[#0F1217] px-2 t
 const PlotDialog = () => {
   const doc = useStore((s) => s.doc);
   const cv = useRef(null);
-  const sheet = sheetOf(doc);
-  const upd = (patch) => setState((s) => ({ doc: { ...s.doc, sheet: { ...sheetOf(s.doc), title: s.doc.sheet?.title, ...patch } }, dirty: true }));
+  const layout = activeLayout(doc) || layoutsOf(doc)[0], first = layout.id === layoutsOf(doc)[0].id, own = first ? doc.sheet : { ...doc.sheet, ...layout.sheet }, sheet = layoutSheet(doc, layout);
+  // the proposed scale is fixed with the first change
+  const upd = (patch) => setSheet({ ...(own?.scale ? {} : { scale: sheet.scale }), ...patch });
   // Opening the dialog fixes the proposed scale and issue date, so the model view sizes its annotations accordingly.
-  useEffect(() => { if (!doc.sheet?.scale) { const d = new Date(); upd({ date: doc.sheet?.date || `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` }); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!own?.scale) { const d = new Date(); upd({ date: own?.date || `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` }); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let live = true;
     const draw = () => {
@@ -146,20 +160,20 @@ const PlotDialog = () => {
       if (!live || !c) return;
       const r = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight, ctx = c.getContext("2d");
       c.width = w * r; c.height = h * r; ctx.scale(r, r);
-      renderSheet(ctx, w, h, doc);
+      renderSheet(ctx, w, h, doc, layoutSheet(doc, layout), layout);
     };
     draw(); document.fonts.load("10px osifont").then(draw);
     return () => { live = false; };
-  }, [doc]);
+  }, [doc, layout]);
   const Sel = ({ k, label, options, parse = (x) => x }) => (
     <label className="flex flex-col gap-1 text-[11px] text-[#8C97A7]">{label}
       <select data-testid={`plot-${k}`} value={sheet[k]} onChange={(e) => upd({ [k]: parse(e.target.value) })} className={inputCls}>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
     </label>
   );
-  const ok = placement(doc, sheet).fits;
+  const auto = !layout.entities && !doc.space ? true : (doc.space?.kind === "layout" ? doc.entities : layout.entities || []).some((e) => e.auto), ok = !auto || placement(doc, sheet).fits;
   return (
     <DialogContent className={`${DLG} max-h-[94vh] max-w-[1080px] overflow-y-auto`} data-testid="plot-modal">
-      <DialogHeader><DialogTitle className="text-[14px] text-white">Sayfa Yapısı, Antet ve Çizdir</DialogTitle><DialogDescription className="text-[11px] text-[#8C97A7]">ISO 5457 kâğıt ve çerçeve, ISO 7200 antet, ISO 5455 ölçekler</DialogDescription></DialogHeader>
+      <DialogHeader><DialogTitle className="text-[14px] text-white">Sayfa Yapısı, Antet ve Çizdir: {layout.name}</DialogTitle><DialogDescription className="text-[11px] text-[#8C97A7]">ISO 5457 kâğıt ve çerçeve, ISO 7200 antet, ISO 5455 ölçekler</DialogDescription></DialogHeader>
       <div className="grid grid-cols-[1fr_380px] gap-4">
         <div>
           <canvas ref={cv} className="h-[460px] w-full rounded border border-[#2F3746]" data-testid="plot-preview" />
@@ -167,22 +181,24 @@ const PlotDialog = () => {
         </div>
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-2">
-            {Sel({ k: "paper", label: "Kâğıt", options: PAPERS.map((p) => [p, p]) })}
+            {Sel({ k: "paper", label: "Kâğıt", options: [...PAPERS, ...(PAPERS.includes(sheet.paper) ? [] : [sheet.paper])].map((p) => [p, p]) })}
             {Sel({ k: "orient", label: "Yön", options: [["landscape", "Yatay"], ["portrait", "Dikey"]] })}
             {Sel({ k: "scale", label: "Ölçek", options: SCALES.map((s) => [s, scaleLabel(s)]), parse: Number })}
             <button data-testid="plot-fit" onClick={() => upd({ scale: fitScale(doc, sheet) })} className="mt-[18px] h-7 rounded border border-[#3E485C] text-[11.5px] hover:border-[#00E5FF]">En uygun ölçek</button>
             {Sel({ k: "projection", label: "İzdüşüm", options: [[1, "Birinci açı (Avrupa)"], [3, "Üçüncü açı (ABD)"]], parse: Number })}
             <label className="mt-[22px] flex items-center gap-2 text-[11.5px]"><input type="checkbox" data-testid="plot-mono" checked={sheet.mono} onChange={(e) => upd({ mono: e.target.checked })} /> Siyah beyaz bas</label>
+            <label className="flex items-center gap-2 text-[11.5px]"><input type="checkbox" data-testid="plot-frame" checked={sheet.frame !== false} onChange={(e) => upd({ frame: e.target.checked })} /> Çerçeve ve antet</label>
           </div>
           <div className="grid grid-cols-2 gap-x-2 gap-y-1.5 border-t border-[#2F3746] pt-2">
             {FIELDS.map(([k, l]) => (
               <label key={k} className="flex flex-col gap-0.5 text-[10.5px] text-[#8C97A7]">{l}
-                <input data-testid={`plot-${k}`} value={doc.sheet?.[k] ?? sheet[k] ?? ""} onChange={(e) => upd({ [k]: e.target.value })} className={inputCls} />
+                <input data-testid={`plot-${k}`} value={own?.[k] ?? sheet[k] ?? ""} onChange={(e) => upd({ [k]: e.target.value })} className={inputCls} />
               </label>
             ))}
           </div>
           <div className="flex gap-2 pt-1">
             <button data-testid="plot-pdf" onClick={() => plot("PDF")} className="h-8 flex-1 rounded bg-[#00E5FF] text-[12px] font-semibold text-[#0B0D10] hover:bg-[#5cefff]">PDF kaydet</button>
+            {layoutsOf(doc).length > 1 && <button data-testid="plot-all" onClick={() => plot("PDF", true)} className="h-8 flex-1 rounded border border-[#3E485C] text-[12px] hover:border-[#00E5FF]">Tüm paftalar tek PDF</button>}
             <button data-testid="plot-png" onClick={() => plot("PNG")} className="h-8 flex-1 rounded border border-[#3E485C] text-[12px] hover:border-[#00E5FF]">PNG kaydet</button>
           </div>
         </div>
@@ -243,43 +259,27 @@ const SymbolDialog = () => {
   );
 };
 
-const DimStyleDialog = () => {
-  const S = useStore((s) => s.doc.settings);
-  const set = (k, v) => setState((s) => ({ doc: { ...s.doc, settings: { ...s.doc.settings, [k]: v } }, dirty: true }));
-  const F = ({ k, label, options, parse = Number }) => (
-    <label className="flex flex-col gap-1 text-[11px] text-[#8C97A7]">{label}
-      <select data-testid={`dimstyle-${k}`} value={S[k] ?? options[0][0]} onChange={(e) => set(k, parse(e.target.value))} className={inputCls}>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-    </label>
-  );
-  const heights = [2.5, 3.5, 5, 7, 10].map((h) => [h, `${String(h).replace(".", ",")} mm`]);
-  const extra = (v) => (heights.some(([h]) => h === v) ? heights : [[v, `${v} mm`], ...heights]);
-  return (
-    <DialogContent className={`${DLG} max-w-[420px]`} data-testid="dimstyle-modal">
-      <DialogHeader><DialogTitle className="text-[14px] text-white">Ölçü Stili (ISO 129-1)</DialogTitle><DialogDescription className="text-[11px] text-[#8C97A7]">Yükseklikler kâğıt üzerindeki değerlerdir (ISO 3098) ve yeni nesnelerde geçerlidir.</DialogDescription></DialogHeader>
-      <div className="grid grid-cols-2 gap-3">
-        {F({ k: "dimtxt", label: "Ölçü ve sembol yazısı", options: extra(S.dimtxt) })}
-        {F({ k: "textH", label: "Metin yüksekliği", options: extra(S.textH) })}
-        {F({ k: "dimprec", label: "Ondalık basamak", options: [2, 0, 1, 3, 4].map((n) => [n, n]) })}
-        {F({ k: "dimdsep", label: "Ondalık işareti", options: [[",", "Virgül (ISO)"], [".", "Nokta"]], parse: String })}
-      </div>
-    </DialogContent>
-  );
-};
-
 const HELP = [
-  ["Çiz", "LINE (L), PLINE (PL), CIRCLE (C) [3P/2P/TTR], ARC (A), RECTANG (REC), POLYGON (POL), ELLIPSE (EL), SPLINE (SPL), POINT (PO), HATCH (H), BOUNDARY (BO), TEXT (DT), MTEXT (MT/T), XLINE (XL), RAY, DONUT (DO), REVCLOUD, DIVIDE (DIV), MEASURE (ME), TABLE (TB)"],
-  ["Değiştir", "MOVE (M), COPY (CO), ROTATE (RO), SCALE (SC), MIRROR (MI), ERASE (E), OOPS, OFFSET (O), TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), ARRAY (AR), EXPLODE (X), JOIN (J), BREAK (BR), BREAKATPOINT, STRETCH (S), LENGTHEN (LEN), ALIGN (AL), PEDIT (PE), REVERSE, DRAWORDER (DR), OVERKILL, MATCHPROP (MA), TEXTEDIT (ED), TABLEDIT · seçili nesnenin mavi tutamaçlarına tıklayarak uzatma"],
-  ["Blok/Grup", "BLOCK (B), INSERT (I), BURST, PURGE (PU), GROUP (G), UNGROUP · Pano: COPYCLIP (Ctrl+C), CUTCLIP (Ctrl+X), COPYBASE, PASTECLIP (Ctrl+V), PASTEORIG"],
-  ["Katman", "LAYER (LA), LAYMCH, LAYMCUR, LAYISO, LAYUNISO, LAYOFF, LAYON, LAYLCK, LAYULK, LAYMRG, LAYDEL"],
-  ["Ölçü", "DIMLINEAR (DLI), DIMALIGNED (DAL), DIMRADIUS (DRA), DIMDIAMETER (DDI), DIMANGULAR (DAN), DIMORDINATE (DOR), DIMCONTINUE (DCO), DIMBASELINE (DBA), DIMCENTER (DCE), DIMSTYLE (D), LEADER (LE)"],
+  ["Çiz", "LINE (L), PLINE (PL: yay, genişlik), CIRCLE (C: 2P, 3P, TTR, 3 teğet), ARC (A), RECTANG (REC: pah, kavis, döndür), POLYGON (POL), ELLIPSE (EL: yay da), SPLINE (SPL: uydurma ve kontrol noktalı), BLEND, MLINE (ML), SKETCH, POINT (PO), XLINE (XL), RAY, DONUT (DO), SOLID (SO), REVCLOUD, DIVIDE (DIV), MEASURE (ME), BOUNDARY (BO), REGION"],
+  ["Tarama", "HATCH (H), GRADIENT (GD), HATCHEDIT (HE), HATCHSEPARATE, HATCHBOUNDARY, DRAWORDER (DR), WIPEOUT"],
+  ["Metin", "TEXT (DT), MTEXT (T), TEXTEDIT (ED), STYLE (ST), FIELD, ARCTEXT, TCASE, TCOUNT, TXT2MTXT, FIND, SCALETEXT, JUSTIFYTEXT, TABLE (TB), TABLEDIT, TABLEMODIFY, TABLEIMPORT, DATAEXTRACTION"],
+  ["Değiştir", "MOVE (M), COPY (CO), ROTATE (RO), SCALE (SC), MIRROR (MI), MOCORO, ERASE (E), OOPS, OFFSET (O), TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), ARRAY (AR: dikdörtgen, polar, yol), EXPLODE (X), JOIN (J), BREAK (BR), BREAKATPOINT, STRETCH (S), LENGTHEN (LEN), ALIGN (AL), PEDIT (PE), SPLINEDIT (SPE), REVERSE, OVERKILL, MATCHPROP (MA), CHPROP, SETBYLAYER · seçili nesnenin mavi tutamaçlarına tıklayarak uzatma"],
+  ["Bölge", "REGION, REGIONUNION, REGIONSUBTRACT, REGIONINTERSECT, REGIONPROPS (alan, ağırlık merkezi, atalet)"],
+  ["Seçim", "Seçim sorulurken W, C, WP, CP, F, ALL, L, P, R, A yazılabilir · Shift çıkarır · Ctrl üst üste nesneleri gezer · QSELECT (FILTER), SELECTSIMILAR, GROUP (G), UNGROUP, HIDEOBJECTS, ISOLATEOBJECTS, UNISOLATEOBJECTS"],
+  ["Blok", "BLOCK (B), INSERT (I), BEDIT (BE), BCLOSE, ATTDEF (ATT), EATTEDIT, WBLOCK (W), INSERTFILE, BURST, NCOPY, XREF (XR), XATTACH, XCLIP, IMAGEATTACH, BASE, PURGE (PU) · Pano: COPYCLIP, CUTCLIP, COPYBASE, PASTECLIP, PASTEBLOCK, PASTEORIG"],
+  ["Katman", "LAYER (LA), LAYMCH, LAYMCUR, LAYISO, LAYUNISO, LAYOFF, LAYON, LAYFRZ, LAYTHW, LAYLCK, LAYULK, LAYMRG, LAYDEL, LAYWALK, LAYERSTATE, COPYTOLAYER, LINETYPE (LT), LTSCALE (LTS)"],
+  ["Ölçüyle boyutlandırma", "Ölçüye çift tıklayın ya da bir şekli seçip üzerindeki mavi sayıya tıklayın, yeni değeri yazıp Enter'a basın: şekil o ölçüye gelir. Komutu DIMVALUE (DV). Yeni ölçüde kutunun kendiliğinden açılması DIMASK ile kapatılır."],
+  ["Ölçü", "DIM, DIMLINEAR (DLI), DIMALIGNED (DAL), DIMRADIUS (DRA), DIMDIAMETER (DDI), DIMANGULAR (DAN), DIMARC, DIMJOGGED, DIMORDINATE (DOR), DIMCONTINUE (DCO), DIMBASELINE (DBA), QDIM, DIMCENTER (DCE), DIMSPACE, DIMBREAK, DIMEDIT (DED), DIMTEDIT, DIMREASSOCIATE, DIMSTYLE (D), LEADER (LE)"],
   ["Teknik resim", "DIMTOL (boyut toleransı ve geçme), FITS (ISO 286 sorgusu), TOLERANCE (TOL, geometrik tolerans), DATUM, ROUGHNESS (yüzey), WELD (KAYNAK), EDGE (kenar), THREAD (diş), BALLOON (poz), PARTSLIST (parça listesi), SECTIONMARK (kesit çizgisi), BREAKLINE (kırılma)"],
   ["Görünüşler", "VIEWBASE (3B modelden ön, üst, yan ve izometrik görünüş), SECTIONVIEW (kesit), DETAILVIEW (detay), VIEWUPDATE (model değişince güncelle)"],
-  ["Çıktı", "PLOT (Ctrl+P: kâğıt A4-A0, ölçek, antet), EXPORTPDF, EXPORTPNG, EXPORTSVG, LAYOUT (pafta), MODELSPACE, VPORTS (çoklu görünüm), ZOOMIN/ZOOMOUT, LWDISPLAY"],
+  ["Çıktı", "PLOT (Ctrl+P: kâğıt A4-A0, ölçek, antet), EXPORTPDF, EXPORTPNG, EXPORTSVG, PUBLISH (tüm paftalar)"],
+  ["Pafta", "LAYOUT, LAYOUTNEW, LAYOUTCOPY, LAYOUTRENAME, LAYOUTDELETE, MVIEW (MV: 1-4 pencere, çokgen, nesne), VPSCALE, VPLOCK, VPCLIP, VPLAYER (pencerede dondur), VPONOFF, MSPACE, PSPACE, CHSPACE, MODELSPACE · pencereye çift tık içine girer, dışına çift tık çıkar"],
   ["3B", "BOX, CYLINDER, SPHERE, CONE, TORUS, WEDGE, EXTRUDE (EXT), REVOLVE (REV), UNION (UNI), SUBTRACT (SU), INTERSECT (IN), FILLETEDGE, CHAMFEREDGE, HOLE, SHELL, PATTERN3D, MOVE3D, ROTATE3D, MIRROR3D, MASSPROP"],
-  ["Dosya", "NEW, OPEN, QSAVE, SAVEAS, PROJECTS, IMPORT, EXPORTSTEP (STEP), EXPORTDXF (DXF), EXPORTSTL (STL), EXPORTIGES"],
-  ["Görünüm", "ZOOM (Z) [E], ZE, 2D, 3D, TOP/FRONT/RIGHT/ISO, VSWIRE, VSSHADED, VSEDGES, LAYER (LA)"],
-  ["Koordinat", "x,y mutlak · @dx,dy göreli · @mesafe<açı kutupsal · x,y,z 3B · sayı = imleç yönünde mesafe"],
-  ["Tuşlar", "Enter/Boşluk/Sağ tık: onayla veya son komutu tekrarla · Esc: iptal · F3 OSNAP · F7 GRID · F8 ORTHO · F9 SNAP · F10 POLAR · Ctrl+Z/Y · Del · Orta tuş: kaydır · Tekerlek: zoom"],
+  ["Dosya", "NEW, OPEN, QSAVE, SAVEAS, PROJECTS, IMPORT, EXPORTDWG (DWG), EXPORTDXF (DXF), EXPORTSTEP (STEP), EXPORTSTL (STL), EXPORTIGES"],
+  ["Görünüm", "ZOOM (Z: kapsam, önceki, nesne, merkez, ölçek), VIEW (kayıtlı), UCS, VPORTS, LWDISPLAY, 2D, 3D, TOP/FRONT/RIGHT/ISO, VSWIRE, VSSHADED, VSEDGES, LAYER (LA)"],
+  ["Koordinat", "x,y mutlak · @dx,dy göreli · @mesafe<açı kutupsal · x,y,z 3B · sayı = imleç yönünde mesafe · =12/7 hesap · <30 açı kilidi · FROM, M2P, END, MID, CEN, INT, TAN, PER... bir kezlik kenetleme · 'ZOOM gibi ' ile başlayan komut çalışan komutu bozmaz"],
+  ["Araçlar", "DIST (DI), AREA (AA), ID, LIST (LI), CAL, UNITS, LIMITS, DSETTINGS (DS), PTYPE, AUDIT, SCRIPT"],
+  ["Tuşlar", "Enter/Boşluk/Sağ tık: onayla veya son komutu tekrarla · Esc: iptal · F3 OSNAP · F7 GRID · F8 ORTHO · F9 SNAP · F10 POLAR · F11 İZLEME · F12 DİNAMİK · Ctrl+Z/Y · Del · Orta tuş: kaydır · Tekerlek: zoom"],
 ];
 const HelpDialog = () => (
   <DialogContent className={`${DLG} max-w-[760px]`} data-testid="help-modal">
@@ -299,12 +299,18 @@ const AboutDialog = () => (
 export const Dialogs = () => {
   const d = useStore((s) => s.dialog);
   return (
-    <Dialog open={!!d} onOpenChange={(o) => !o && close()}>
+    <Dialog open={!!d} onOpenChange={(o) => !o && setState({ dialog: null, editId: null, textDraft: null })}>
       {d === "layers" && <LayerDialog />}
       {d === "projects" && <ProjectsDialog />}
       {d === "plot" && <PlotDialog />}
       {d === "symbol" && <SymbolDialog />}
       {d === "dimstyle" && <DimStyleDialog />}
+      {d === "text" && <TextDialog />}
+      {d === "style" && <StyleDialog />}
+      {d === "hatch" && <HatchDialog />}
+      {d === "dsettings" && <SettingsDialog />}
+      {d === "qselect" && <QSelectDialog />}
+      {d === "attrs" && <AttrDialog />}
       {d === "help" && <HelpDialog />}
       {d === "about" && <AboutDialog />}
     </Dialog>

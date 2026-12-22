@@ -10,7 +10,7 @@ const round = (e, pc) => (pc == null ? e : e && polySegs(e)[pc]);
 const same = (a, b) => dist(a, b) < 1e-6;
 const at = (e, i) => snapPoints(e)[i]?.p;
 
-function findRefs(d, ents) {
+export function findRefs(d, ents) {
   if (d.r != null && d.c) {
     const s = ents.find((e) => (e.type === "circle" || e.type === "arc") && same(e.c, d.c) && Math.abs(e.r - d.r) < 1e-6 && (d.kind !== "arclen" || (e.type === "arc" && same(polar(e.c, e.r, e.a0), polar(d.c, d.r, d.a0)))));
     if (s) return { src: s.id };

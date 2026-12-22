@@ -1,0 +1,23 @@
+[package]
+name = "opencad-dwg"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "DWG to DXF and DXF to DWG conversion for OpenCAD Pro, compiled to WebAssembly"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "dwgconv"
+path = "src/main.rs"
+
+[dependencies]
+acadrust = { version = "=0.6.9", default-features = false }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -1,12 +1,14 @@
 import { useEffect, useRef } from "react";
 import { useStore, setState, runtime } from "@/cad/store";
 import { fmt } from "@/cad/geom";
+import { run, toUcs } from "@/cad/engine";
 import { log } from "@/cad/store";
 
+const UNIT_LABEL = { 0: "birimsiz", 1: "inç", 2: "ft", 4: "mm", 5: "cm", 6: "m" };
 const Toggle = ({ k, label, fkey }) => {
   const on = useStore((s) => s[k]);
   return (
-    <button data-testid={`status-${k}-toggle`} data-active={on} title={`${label} (${fkey})`}
+    <button data-testid={`status-${k}-toggle`} onContextMenu={(e) => { e.preventDefault(); run("DSETTINGS"); }} data-active={on} title={`${label} (${fkey})`}
       onClick={() => { setState({ [k]: !on }); log(`<${label} ${!on ? "açık" : "kapalı"}>`); }}
       className="cursor-pointer rounded border border-transparent px-2 py-0.5 font-mono text-[11px] transition-colors hover:bg-[#2A313E] data-[active=true]:border-[#00E5FF]/40 data-[active=true]:bg-[#00E5FF]/20 data-[active=true]:font-bold data-[active=true]:text-[#00E5FF]">
       {label}
@@ -22,9 +24,10 @@ export const StatusBar = () => {
   const nBody = useStore((s) => s.bodies.length);
   const layer = useStore((s) => s.doc.currentLayer);
   const nSel = useStore((s) => s.selection.length);
-  const space = useStore((s) => s.space);
+  const space = useStore((s) => { const k = s.doc.space?.kind; return k === "layout" ? "KÂĞIT" : k === "vp" ? "PAFTA İÇİ MODEL" : k === "block" ? "BLOK" : "MODEL"; });
+  const unit = useStore((s) => UNIT_LABEL[s.doc.settings.insunits ?? 4]);
   useEffect(() => {
-    const f = (p) => { if (coord.current) coord.current.textContent = `${fmt(p[0], 3)}, ${fmt(p[1], 3)}, 0.000`; };
+    const f = (w) => { const p = toUcs(w); if (coord.current) coord.current.textContent = `${fmt(p[0], 3)}, ${fmt(p[1], 3)}, 0.000`; };
     runtime.cursorSubs.add(f);
     return () => runtime.cursorSubs.delete(f);
   }, []);
@@ -47,6 +50,8 @@ export const StatusBar = () => {
         <Toggle k="ortho" label="ORTHO" fkey="F8" />
         <Toggle k="polar" label="POLAR" fkey="F10" />
         <Toggle k="osnap" label="OSNAP" fkey="F3" />
+        <Toggle k="otrack" label="OTRACK" fkey="F11" />
+        <Toggle k="dyn" label="DYN" fkey="F12" />
         <Toggle k="lwDisplay" label="LWT" fkey="LWDISPLAY" />
       </div>
       <div className="flex items-center gap-3 font-mono">
@@ -54,9 +59,8 @@ export const StatusBar = () => {
         <span data-testid="status-layer">Katman: <span className="text-[#C9D1D9]">{layer}</span></span>
         <span data-testid="status-counts">{nEnt} nesne · {nBody} gövde</span>
         {nSel > 0 && <span className="text-[#5AB0FF]" data-testid="status-selection">{nSel} seçili</span>}
-        <span className="text-[#C9D1D9]" data-testid="status-space">{space === "layout" ? "PAFTA" : "MODEL"}</span>
-        <span>1:1</span>
-        <span>mm</span>
+        <span className="text-[#C9D1D9]" data-testid="status-space">{space}</span>
+        <button data-testid="status-units" onClick={() => run("UNITS")} className="hover:text-white">{unit}</button>
       </div>
     </div>
   );

@@ -1,4 +1,4 @@
-import { polySegs, entArea, entLength, transform, mMirror, mRotate, hitDist, hatchLines, dist } from "./geom";
+import { polySegs, entArea, entLength, transform, mMirror, mRotate, hitDist, hatchLines, dist, samplePts } from "./geom";
 import { filletAny, filletPoly, sharedCorner, breakEnt, offsetEnt, explodeEnt, joinEnts, profilesFrom, trimEnt } from "./modify";
 import { reversePts } from "./commands2dx";
 import { commit, getState, resetDoc, newDoc } from "./store";
@@ -72,7 +72,7 @@ test("trimming and breaking keep a polyline whole and turn curves into polylines
   const cut = [L([10, -50], [10, 50]), L([30, -50], [30, 50])], open = (e) => e.map((x) => [x.type, !!x.closed]);
   const t = trimEnt(rect, [20, 0], [...cut, rect]); expect(open(t)).toEqual([["polyline", false]]); expect(entLength(t[0])).toBeCloseTo(100);
   const e = { id: "e", type: "ellipse", layer: "0", c: [20, 0], rx: 20, ry: 5, rot: 0 }, r = trimEnt(e, [20, 5], [...cut, e]);
-  expect(open(r)).toEqual([["polyline", false]]); expect(r[0].pts[0][0]).toBeCloseTo(10, 1);
+  expect(r).toHaveLength(1); expect(r[0].type).toBe("ellipse"); expect(samplePts(r[0]).every((p) => p[1] < 5)).toBe(true);
   expect(trimEnt({ id: "x", type: "xline", layer: "0", p: [0, 5], dir: [1, 0] }, [20, 5], cut).map((q) => Math.round(q.p[0] * 1e6) / 1e6).sort()).toEqual([10, 30]);
   const b = breakEnt(rect, [10, 0], [30, 0]); expect(b).toHaveLength(1); expect(entLength(b[0])).toBeCloseTo(100);
 });

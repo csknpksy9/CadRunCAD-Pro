@@ -3,7 +3,7 @@ import { add, sub, mul, dot, len, dist, norm, perp, mid, ang, polar, span, angle
 import { textWidth } from "./font";
 import { fit, isFit } from "./iso286";
 
-export const num = (v, dec = 4) => fmt(v, dec).replace(".", gctx.dec);
+export const num = (v, dec = 4, sep = gctx.dec) => fmt(v, dec).replace(".", sep);
 const readable = (a) => { let r = Math.atan2(Math.sin(a), Math.cos(a)); if (r > Math.PI / 2 + 1e-6) r -= Math.PI; else if (r <= -Math.PI / 2 + 1e-6) r += Math.PI; return r; };
 
 // ---------- tolerances ----------
@@ -33,24 +33,24 @@ export function tolText(t) {
   }
 }
 const decimals = (x) => (fmt(x, 5).split(".")[1] || "").length;
-const signed = (v, d) => (v ? (v > 0 ? "+" : "-") + Math.abs(v).toFixed(d).replace(".", gctx.dec) : "0");
+const signed = (v, d, sep) => (v ? (v > 0 ? "+" : "-") + Math.abs(v).toFixed(d).replace(".", sep) : "0");
 
 // Text of a dimension as runs relative to its left baseline: [{ s, x, y, h }] in units of the text height
 function label(e, sym, drawn, unit = "", dec = e.prec ?? gctx.prec) {
-  const value = unit ? drawn : drawn / (e.vs || 1); // vs: enlargement of the detail view being measured
-  const n = num(value, dec) + unit, tol = e.tol, runs = [];
+  const sep = e.dsep || gctx.dec, value = unit ? drawn : (drawn / (e.vs || 1)) * (e.lfac || 1); // vs: enlargement of the detail view being measured
+  const n = (e.zeros ? value.toFixed(dec).replace(".", sep) : num(value, dec, sep)) + unit, tol = e.tol, runs = [];
   let s = (e.pre || "") + (e.text ? e.text.split("<>").join(sym + n) : sym + n), w;
   const put = (t, x, y, h) => { runs.push({ s: t, x, y, h }); return x + textWidth(t, h); };
   let dev = tol?.t === "dev" ? [tol.up, tol.lo] : null;
   if (tol?.t === "fit") { s += ` ${tol.code}`; if (tol.show) dev = fit(value, tol.code); }
-  if (tol?.t === "sym") s += ` ±${num(tol.up)}${unit}`;
+  if (tol?.t === "sym") s += ` ±${num(tol.up, 4, sep)}${unit}`;
   if (tol?.t === "ref") s = `(${s})`;
   if (tol?.t === "lim") {
-    const d = Math.max(decimals(value + tol.up), decimals(value + tol.lo)), at = (x) => (e.pre || "") + sym + (value + x).toFixed(d).replace(".", gctx.dec) + unit;
+    const d = Math.max(decimals(value + tol.up), decimals(value + tol.lo)), at = (x) => (e.pre || "") + sym + (value + x).toFixed(d).replace(".", sep) + unit;
     w = Math.max(put(at(tol.up), 0, 1.4, 1), put(at(tol.lo), 0, 0, 1));
   } else {
     w = put(s, 0, 0, 1);
-    if (dev) { const d = Math.max(...dev.map(decimals)); w = Math.max(put(signed(dev[0], d), w + 0.35, 0.6, 0.7), put(signed(dev[1], d), w + 0.35, -0.25, 0.7)); }
+    if (dev) { const d = Math.max(...dev.map(decimals)); w = Math.max(put(signed(dev[0], d, sep), w + 0.35, 0.6, 0.7), put(signed(dev[1], d, sep), w + 0.35, -0.25, 0.7)); }
   }
   if (e.suf) w = put(e.suf, w + 0.35, 0, 1);
   return { runs, w, h: tol?.t === "lim" ? 2.4 : dev ? 1.3 : 1, boxed: tol?.t === "ted", s };
@@ -68,6 +68,26 @@ export function linearDir(e) {
   const ox = out(0), oy = out(1);
   const horiz = ox || oy ? oy >= ox : Math.abs(e.off[1] - m[1]) / dy >= Math.abs(e.off[0] - m[0]) / dx;
   return horiz ? [1, 0] : [0, 1];
+}
+
+// A straight piece without the stretch of half-length g around p (dimension break)
+function gapAt([a, b], p, g) {
+  const L = dist(a, b), u = norm(sub(b, a)), t = dot(sub(p, a), u);
+  if (L < EPS || t < 0 || t > L || Math.abs(dot(sub(p, a), perp(u))) > 1e-4 * Math.max(1, L)) return [[a, b]];
+  return [t - g > EPS && [a, add(a, mul(u, t - g))], t + g < L - EPS && [add(a, mul(u, t + g)), b]].filter(Boolean);
+}
+// Other ends than the filled arrow: open arrow, oblique stroke, dot or nothing
+export const ARROWS = [["", "Dolu ok"], ["open", "Açık ok"], ["tick", "Eğik çizgi"], ["dot", "Nokta"], ["none", "Yok"]];
+function arrowheads(out, kind, T) {
+  if (!kind) return out;
+  const A = T * 0.9;
+  for (const { p, dir } of out.arrows) {
+    const n = perp(dir), at = (x, y) => add(p, add(mul(dir, x * A), mul(n, y * A)));
+    if (kind === "open") out.lines.push([at(-1, 0.27), p, at(-1, -0.27)]);
+    if (kind === "tick") out.lines.push([at(-0.4, -0.4), at(0.4, 0.4)]);
+    if (kind === "dot") (out.fills = out.fills || []).push(Array.from({ length: 20 }, (_, i) => polar(p, A * 0.22, (i * Math.PI) / 10)));
+  }
+  return { ...out, arrows: [] };
 }
 
 export function dimGeom(ent) {
@@ -94,19 +114,22 @@ export function dimGeom(ent) {
 
   if (e.kind === "linear" || e.kind === "aligned") {
     const dir = linearDir(e), n = perp(dir), off = dot(sub(e.off, e.p1), n);
-    const d1 = add(e.p1, mul(n, off)), d2 = add(d1, mul(dir, dot(sub(e.p2, e.p1), dir))), value = dist(d1, d2);
+    // extension lines are square to the dimension line, or lie at the angle e.obl
+    const slant = e.obl != null && Math.abs(Math.sin(e.obl - Math.atan2(dir[1], dir[0]))) > 0.05 ? off / dot([Math.cos(e.obl), Math.sin(e.obl)], n) : null;
+    const d1 = slant == null ? add(e.p1, mul(n, off)) : polar(e.p1, slant, e.obl), d2 = add(d1, mul(dir, dot(sub(e.p2, e.p1), dir))), value = dist(d1, d2);
     const L = label(e, "", value), w = L.w * T, u = value > EPS ? norm(sub(d2, d1)) : dir, tight = value < 2.6 * A;
-    const ext = (p, d) => { const v = sub(d, p), l = len(v); if (l < EPS) return; const k = mul(v, 1 / l); out.lines.push([add(p, mul(k, Math.min(T * 0.25, l))), add(d, mul(k, T * 0.8))]); };
+    const ext = (p, d) => { const v = sub(d, p), l = len(v); if (l < EPS) return; const k = mul(v, 1 / l); out.lines.push([add(p, mul(k, Math.min(e.exo ?? T * 0.25, l))), add(d, mul(k, e.exe ?? T * 0.8))]); };
     ext(e.p1, d1); ext(e.p2, d2);
     const rot = readable(Math.atan2(u[1], u[0])), ur = [Math.cos(rot), Math.sin(rot)], fwd = dot(u, ur) > 0, end = fwd ? d2 : d1, start = fwd ? d1 : d2;
     const outside = w > value - T * 0.2, tail = tight ? 2 * A : 0, reach = outside && !e.tOff ? tail + w + T * 0.8 : tail;
     arrow(start, mul(ur, tight ? 1 : -1)); arrow(end, mul(ur, tight ? -1 : 1));
     if (tight) out.lines.push([start, sub(start, mul(ur, 2 * A))]);
     if (reach) out.lines.push([end, add(end, mul(ur, reach))]);
-    out.lines.push([d1, d2]);
     out.dl = [d1, d2];
+    const central = e.tad === "center" && !outside && !e.tOff && !L.boxed;
+    if (central) { const m = mid(d1, d2), k = mul(u, w / 2 + T * 0.3); out.lines.push([d1, sub(m, k)], [add(m, k), d2]); } else out.lines.push([d1, d2]);
     const c = outside ? add(end, mul(ur, tail + T * 0.4 + w / 2)) : mid(d1, d2);
-    place(add(c, mul(perp(ur), gap)), rot, L, value);
+    place(add(c, mul(perp(ur), central ? -T / 2 : gap)), rot, L, value);
   } else if (e.kind === "radius" || e.kind === "diameter" || e.kind === "jogged") {
     const a = ang(e.c, e.off), v = [Math.cos(a), Math.sin(a)], p = polar(e.c, e.r, a), far = dist(e.off, e.c), dia = e.kind === "diameter", value = dia ? e.r * 2 : e.r;
     const L = label(e, dia ? "Ø" : "R", value), w = L.w * T, inside = far <= e.r;
@@ -144,7 +167,8 @@ export function dimGeom(ent) {
     const am = a0 + s / 2, rot = readable(am - Math.PI / 2), up = dot(perp([Math.cos(rot), Math.sin(rot)]), [Math.cos(am), Math.sin(am)]) > 0;
     place(polar(e.c, r + gap + (up ? 0 : L.h * T), am), rot, L, value);
   }
-  return out;
+  if (e.brk) for (const p of e.brk) out.lines = out.lines.flatMap((l) => (l.length === 2 ? gapAt(l, p, T * 0.75) : [l]));
+  return arrowheads(out, e.arrow, T);
 }
 
 export function leaderGeom(ent) {
@@ -152,9 +176,9 @@ export function leaderGeom(ent) {
   if (n > 1) out.arrows.push({ p: e.pts[0], dir: norm(sub(e.pts[0], e.pts[1])) });
   if (e.text) {
     const last = e.pts[n - 1], s = n > 1 && last[0] < e.pts[n - 2][0] - 1e-9 ? -1 : 1, rows = String(e.text).split("\n"), w = textWidth(e.text, T);
-    out.lines.push([last, add(last, [s * (w + T * 0.6), 0])]);
+    if (e.land !== false) out.lines.push([last, add(last, [s * (w + T * 0.6), 0])]);
     const x = s > 0 ? last[0] + T * 0.3 : last[0] - T * 0.3 - w;
     rows.forEach((r, i) => r && out.texts.push({ p: [x, last[1] + T * 0.4 + (rows.length - 1 - i) * T * 1.4], s: r, h: T, rot: 0 }));
   }
-  return out;
+  return arrowheads(out, e.arrow, T);
 }

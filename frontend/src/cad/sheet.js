@@ -1,7 +1,7 @@
 // Drawing sheet after ISO 5457 (sizes, frame, grid references), ISO 7200 (title block),
 // ISO 5455 (scales) and ISO 5456-2 (projection symbol). All lengths are paper millimetres, y down.
 import { bbox, entBox, gctx, fmt } from "./geom";
-import { layerOf } from "./store";
+import { layerOf, layerShown } from "./store";
 import { textWidth, FONT, CAP } from "./font";
 
 const SIZES = { A4: [210, 297], A3: [297, 420], A2: [420, 594], A1: [594, 841], A0: [841, 1189] };
@@ -20,17 +20,16 @@ export const FIELDS = [
   ["rev", "Rev."], ["lang", "Dil"], ["tol", "Genel tolerans"], ["material", "Malzeme"], ["mass", "Kütle"],
 ];
 const DEFAULTS = { paper: "A3", orient: "landscape", projection: 1, mono: true, docType: "Teknik resim", sheetNo: "1/1", lang: "tr", rev: "A" };
-export const sheetOf = (doc) => {
-  const s = { ...DEFAULTS, ...doc.sheet };
-  return { ...s, title: s.title || doc.name || "", scale: s.scale || fitScale(doc, s) };
-};
+// Page setup of the drawing with the differences of one layout; the scale stays open when none was chosen.
+export const sheetFrom = (doc, own) => { const s = { ...DEFAULTS, ...doc.sheet, ...own }; return { ...s, title: s.title || doc.name || "" }; };
+export const sheetOf = (doc) => { const s = sheetFrom(doc); return { ...s, scale: s.scale || fitScale(doc, s) }; };
 
-export function sheetGeom({ paper, orient }) {
-  const [a, b] = SIZES[paper] || SIZES.A3, [W, H] = orient === "portrait" ? [a, b] : [b, a];
+export function sheetGeom({ paper, orient, size }) {
+  const [a, b] = SIZES[paper] || SIZES.A3, [W, H] = paper === "Özel" && size ? size : orient === "portrait" ? [a, b] : [b, a];
   return { W, H, frame: { x: 20, y: 10, w: W - 30, h: H - 20 } };
 }
 
-export const visibleEnts = (doc) => doc.entities.filter((e) => layerOf(doc, e.layer).on !== false);
+export const visibleEnts = (doc) => (doc.model || doc.entities).filter((e) => !e.hid && layerShown(layerOf(doc, e.layer)));
 
 // Drawing extents in model units when annotations are sized for `scale`.
 export function extentsAt(doc, scale) {
@@ -136,4 +135,4 @@ function drawTitleBlock(ctx, sheet) {
   rect(THICK, X, Y, TB_W, TB_H);
 }
 
-export function drawSheetFurniture(ctx, sheet) { drawFrame(ctx, sheet); drawTitleBlock(ctx, sheet); }
+export function drawSheetFurniture(ctx, sheet) { if (sheet.frame === false) return; drawFrame(ctx, sheet); drawTitleBlock(ctx, sheet); }

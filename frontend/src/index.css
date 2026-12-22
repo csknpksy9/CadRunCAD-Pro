@@ -3,6 +3,8 @@
 @tailwind utilities;
 
 @font-face { font-family: osifont; src: url("./fonts/osifont.ttf") format("truetype"); font-display: block; }
+@font-face { font-family: "Liberation Sans"; src: url("./fonts/LiberationSans-Regular.ttf") format("truetype"); font-display: swap; }
+@font-face { font-family: "Liberation Serif"; src: url("./fonts/LiberationSerif-Regular.ttf") format("truetype"); font-display: swap; }
 
 body {
     margin: 0;

@@ -4,11 +4,14 @@ import { register } from "./engine";
 import { pieceAt } from "./paths";
 import { getState, setState, setEntities, log } from "./store";
 import { uid, add, sub, mul, dist, ang, polar, norm, perp, dot, fmt, deg, rad, segInter, dimGeom, entBox, span, gctx } from "./geom";
+import { openValue } from "./commandsValue";
 
 const doc = () => getState().doc;
 const byId = (id) => doc().entities.find((e) => e.id === id);
 const th = () => doc().settings.dimtxt;
 const dimLayer = () => (doc().layers.find((l) => l.name === "Ölçü") ? "Ölçü" : doc().currentLayer);
+// The value of the dimension just placed can be changed at once
+const askValue = () => { if (doc().settings.dimAsk !== false) openValue(doc().entities[doc().entities.length - 1]); };
 const mkDim = (e) => ({ id: uid(), layer: dimLayer(), color: "BYLAYER", type: "dim", anno: true, th: th(), ...e });
 const mk = (e) => ({ id: uid(), layer: doc().currentLayer, color: doc().curColor || "BYLAYER", ...e });
 const addEnts = (...es) => setEntities((l) => [...l, ...es]);
@@ -26,7 +29,7 @@ register("DIM", function* () {
       const p1 = yield* pt("İlk uzatma çizgisi başlangıcı"); if (!p1) return;
       const p2 = yield* pt("İkinci uzatma çizgisi başlangıcı", { base: p1 }); if (!p2) return;
       const off = yield* pt("Ölçü çizgisi konumu", { preview: (c) => [mkDim({ kind: "linear", p1, p2, off: c })] }); if (!off) return;
-      addEnts(mkDim({ kind: "linear", p1, p2, off }));
+      addEnts(mkDim({ kind: "linear", p1, p2, off })); askValue();
       continue;
     }
     if (r.type !== "entity") return;
@@ -37,7 +40,7 @@ register("DIM", function* () {
     else if (e.type === "arc") make = (c) => mkDim({ kind: "radius", c: e.c, r: e.r, off: c });
     if (!make) { log("Bu nesne için ölçü desteklenmiyor", "err"); continue; }
     const off = yield* pt("Ölçü konumu", { preview: (c) => [make(c)] });
-    if (off) addEnts(make(off));
+    if (off) { addEnts(make(off)); askValue(); }
   }
 }, { alias: ["SMARTDIM", "OLCU"] });
 

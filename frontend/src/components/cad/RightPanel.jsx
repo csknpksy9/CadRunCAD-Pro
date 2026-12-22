@@ -4,6 +4,9 @@ import { respond } from "@/cad/engine";
 import { FEATURES, paramsOf } from "@/cad/commands3d";
 import { HATCH_NAMES, entArea, entLength, fmt, isClosed } from "@/cad/geom";
 import { parseTol, tolText } from "@/cad/dims";
+import { ltypesOf } from "@/cad/render2d";
+import { sizesOf, measured } from "@/cad/drive";
+import { applyValue, shownValue } from "@/cad/commandsValue";
 import { Icon } from "./Icon";
 
 const H = ({ children }) => <div className="border-b border-[#2B3240] bg-[#151820] px-3 py-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[#6B7585]">{children}</div>;
@@ -21,8 +24,10 @@ const NumIn = ({ value, onChange, testid }) => (
 );
 
 const ENT_FIELDS = { circle: [["r", "Yarıçap"]], arc: [["r", "Yarıçap"]], text: [["h", "Yükseklik"], ["text", "Metin"]], ellipse: [["rx", "Yarıçap X"], ["ry", "Yarıçap Y"]], dim: [["pre", "Ön ek (örn. 4×)"], ["text", "Metin (<> = ölçü)"], ["tol", "Tolerans"], ["suf", "Son ek"], ["prec", "Ondalık"]], hatch: [["pattern", "Desen"], ["scale", "Aralık (mm)"], ["angle", "Ek açı°"]] };
-const TYPE_TR = { line: "Çizgi", polyline: "Çoklu çizgi", circle: "Daire", arc: "Yay", ellipse: "Elips", spline: "Spline", point: "Nokta", text: "Metin", hatch: "Tarama", dim: "Ölçü", leader: "Kılavuz", sym: "Teknik resim sembolü", insert: "Blok", table: "Tablo", xline: "Yapı çizgisi" };
+const TYPE_TR = { line: "Çizgi", polyline: "Çoklu çizgi", circle: "Daire", arc: "Yay", ellipse: "Elips", spline: "Spline", point: "Nokta", text: "Metin", hatch: "Tarama", dim: "Ölçü", leader: "Kılavuz", sym: "Teknik resim sembolü", insert: "Blok", table: "Tablo", xline: "Yapı çizgisi", ray: "Işın", viewport: "Görünüm penceresi", image: "Resim", attdef: "Öznitelik tanımı", wipeout: "Örtü" };
+const inCls = "h-[22px] w-full rounded border border-[#2F3746] bg-[#0F1217] text-[11px] outline-none";
 
+const num = (v) => +String(v).replace(",", ".");
 const EntityProps = () => {
   const sel = useStore((s) => s.selection);
   const doc = useStore((s) => s.doc);
@@ -46,17 +51,41 @@ const EntityProps = () => {
           <button onClick={() => upd({ color: "BYLAYER" })} className="text-[10px] text-[#8C97A7] hover:text-[#00E5FF]" data-testid="props-color-bylayer">KatmanaGöre</button>
         </div>
       </Row>
+      <Row k="Çizgi tipi">
+        <select data-testid="props-ltype" value={e.ltype || "BYLAYER"} onChange={(ev) => upd({ ltype: ev.target.value === "BYLAYER" ? undefined : ev.target.value })} className={inCls}>
+          {["BYLAYER", ...ltypesOf(doc)].map((l) => <option key={l} value={l}>{l === "BYLAYER" ? "KatmanaGöre" : l}</option>)}
+        </select>
+      </Row>
+      <Row k="Kalınlık">
+        <select data-testid="props-lw" value={e.lw || 0} onChange={(ev) => upd({ lw: +ev.target.value || undefined })} className={inCls}>
+          {[0, 0.13, 0.18, 0.25, 0.35, 0.5, 0.7, 1, 1.4, 2].map((w) => <option key={w} value={w}>{w ? `${w} mm` : "KatmanaGöre"}</option>)}
+        </select>
+      </Row>
+      <Row k="Çizgi tipi ölç."><NumIn testid="props-lts" value={e.lts || 1} onChange={(v) => upd({ lts: num(v) > 0 && num(v) !== 1 ? num(v) : undefined })} /></Row>
+      <Row k="Saydamlık %"><NumIn testid="props-tr" value={e.tr || 0} onChange={(v) => upd({ tr: Math.max(0, Math.min(90, num(v) || 0)) || undefined })} /></Row>
+      {one && ["dim", "leader"].includes(e.type) && <Row k="Ölçü stili"><select data-testid="props-ds" value={e.ds || ""} onChange={(ev) => upd(ev.target.value ? { ds: ev.target.value, th: undefined } : { ds: undefined, th: doc.settings.dimtxt })} className={inCls}>{["", ...Object.keys(doc.dimstyles || {})].map((n) => <option key={n} value={n}>{n || "Standart"}</option>)}</select></Row>}
+      {one && e.type === "text" && <Row k="Yazı stili"><select data-testid="props-st" value={e.st || ""} onChange={(ev) => upd({ st: ev.target.value || undefined })} className={inCls}>{["", ...Object.keys(doc.styles || {})].map((n) => <option key={n} value={n}>{n || "Standart"}</option>)}</select></Row>}
+      {one && e.type === "viewport" && <>
+        <Row k="Ölçek 1:"><NumIn testid="props-vpscale" value={1 / e.scale} onChange={(v) => num(v) > 0 && !e.locked && upd({ scale: 1 / num(v), auto: false })} /></Row>
+        <Row k="Kilitli"><input type="checkbox" data-testid="props-vplock" checked={!!e.locked} onChange={(ev) => upd({ locked: ev.target.checked || undefined, auto: false })} /></Row>
+        <Row k="Açık"><input type="checkbox" checked={e.on !== false} onChange={(ev) => upd({ on: ev.target.checked ? undefined : false, auto: false })} /></Row>
+        <Row k="Donuk katman">{(e.frozen || []).join(", ") || "yok"}</Row>
+      </>}
+      {one && e.type === "insert" && <Row k="Blok">{e.name}{doc.blocks[e.name]?.xref ? " (dış referans)" : ""}</Row>}
+      {one && e.type === "insert" && Object.entries(e.attrs || {}).map(([k, v]) => <Row key={k} k={k}><NumIn testid={`props-attr-${k}`} value={v} onChange={(x) => upd({ attrs: { ...e.attrs, [k]: x } })} /></Row>)}
+      {one && e.type === "dim" && <Row k="Ölçü değeri"><NumIn testid="props-value" value={shownValue(e)} onChange={(v) => applyValue(e, v)} /></Row>}
+      {one && ["line", "polyline", "ellipse", "spline", "insert", "image"].includes(e.type) && sizesOf(e).slice(0, 12).map((d, i) => <Row key={i} k={d.box ? (d.rotated === "h" ? "Genişlik" : "Yükseklik") : d.kind === "radius" ? `Yarıçap ${i + 1}` : e.type === "line" ? "Uzunluk" : e.type === "ellipse" ? `Eksen ${i + 1}` : `Kenar ${i + 1}`}><NumIn testid={`props-size-${i}`} value={measured(d)} onChange={(v) => applyValue(d, v)} /></Row>)}
       {one && (ENT_FIELDS[e.type] || []).map(([k, label]) => (
         <Row key={k} k={label}><NumIn testid={`props-${k}`} value={k === "tol" ? tolText(e.tol) : k === "angle" ? +(((e.angle || 0) * 180) / Math.PI).toFixed(3) : e[k] ?? ""} onChange={(v) => {
+          if (k === "r") return applyValue({ ...sizesOf(e)[0], kind: "radius" }, v);
           if (k === "tol") { const tol = parseTol(v); if (tol === undefined) return log(`Tolerans anlaşılamadı: "${v}". Örnekler: H7, H7!, ±0,1, +0,2/-0,1, lim +0,2/-0,1, [], ()`, "err"); return upd({ tol: tol || undefined }); }
           if (k === "angle") return upd({ angle: ((+v || 0) * Math.PI) / 180 });
           if (k === "pattern" && !HATCH_NAMES.includes(v.toUpperCase())) return log(`Desenler: ${HATCH_NAMES.join(", ")}`, "err");
           if (k === "pattern") return upd({ pattern: v.toUpperCase() });
           if (k === "prec") return upd({ prec: v === "" ? undefined : Math.max(0, Math.min(6, Math.round(+v) || 0)) });
-          upd({ [k]: ["text", "pattern", "pre", "suf"].includes(k) ? v : +v || e[k] });
+          upd({ [k]: ["text", "pattern", "pre", "suf"].includes(k) ? v : num(v) || e[k] });
         }} /></Row>
       ))}
-      {one && e.type === "line" && <Row k="Uzunluk">{fmt(entLength(e), 3)}</Row>}
       {one && (e.type === "circle" || e.type === "arc") && <Row k="Merkez">{fmt(e.c[0], 3)}, {fmt(e.c[1], 3)}</Row>}
       {one && isClosed(e) && <Row k="Alan">{fmt(entArea(e), 3)} mm²</Row>}
       {one && ["polyline", "spline", "circle", "arc", "ellipse"].includes(e.type) && <Row k="Uzunluk">{fmt(entLength(e), 3)}</Row>}
@@ -133,6 +162,7 @@ const LayersQuick = () => {
       {doc.layers.map((l) => (
         <div key={l.name} className={`flex items-center gap-2 px-3 py-[3px] text-[11.5px] ${doc.currentLayer === l.name ? "text-[#00E5FF]" : "text-[#C9D1D9]"}`}>
           <button onClick={() => upd(l.name, { on: !l.on })} data-testid={`layer-quick-on-${l.name}`} className={l.on ? "text-[#FFD60A]" : "text-[#5E6877]"}><Icon name={l.on ? "Lightbulb" : "LightbulbOff"} size={13} /></button>
+          <button title="Dondur / çöz" onClick={() => l.name !== doc.currentLayer && upd(l.name, { frozen: !l.frozen })} className={l.frozen ? "text-[#64D2FF]" : "text-[#3E485C]"}><Icon name="Snowflake" size={13} /></button>
           <button onClick={() => upd(l.name, { locked: !l.locked })} className={l.locked ? "text-[#FF9F0A]" : "text-[#5E6877]"}><Icon name={l.locked ? "Lock" : "LockOpen"} size={13} /></button>
           <span className="h-3 w-3 rounded-sm border border-[#3E485C]" style={{ background: l.color }} />
           <button className="flex-1 truncate text-left" onClick={() => setState((s) => ({ doc: { ...s.doc, currentLayer: l.name } }))}>{l.name}</button>
