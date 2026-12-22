@@ -6,8 +6,8 @@ import {
   arcFrom3, circleFrom3, transform, mTranslate, mRotate, mScale, mMirror, entArea, entLength,
   isClosed, samplePts, pointInPoly, entBox, segs, segInter,
 } from "./geom";
-import { trimEnt, extendEnt, offsetEnt, filletLines, breakEnt, explodeEnt, joinEnts, ttrCircle, closedLoops } from "./modify";
-import { polyArea, bbox } from "./geom";
+import { trimEnt, extendEnt, offsetEnt, filletLines, filletAny, filletPoly, sharedCorner, boundaryAt, breakEnt, explodeEnt, joinEnts, ttrCircle } from "./modify";
+import { gctx, polySegs, hitDist, HATCH_NAMES } from "./geom";
 
 const doc = () => getState().doc;
 const mk = (e) => {
@@ -59,16 +59,26 @@ register("LINE", function* () {
 register("PLINE", function* () {
   const p0 = yield* pickPoint("Başlangıç noktası");
   if (!Array.isArray(p0)) return;
-  const pts = [p0];
+  const pts = [p0], bulges = [];
+  let arc = false;
+  // a new arc leaves tangent to the previous piece; the first one starts along +X
+  const bulgeTo = (c) => {
+    if (!arc) return 0;
+    let t = 0;
+    if (bulges.length) { const s = polySegs({ pts, bulges }).pop(); t = s.t === "line" ? ang(s.p1, s.p2) : ang(s.c, s.p2) + (s.cw ? -Math.PI / 2 : Math.PI / 2); }
+    const d = ang(pts[pts.length - 1], c) - t, half = Math.atan2(Math.sin(d), Math.cos(d));
+    return Math.abs(half) > Math.PI - 1e-3 ? 0 : Math.tan(half / 2);
+  };
+  const ent = (closed) => ({ type: "polyline", pts: [...pts], closed, ...(bulges.some((b) => b) ? { bulges: [...bulges] } : {}) });
   for (;;) {
-    const last = pts[pts.length - 1];
-    const r = yield P("Sonraki nokta", { base: last, options: opts(pts.length > 2 ? "C:Kapat U:Geri" : "U:Geri"), preview: (c) => [{ type: "polyline", pts: [...pts, c] }] });
-    if (r.type === "point") pts.push(r.p);
-    else if (r.type === "keyword" && r.key === "U" && pts.length > 1) pts.pop();
-    else if (r.type === "keyword" && r.key === "C") { addEnts({ type: "polyline", pts, closed: true }); return; }
-    else break;
+    const r = yield P(arc ? "Yayın bitiş noktası" : "Sonraki nokta", { base: pts[pts.length - 1], options: opts(`${arc ? "L:Çizgi" : "A:Yay"} ${pts.length > 1 ? "C:Kapat " : ""}U:Geri`), preview: (c) => [{ type: "polyline", pts: [...pts, c], bulges: [...bulges, bulgeTo(c)] }] });
+    if (r.type === "point") { if (dist(r.p, pts[pts.length - 1]) > 1e-9) { bulges.push(bulgeTo(r.p)); pts.push(r.p); } }
+    else if (r.type !== "keyword") break;
+    else if (r.key === "A" || r.key === "L") arc = r.key === "A";
+    else if (r.key === "U" && pts.length > 1) { pts.pop(); bulges.pop(); }
+    else if (r.key === "C") { bulges.push(bulgeTo(p0)); addEnts(ent(true)); return; }
   }
-  if (pts.length > 1) addEnts({ type: "polyline", pts, closed: false });
+  if (pts.length > 1) addEnts(ent(false));
 }, { alias: ["PL", "POLYLINE"] });
 
 register("CIRCLE", function* () {
@@ -197,7 +207,7 @@ register("TEXT", function* () {
   const rr = yield { kind: "number", msg: "Döndürme açısı <0>" };
   const rot = rr.type === "number" ? rad(rr.v) : 0;
   const t = yield { kind: "text", msg: "Metni girin" };
-  if (t.s?.trim()) addEnts({ type: "text", p, h, rot, text: t.s });
+  if (t.s?.trim()) addEnts({ type: "text", anno: true, p, h, rot, text: t.s });
 }, { alias: ["DT", "DTEXT", "METIN"] });
 
 register("MTEXT", function* () {
@@ -207,27 +217,29 @@ register("MTEXT", function* () {
   if (!Array.isArray(q)) return;
   const t = yield { kind: "text", msg: "Metni girin (satır sonu için | kullanın)" };
   const h = doc().settings.textH;
-  if (t.s?.trim()) addEnts({ type: "text", p: [Math.min(p[0], q[0]), Math.max(p[1], q[1]) - h], h, rot: 0, text: t.s.split("|").join("\n") });
+  if (t.s?.trim()) addEnts({ type: "text", anno: true, p: [Math.min(p[0], q[0]), Math.max(p[1], q[1]) - h * gctx.anno], h, rot: 0, text: t.s.split("|").join("\n") });
 }, { alias: ["MT", "T"] });
 
 register("HATCH", function* () {
-  const pat = yield { kind: "point", msg: "Desen [SOLID/ANSI31/ANSI37/NET] <ANSI31> — veya iç noktayı seçin", options: opts("SOLID:SOLID ANSI31:ANSI31 ANSI37:ANSI37 NET:NET") };
-  let pattern = "ANSI31", r = pat;
-  if (pat.type === "keyword") { pattern = pat.key; r = yield P("İç noktayı seçin"); }
-  if (r.type !== "point") return;
-  const res = findBoundary(r.p);
+  const S = doc().settings;
+  let pattern = S.hatchPat || "ANSI31", scale = S.hatchScale, angle = 0, r;
+  for (;;) {
+    r = yield { kind: "point", msg: `İç noktayı seçin (Desen=${pattern}, Aralık=${fmt(scale)} mm, Açı=${fmt(deg(angle))}°)`, options: opts("P:Desen S:Aralık A:Açı") };
+    if (r.type === "point") break;
+    if (r.type !== "keyword") return;
+    if (r.key === "P") { const k = yield { kind: "point", msg: "Desen", options: HATCH_NAMES.map((n) => ({ key: n, label: n })) }; if (k.type === "keyword") pattern = k.key; }
+    if (r.key === "S") scale = (yield* getDist("Kâğıt üzerindeki çizgi aralığı (mm)", null, scale)) || scale;
+    if (r.key === "A") angle = rad((yield* getDist("Ek açı (bitişik parçalar için örn. 90)", null, 90)) ?? 0);
+  }
+  const res = findBoundary(r.p, true);
   if (!res) return log("Kapalı sınır bulunamadı", "err");
-  addEnts({ type: "hatch", pattern, scale: doc().settings.hatchScale, loops: res });
+  setState((s) => ({ doc: { ...s.doc, settings: { ...s.doc.settings, hatchPat: pattern, hatchScale: scale } } }));
+  addEnts({ type: "hatch", anno: true, pattern, scale, angle, loops: res.loops, bnd: res.ids, seed: r.p });
 }, { alias: ["H", "BH", "TARAMA"] });
 
-export function findBoundary(pt) {
-  const vis = doc().entities.filter((e) => doc().layers.find((l) => l.name === e.layer)?.on !== false);
-  const all = closedLoops(vis).map((pts) => ({ pts, a: Math.abs(polyArea(pts)), b: bbox(pts) }));
-  const inside = all.filter((x) => pointInPoly(pt, x.pts)).sort((a, b) => a.a - b.a);
-  if (!inside.length) return null;
-  const outer = inside[0], ob = outer.b;
-  const holes = all.filter((x) => x !== outer && !pointInPoly(pt, x.pts) && x.b[0] >= ob[0] && x.b[2] <= ob[2] && x.b[1] >= ob[1] && x.b[3] <= ob[3] && pointInPoly(x.pts[0], outer.pts));
-  return [outer.pts, ...holes.map((h) => h.pts)];
+export function findBoundary(pt, withIds) {
+  const res = boundaryAt(pt, doc().entities.filter((e) => doc().layers.find((l) => l.name === e.layer)?.on !== false));
+  return res && (withIds ? res : res.loops);
 }
 
 // ---------- MODIFY ----------
@@ -320,24 +332,44 @@ register("TRIM", () => trimExtend(true), { alias: ["TR", "BUDA"] });
 register("EXTEND", () => trimExtend(false), { alias: ["EX", "UZAT"] });
 
 function* filletCmd(isChamfer) {
-  const s = doc().settings;
   for (;;) {
-    const r = yield { kind: "entity", msg: isChamfer ? `İlk çizgiyi seçin (Mesafe=${s.chamferD})` : `İlk çizgiyi seçin (Yarıçap=${s.filletR})`, options: opts(isChamfer ? "D:Mesafe" : "R:Yarıçap") };
-    if (r.type === "keyword") {
+    const s = doc().settings, ch = isChamfer ? s.chamferD : 0;
+    const r = yield { kind: "entity", msg: `İlk nesneyi seçin (${isChamfer ? `Mesafe=${fmt(s.chamferD)}` : `Yarıçap=${fmt(s.filletR)}`})`, options: opts(`${isChamfer ? "D:Mesafe" : "R:Yarıçap"} P:ÇokluÇizgi`) };
+    if (r.type === "keyword" && r.key !== "P") {
       const v = yield* getDist(isChamfer ? "Pah mesafesi" : "Kavis yarıçapı", null, isChamfer ? s.chamferD : s.filletR);
       if (v != null) setState((st) => ({ doc: { ...st.doc, settings: { ...st.doc.settings, [isChamfer ? "chamferD" : "filletR"]: v } } }));
-      return yield* filletCmd(isChamfer);
+      continue;
+    }
+    if (r.type === "keyword") {
+      const q = yield* pickEnt("Tüm köşeleri işlenecek çoklu çizgiyi seçin"), e = q.id && byId(q.id);
+      if (!e) return;
+      if (e.type !== "polyline") { log("Çoklu çizgi seçin", "err"); continue; }
+      const { ent, done } = filletPoly(e, new Set(e.pts.keys()), s.filletR, ch);
+      if (done) setEntities((l) => l.map((x) => (x.id === e.id ? ent : x)));
+      return log(`${done} köşe işlendi${done < e.pts.length ? `, ${e.pts.length - done} köşe olduğu gibi kaldı` : ""}`, done ? "result" : "warn");
     }
     if (!r.id) return;
-    const r2 = yield* pickEnt("İkinci çizgiyi seçin");
+    const r2 = yield* pickEnt("İkinci nesneyi seçin");
     if (!r2.id) return;
-    const e1 = byId(r.id), e2 = byId(r2.id);
-    if (e1.type !== "line" || e2.type !== "line") { log("Yalnızca çizgiler desteklenir (önce EXPLODE kullanın)", "err"); continue; }
-    const st = getState().doc.settings;
-    const res = filletLines(e1, r.p, e2, r2.p, st.filletR, isChamfer ? [st.chamferD, st.chamferD] : null);
-    if (!res) { log("Çizgiler paralel", "err"); continue; }
-    setEntities((l) => [...l.filter((x) => x.id !== e1.id && x.id !== e2.id), ...res]);
-    return;
+    let e1 = byId(r.id), e2 = byId(r2.id), k1 = r.p, k2 = r2.p;
+    if (e1.id === e2.id && e1.type === "polyline") {
+      const i = sharedCorner(e1, k1, k2);
+      if (i != null) {
+        const { ent, done } = filletPoly(e1, new Set([i]), s.filletR, ch);
+        if (!done) { log("Bu köşeye sığmıyor veya köşe bir yaya komşu", "err"); continue; }
+        return setEntities((l) => l.map((x) => (x.id === e1.id ? ent : x)));
+      }
+    }
+    // polylines are split so that the picked piece can be trimmed on its own
+    const parts = new Map([e1, e2].filter((e) => e.type === "polyline").map((e) => [e.id, explodeEnt(e)]));
+    const piece = (e, k) => (parts.has(e.id) ? parts.get(e.id).reduce((a, b) => (hitDist(b, k) < hitDist(a, k) ? b : a)) : e);
+    const old = [e1.id, e2.id], rest = (used) => [...parts.values()].flat().filter((p) => !used.includes(p.id));
+    e1 = piece(e1, k1); e2 = piece(e2, k2);
+    if (e1.id === e2.id) { log("İki ayrı nesne veya kenar seçin", "err"); continue; }
+    if (![e1, e2].every((e) => ["line", "arc", "circle"].includes(e.type)) || (isChamfer && (e1.type !== "line" || e2.type !== "line"))) { log(isChamfer ? "Pah yalnızca düz kenarlar arasında verilir" : "Çizgi, yay, daire veya çoklu çizgi seçin", "err"); continue; }
+    const res = isChamfer ? filletLines(e1, k1, e2, k2, 0, [ch, ch]) : filletAny(e1, k1, e2, k2, s.filletR);
+    if (!res) { log("Bu yarıçapla teğet bir kavis bulunamadı", "err"); continue; }
+    return setEntities((l) => [...l.filter((x) => !old.includes(x.id)), ...rest([e1.id, e2.id]), ...res]);
   }
 }
 register("FILLET", () => filletCmd(false), { alias: ["F", "KAVIS"] });
@@ -420,6 +452,7 @@ register("STRETCH", function* () {
 }, { alias: ["S", "UZAT2", "ESNET"] });
 
 // ---------- DIMENSIONS ----------
+const dimLayer = () => (doc().layers.find((l) => l.name === "Ölçü") ? "Ölçü" : doc().currentLayer);
 function* dimLinear(kind) {
   const a = yield P("İlk uzatma çizgisi başlangıcı (veya Enter ile nesne seç)");
   let p1, p2;
@@ -434,8 +467,8 @@ function* dimLinear(kind) {
     if (!Array.isArray(p2)) return;
   } else return;
   const th = doc().settings.dimtxt;
-  const r = yield P("Ölçü çizgisi konumu", { preview: (c) => [{ type: "dim", kind, p1, p2, off: c, th }] });
-  if (r.type === "point") addEnts({ type: "dim", kind, p1, p2, off: r.p, th, layer: doc().layers.find((l) => l.name === "Ölçü") ? "Ölçü" : doc().currentLayer });
+  const r = yield P("Ölçü çizgisi konumu", { preview: (c) => [{ type: "dim", anno: true, kind, p1, p2, off: c, th }] });
+  if (r.type === "point") addEnts({ type: "dim", anno: true, kind, p1, p2, off: r.p, th, layer: dimLayer() });
 }
 register("DIMLINEAR", () => dimLinear("linear"), { alias: ["DLI", "DIM"] });
 register("DIMALIGNED", () => dimLinear("aligned"), { alias: ["DAL"] });
@@ -445,8 +478,8 @@ function* dimRad(kind) {
   const e = r.id && byId(r.id);
   if (!e || (e.type !== "circle" && e.type !== "arc")) return log("Daire veya yay seçin", "err");
   const th = doc().settings.dimtxt;
-  const q = yield P("Ölçü çizgisi konumu", { preview: (c) => [{ type: "dim", kind, c: e.c, r: e.r, off: c, th }] });
-  if (q.type === "point") addEnts({ type: "dim", kind, c: e.c, r: e.r, off: q.p, th });
+  const q = yield P("Ölçü çizgisi konumu", { preview: (c) => [{ type: "dim", anno: true, kind, c: e.c, r: e.r, off: c, th }] });
+  if (q.type === "point") addEnts({ type: "dim", anno: true, kind, c: e.c, r: e.r, off: q.p, th, layer: dimLayer() });
 }
 register("DIMRADIUS", () => dimRad("radius"), { alias: ["DRA"] });
 register("DIMDIAMETER", () => dimRad("diameter"), { alias: ["DDI"] });
@@ -458,22 +491,23 @@ register("DIMANGULAR", function* () {
   if (!e1 || !e2 || e1.type !== "line" || e2.type !== "line") return log("İki çizgi seçin", "err");
   const X = segInter({ t: "line", a: e1.p1, b: e1.p2 }, { t: "line", a: e2.p1, b: e2.p2 }, true, true)[0];
   if (!X) return log("Çizgiler paralel", "err");
-  const far = (e, k) => (dist(e.p1, X) > dist(e.p2, X) ? e.p1 : e.p2);
-  const p1 = dist(a.p, X) > 1e-6 ? a.p : far(e1), p2 = dist(b.p, X) > 1e-6 ? b.p : far(e2);
+  // measure to the end point on the picked side, so the angle can follow the lines
+  const leg = (e, p) => [e.p1, e.p2].sort((s, t) => dist(t, X) - dist(s, X)).find((q) => dot(sub(q, X), sub(p, X)) > 1e-9) || p;
+  const p1 = leg(e1, a.p), p2 = leg(e2, b.p);
   const th = doc().settings.dimtxt;
-  const q = yield P("Ölçü yayı konumu", { preview: (c) => [{ type: "dim", kind: "angular", c: X, p1, p2, off: c, th }] });
-  if (q.type === "point") addEnts({ type: "dim", kind: "angular", c: X, p1, p2, off: q.p, th });
+  const q = yield P("Ölçü yayı konumu", { preview: (c) => [{ type: "dim", anno: true, kind: "angular", c: X, p1, p2, off: c, th }] });
+  if (q.type === "point") addEnts({ type: "dim", anno: true, kind: "angular", c: X, p1, p2, off: q.p, th, layer: dimLayer() });
 }, { alias: ["DAN"] });
 
 register("LEADER", function* () {
   const pts = [];
   for (;;) {
-    const r = yield P(pts.length ? "Sonraki nokta (Enter ile metne geç)" : "Ok başı noktası", { base: pts[pts.length - 1], preview: (c) => (pts.length ? [{ type: "leader", pts: [...pts, c] }] : []) });
+    const r = yield P(pts.length ? "Sonraki nokta (Enter ile metne geç)" : "Ok başı noktası", { base: pts[pts.length - 1], preview: (c) => (pts.length ? [{ type: "leader", anno: true, pts: [...pts, c] }] : []) });
     if (r.type === "point") pts.push(r.p); else break;
   }
   if (pts.length < 2) return;
   const t = yield { kind: "text", msg: "Açıklama metni" };
-  addEnts({ type: "leader", pts, text: t.s || "", th: doc().settings.dimtxt });
+  addEnts({ type: "leader", anno: true, pts, text: t.s || "", th: doc().settings.dimtxt });
 }, { alias: ["LE", "QLEADER", "MLEADER"] });
 
 // ---------- INQUIRY ----------

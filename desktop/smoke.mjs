@@ -1,6 +1,6 @@
 // Drives the packaged program through its WebView: draw, build a solid, save files, restart, find the drawing again.
 // Usage: node smoke.mjs <path to program> <output folder>      (needs puppeteer-core)
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import puppeteer from "puppeteer-core";
@@ -26,13 +26,15 @@ async function start() {
   return { proc, browser, page };
 }
 const text = (page) => page.evaluate(() => document.body.innerText);
-async function stop({ proc, browser, page }) {
+// Closes the window as a user would (taskkill without /F sends WM_CLOSE). Closing the page over the debug port instead never returns.
+async function stop({ proc, browser }) {
   const done = new Promise((r) => proc.once("exit", r));
-  await page.close().catch(() => {});
   await browser.disconnect();
-  const closed = await Promise.race([done.then(() => true), sleep(5000)]);
-  if (!closed) { proc.kill(); await done; }
-  await sleep(2000);
+  execFileSync("taskkill", ["/PID", String(proc.pid)], { stdio: "inherit" });
+  const closed = await Promise.race([done.then(() => true), sleep(20000)]);
+  if (!closed) proc.kill();
+  check(closed, "program ends when its window is closed");
+  await sleep(1000);
 }
 
 let app = await start();
@@ -53,6 +55,12 @@ try {
   const step = await until(async () => fs.readdirSync(out).find((f) => f.endsWith(".step")), "STEP file");
   check(fs.readFileSync(path.join(out, step), "latin1").startsWith("ISO-10303-21"), "STEP saved");
   check(external.size === 0, `no outside connections (${[...external]})`);
+  await cmd("2D", "EXPORTPDF");
+  await until(async () => fs.readdirSync(out).some((f) => f.endsWith(".pdf")), "PDF file");
+  check(true, "PDF saved");
+  await cmd("VIEWBASE", "0,0");
+  await until(async () => (await text(page)).includes("4 görünüş eklendi"), "drawing views");
+  check(true, "drawing views made from the solid");
   await sleep(1500);
   await page.screenshot({ path: path.join(out, "window.png") });
   await stop(app);
@@ -61,5 +69,6 @@ try {
   check(true, "drawing is still there after a restart");
 } finally {
   app.proc.kill();
-  await app.browser.disconnect();
+  await Promise.race([app.browser.disconnect(), sleep(3000)]);
 }
+process.exit(0);

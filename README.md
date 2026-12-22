@@ -49,7 +49,7 @@ cd backend && ../.venv/bin/python -m pytest     # sunucu 8001 portunda açıkken
 ## Klasörler
 
 - `frontend/src/cad`: çizim çekirdeği, komutlar, dosya okuma ve yazma
-- `backend`: OpenCASCADE ile katı model, STEP/IGES/DXF okuma
+- `backend`: OpenCASCADE ile katı model, STEP/IGES/DXF okuma, 3B modelden 2B görünüş ve kesit çıkarma
 - `desktop`: masaüstü penceresi, kurulum dosyası ve paket denemesi
 - `backend/native`: dondurulmuş, ayrı C++/Qt denemesi
 
