@@ -8,7 +8,7 @@ import { API } from "./io";
 import { addRow, confOf, applyRow } from "./configs";
 import { areasOf, extEntity, payload } from "./solid";
 import { sketchOf } from "./spaces";
-import { chooseSketch, closeSketch, curvesIn, freeName, number, pick, pickAxis } from "./commandsSketch";
+import { choose, chooseSketch, closeSketch, curvesIn, freeName, number, oneBody, pick, pickAxis } from "./commandsSketch";
 
 const doc = () => getState().doc;
 const isSheet = (id) => { const b = getState().bodies.find((q) => q.id === id); return !!b && !b.solid; };
@@ -70,6 +70,52 @@ register("THICKEN", function* () {
   if (t) addFeature("thicken", { target: q.body, t: Math.abs(t), side: t < 0 ? "in" : "out", op: "new" }, freeName("Kalınlaştırma"));
 }, { alias: ["KALINLASTIR"], mode: "3d" });
 
+const ruled = (join) => function* () {
+  const L = yield* pick(join ? "Uzatılacak yüzeyin kenarlarını seçin, sonra Enter" : "Yüzeyin başlayacağı kenarları seçin, sonra Enter", ["edge"], { multi: true });
+  if (!L) return;
+  if (join && L.some((q) => !isSheet(q.body))) return log("Uzatma yalnızca yüzey gövdelerinin kenarlarında çalışır", "err");
+  const kind = join ? "on" : yield* choose("Yön", [["D", "Yüzün devamı", "on"], ["K", "Yüze dik", "up"], ["Y", "Bir yönde", "dir"]]);
+  if (!kind) return;
+  const way = kind === "dir" ? yield* pick("Yönü seçin: kenar, düz yüz veya eksen", ["axis"], { fresh: true }) : null;
+  if (kind === "dir" && !way) return;
+  const d = yield* number("Mesafe", 10);
+  if (d) addFeature("ruled", { refs: L.map((q) => q.ref), kind, d, angle: 0, ...(way ? { dir: way.ref } : {}), ...(join ? { join: 1 } : {}) }, freeName(join ? "Uzatma" : "CetvelYüzey"));
+};
+register("SURFRULED", ruled(false), { alias: ["CETVELYUZEY", "RULEDSURFACE"], mode: "3d" });
+register("SURFEXTEND", ruled(true), { alias: ["YUZEYBUYUT", "EXTENDSURFACE"], mode: "3d" });
+register("MIDSURFACE", function* () {
+  const L = yield* pick("İnce parçanın bir yanındaki yüzleri seçin, sonra Enter", ["face"], { multi: true });
+  if (L) addFeature("midsurf", { refs: L.map((q) => q.ref), t: 0, hide: 1 }, freeName("OrtaYüzey"));
+}, { alias: ["ORTAYUZEY"], mode: "3d" });
+register("REPLACEFACE", function* () {
+  const f = yield* pick("Katının değişecek düz yüzünü seçin", ["face"], { fresh: true });
+  if (!f) return;
+  if (!f.flat) return log("Yalnızca düz yüzler değiştirilebilir", "err");
+  const to = yield* pick("Yerine geçecek yüzeyi, düz yüzü veya düzlemi seçin", ["plane", "face"], { fresh: true });
+  if (to) addFeature("replace", { face: f.ref, to: to.ref, hide: 1 }, freeName("YüzDeğiştirme"));
+}, { alias: ["YUZDEGISTIR"], mode: "3d" });
+
+// ---------- moulds ----------
+register("MOLDSPLIT", function* () {
+  const target = yield* oneBody("Kalıbı yapılacak parçayı seçin");
+  if (!target) return;
+  const w = yield* pick("Kalıbın açılma yönü: kenar, düz yüz veya eksen seçin", ["axis"], { fresh: true, options: [{ key: "Z", label: "Yukarı (Z)" }] });
+  if (!w) return;
+  const shrink = yield* number("Çekme payı % (ABS için yaklaşık 0,5; yoksa 0)", 0);
+  if (shrink == null) return;
+  const m = yield* number("Parçanın çevresinde bırakılacak pay", 25);
+  if (!(m > 0)) return;
+  addFeature("mold", { target, dir: w === "Z" ? { axis: "Z" } : w.ref, shrink, m, over: m, under: m, hide: 0 }, freeName("Kalıp"));
+  log("Üst ve alt kalıp ayrı gövdeler oldu. Aralarını açmak için MOVE3D kullanın", "result");
+}, { alias: ["KALIP", "TOOLINGSPLIT", "KALIPBOL"], mode: "3d" });
+register("MOLDCORE", function* () {
+  const s = yield* chooseSketch("Maçanın taslağını seçin");
+  if (!s || !curvesIn(s).length) return s && log("Bu taslakta kapalı şekil yok", "err");
+  const target = yield* oneBody("Maçanın çıkarılacağı kalıp gövdesini seçin");
+  const h = target && (yield* number("Boy (0: boydan boya, eksi: ters yön)", 0));
+  if (target && h != null) addFeature("core", { target, sketch: s, a: Math.max(0, h), b: Math.max(0, -h) }, freeName("Maça"));
+}, { alias: ["MACA", "SIDECORE"], mode: "3d" });
+
 // ---------- sheet metal ----------
 const lastBase = () => [...doc().features].reverse().find((f) => f.type === "smbase")?.params;
 register("SHEETBASE", function* () {
@@ -93,6 +139,52 @@ register("SHEETFLANGE", function* () {
   if (!(angle > 0 && angle <= 180)) return angle != null && log("Açı 0 ile 180 arasında olmalı", "err");
   addFeature("smflange", { refs: L.map((q) => q.ref), h: Math.abs(h), angle, r: lastBase()?.r ?? 2, flip: h < 0 ? 1 : 0 }, freeName("Büküm"));
 }, { alias: ["SACBUK", "KENARBUK", "EDGEFLANGE"], mode: "3d" });
+register("SHEETHEM", function* () {
+  const L = yield* pick("Kıvrılacak kenarları seçin (sacın düz yüzünün kenarları), sonra Enter", ["edge"], { multi: true });
+  if (!L) return;
+  const kind = yield* choose("Kıvırma türü", [["K", "Kapalı", "closed"], ["A", "Açık", "open"], ["D", "Damla", "drop"], ["Y", "Yuvarlak", "rolled"]]);
+  if (!kind) return;
+  const own = {};
+  if (kind === "rolled") { own.r = yield* number("İç yarıçap", 3); own.angle = own.r && (yield* number("Açı° (180 ile 340 arası)", 270)); } else own.h = yield* number("Boy", 8);
+  if (kind === "open") own.gap = yield* number("Boşluk", 1);
+  if (kind === "drop") own.r = yield* number("İç yarıçap", 1);
+  if (Object.values(own).every((v) => v > 0)) addFeature("smhem", { refs: L.map((q) => q.ref), kind, ...own, flip: 0 }, freeName("Kıvırma"));
+}, { alias: ["KIVIRMA", "HEM"], mode: "3d" });
+// The sketch with the bend line and the side of the sheet that stays
+function* bendLine(msg) {
+  const s = yield* chooseSketch(msg);
+  if (!s) return null;
+  if (!curvesIn(s).length) return void log("Taslakta çizgi yok; sacın yüzüne bir taslak açıp büküm çizgisini çizin", "err");
+  const f = yield* pick("Sacın düz yüzünde, YERİNDE KALACAK tarafa tıklayın", ["face"], { fresh: true });
+  if (f && !f.flat) return void log("Sacın düz yüzünü seçin", "err");
+  return f && { sketch: s, face: f.ref, fix: f.p.map((v) => +v.toFixed(4)), r: lastBase()?.r ?? 2, k: last.k };
+}
+register("SHEETBEND", function* () {
+  const p = yield* bendLine("Büküm çizgisinin taslağını seçin");
+  const angle = p && (yield* number("Büküm açısı° (eksi: öbür yöne)", 90));
+  if (angle) addFeature("smbend", { ...p, angle: Math.abs(angle), pos: "mid", flip: angle < 0 ? 1 : 0 }, freeName("Büküm"));
+}, { alias: ["TASLAKTANBUK", "SKETCHEDBEND"], mode: "3d" });
+register("SHEETJOG", function* () {
+  const p = yield* bendLine("Basamak çizgisinin taslağını seçin");
+  const h = p && (yield* number("Yükseklik farkı (eksi: öbür yöne)", 10));
+  if (h) addFeature("smjog", { ...p, h: Math.abs(h), angle: 90, flip: h < 0 ? 1 : 0 }, freeName("Basamak"));
+}, { alias: ["BASAMAK", "JOG"], mode: "3d" });
+register("SHEETCORNER", function* () {
+  const L = yield* pick("Köşede karşılaşan iki bükülmüş kenarın dar uç yüzlerini seçin, sonra Enter", ["face"], { multi: true });
+  if (!L) return;
+  if (L.length !== 2) return log("Tam iki uç yüzü seçin", "err");
+  const gap = yield* number("Aradaki boşluk", 0.1);
+  if (gap > 0) addFeature("smcorner", { refs: L.map((q) => q.ref), kind: "over", gap }, freeName("Köşe"));
+}, { alias: ["KOSEKAPAT", "CLOSEDCORNER"], mode: "3d" });
+register("SHEETCONVERT", function* () {
+  const f = yield* pick("Katının yerinde kalacak düz yüzünü seçin", ["face"], { fresh: true });
+  if (!f) return;
+  if (!f.flat) return log("Düz bir yüz seçin", "err");
+  const L = yield* pick("Büküm olacak kenarları seçin, sonra Enter (öteki köşeler açılır)", ["edge"], { fresh: true, multi: true });
+  if (!L) return;
+  const t = yield* number("Sac kalınlığı", 2), r = t > 0 ? yield* number("Büküm iç yarıçapı", t) : 0;
+  if (r > 0) addFeature("smconvert", { face: f.ref, refs: L.map((q) => q.ref), t, r, gap: 0.5, out: 0 }, freeName("Sac"));
+}, { alias: ["SACACEVIR", "CONVERTTOSHEETMETAL"], mode: "3d" });
 const last = { k: 0.44 };
 // Puts the flat pattern into the 2D drawing: the outline on layer 0, bend lines on a layer of their own
 export async function drawFlat(params, features) {

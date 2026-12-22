@@ -64,6 +64,10 @@ def lines(st, p):
             out.append(Bar(a, b, d0, d1, up, edge, group))
 
     for i, sid in enumerate(p.get("paths") or []):
+        if sid in st.paths:
+            for e in st.paths[sid]["wire"].Edges():
+                add(e, Z, f"s{i}")
+            continue
         sk = st.sketch(sid)
         for c in sk["curves"]:
             add(cq.Edge(features.placed(features.curve_edge(c), sk["frame"]).wrapped), sk["frame"].n, f"s{i}")
@@ -225,7 +229,8 @@ def between(section, bar, a, off, pts, key, x0, x1):
     return body
 
 
-def make_member(st, fid, p):
+def profile(p):
+    """The section of a member: (section, outer points, offset of the point that follows the line, turn)"""
     curves = (p.get("sec") or {}).get("curves") or []
     if not curves:
         raise ValueError("Profil seçilmemiş veya kesiti boş")
@@ -242,7 +247,11 @@ def make_member(st, fid, p):
         off = (g.x, g.y)
     else:
         off = (x0 if "l" in at else x1 if "r" in at else (x0 + x1) / 2, y0 if "b" in at else y1 if "t" in at else (y0 + y1) / 2)
-    a = math.radians(features.num(p, "angle"))
+    return section, pts, off, math.radians(features.num(p, "angle"))
+
+
+def make_member(st, fid, p):
+    section, pts, off, a = profile(p)
     bars = ordered(lines(st, p))
     if len(bars) > 400:
         raise ValueError("Bir seferde en çok 400 çizgiye profil döşenebilir")
@@ -252,10 +261,147 @@ def make_member(st, fid, p):
     for i, (b, m) in enumerate(zip(bars, made)):
         bid = fid if i == 0 else f"{fid}.{i}"
         st.bodies[bid] = m
-        st.bars[bid] = {"d": b.d0.toTuple(), "name": (p.get("sec") or {}).get("name") or "", "l": None if b.straight else round(b.edge.Length(), 3)}
+        st.bars[bid] = {"d": b.d0.toTuple(), "name": (p.get("sec") or {}).get("name") or "", "l": None if b.straight else round(b.edge.Length(), 3), "p": b.p.toTuple(), "q": b.q.toTuple()}
     st.tools[fid] = (made, "new", None)
     if crowded:
         st.errors.append({"id": fid, "message": "Yay ile çizginin köşeli birleştiği yer kesilmedi; araya teğet geçiş koyun", "warn": True})
+
+
+def make_subs(st, fid, p):
+    """Members between members: crossbars at even distances or where a plane cuts, fitted to the sides they meet."""
+    ids = []
+    for r in p.get("refs") or []:
+        bid, _ = find_face(st.bodies, r)
+        if bid not in st.bars or st.bars[bid].get("l"):
+            raise ValueError("Ara eleman yalnızca düz profiller arasına konur; bir profilin yüzünü seçin")
+        if bid not in ids:
+            ids.append(bid)
+    if len(ids) < 2:
+        raise ValueError("Aralarına eleman konacak en az iki ayrı profil seçin")
+    section, pts, off, a = profile(p)
+    plane = st.frame(p["plane"]) if p.get("plane") else None
+    n, s0, s1 = max(1, round(features.num(p, "n", 3))), features.num(p, "s0"), features.num(p, "s1")
+    if n * (len(ids) - 1) > 400:
+        raise ValueError("Bir seferde en çok 400 eleman konabilir")
+    made, bars = [], []
+    for one, two in zip(ids, ids[1:]):
+        A, B = ([cq.Vector(*st.bars[i][k]) for k in "pq"] for i in (one, two))
+        da, db = (A[1] - A[0]), (B[1] - B[0])
+        if da.dot(db) < 0:
+            B, db = B[::-1], db * -1
+        la, u = da.Length, da.normalized()
+        across = B[0] + db * 0.5 - A[0] - da * 0.5
+        up = u.cross(across)
+        if up.Length < 1e-6:
+            raise ValueError("Seçilen iki profil aynı doğru üzerinde")
+        up = up.normalized()
+        up = up * (-1 if max((up.x, up.y, up.z), key=abs) < 0 else 1)
+        if plane:
+            P = []
+            for e, d in ((A, da), (B, db)):
+                k = d.dot(plane.n)
+                s = (plane.o - e[0]).dot(plane.n) / k if abs(k) > 1e-9 else -1
+                if not -1e-9 <= s <= 1 + 1e-9:
+                    raise ValueError("Seçilen düzlem profillerden birini kesmiyor")
+                P.append(e[0] + d * s)
+            spots = [tuple(P)]
+        else:
+            if s0 + s1 > la + 1e-9 or s0 < 0 or s1 < 0:
+                raise ValueError("Uç boşlukları profilden uzun")
+            S = [s0 + (la - s0 - s1) * (i / (n - 1) if n > 1 else 0.5) for i in range(n)]
+            spots = [(A[0] + u * s, B[0] + db * (s / la) if p.get("way") == "fan" else B[0] + db * ((A[0] + u * s - B[0]).dot(u) / db.dot(u))) for s in S]
+        hosts = [st.bodies[one], st.bodies[two]]
+        for c, d in spots:
+            bar = Bar(c, d, (d - c).normalized(), (d - c).normalized(), up, None, "s")
+            f = bar.frame(a, off)
+            if p.get("level") in ("top", "bottom"):  # the same height as the first of the two
+                side = up * (1 if p["level"] == "top" else -1)
+                V = [q.dot(side) for q in hosts[0].cq().tessellate(0.02, 0.1)[0]]
+                mine = max(f.at(x, y).dot(side) for x, y in pts)
+                bar.p, bar.q = (q + side * (max(V) - mine) for q in (c, d))
+            key = f"{fid}/{len(made)}"
+            if p.get("trim") == "flat":  # flat ends that touch, instead of ends that follow the shape
+                for end, (e, d_) in enumerate(((A, da), (B, db))):
+                    v = bar.d0 * (-1 if end else 1)
+                    w = v - d_ * (v.dot(d_) / d_.dot(d_))
+                    if w.Length < 0.05:
+                        raise ValueError("Ara eleman profile neredeyse paralel; düz kesilemez")
+                    w = w.normalized()
+                    far = max((q - e[0]).dot(w) for q in hosts[end].cq().tessellate(0.02, 0.1)[0])
+                    at = bar.q if end else bar.p
+                    bar.cuts[end].append((at + w * (far - (at - e[0]).dot(w)), w * -1))
+            body = between(section, bar, a, off, pts, key, 0, 0)
+            rest = body if p.get("trim") == "flat" else boolean("cut", body, hosts, key)
+            if rest is None:
+                raise ValueError("Bu profiller arasında elemana yer yok")
+            big = max(rest.cq().Solids(), key=lambda q: q.Volume())
+            out = Body(big.wrapped, fid=key)
+            for i, (q, _) in enumerate(list(out.faces())):
+                out.names[i] = rest.names_of(q) or out.names[i]
+            made.append(out)
+            bars.append(bar)
+    for i, (m, b) in enumerate(zip(made, bars)):
+        bid = fid if i == 0 else f"{fid}.{i}"
+        st.bodies[bid] = m
+        st.bars[bid] = {"d": b.d0.toTuple(), "name": (p.get("sec") or {}).get("name") or "", "l": None, "p": b.p.toTuple(), "q": b.q.toTuple()}
+    st.tools[fid] = (made, "new", None)
+
+
+def make_baseplate(st, fid, p):
+    """A plate with bolt holes on the end of a member, such as a foot plate or a bolted end plate."""
+    refs, t = p.get("refs") or [], features.positive(p, "t", 10, "Kalınlık")
+    w, h = features.positive(p, "w", 200, "En"), features.positive(p, "h", 200, "Boy")
+    d, ex, ey = features.num(p, "d", 18), features.num(p, "ex", 35), features.num(p, "ey", 35)
+    nx, ny = max(1, round(features.num(p, "nx", 2))), max(1, round(features.num(p, "ny", 2)))
+    if not refs:
+        raise ValueError("Levha konacak uç yüzü seçilmemiş")
+    if nx * ny > 400:
+        raise ValueError("Delik sayısı çok büyük")
+    if d > 0 and (min(ex, ey) < d / 2 or 2 * ex > w + 1e-9 or 2 * ey > h + 1e-9):
+        raise ValueError("Delikler levhaya sığmıyor; kenar uzaklığını veya çapı değiştirin")
+    made = []
+    for i, r in enumerate(refs):
+        bid, face = find_face(st.bodies, r)
+        if BRepAdaptor_Surface(face).GetType() != GeomAbs_Plane:
+            raise ValueError("Düz bir uç yüzü seçin")
+        n, _ = face_normal(face)
+        F, key = cq.Face(face), f"{fid}/{i}"
+        # straight with the section: along its longest straight edge
+        E = [e for e in F.Edges() if e.geomType() == "LINE"]
+        x = max(E, key=lambda e: e.Length()).tangentAt(0) if E else (cq.Vector(1, 0, 0) if abs(n.x) < 0.9 else cq.Vector(0, 1, 0))
+        fr = Frame((0, 0, 0), n.toTuple(), (x - n * x.dot(n)).toTuple())
+        V = [fr.local(q) for e in F.outerWire().Edges() for q in (e.positionAt(k / 8) for k in range(9))]
+        u, v = ((min(q[k] for q in V) + max(q[k] for q in V)) / 2 for k in (0, 1))
+        fr.o = fr.at(u + features.num(p, "u"), v + features.num(p, "v"), V[0][2])
+        turn = math.radians(features.num(p, "angle"))
+        fr.x, fr.y = fr.x * math.cos(turn) + fr.y * math.sin(turn), fr.y * math.cos(turn) - fr.x * math.sin(turn)
+        if p.get("inside"):
+            b = BRepPrimAPI_MakePrism(cq.Face.makeFromWires(F.outerWire()).wrapped, gp_Vec(*(n * -t).toTuple()))
+            rest = boolean("cut", st.bodies[bid], [Body(solid(b.Shape()), fid=key, tag="c")], fid)
+            if rest is None:
+                raise ValueError("Levha profilden kalın")
+            st.bodies[bid] = rest
+            fr.o = fr.o - n * t
+        outline = cq.Face.makeFromWires(cq.Wire.makePolygon([fr.at(a * w / 2, b * h / 2) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))], close=True))
+        b = BRepPrimAPI_MakePrism(outline.wrapped, gp_Vec(*(n * t).toTuple()))
+        plate = carry(b, [], solid(b.Shape()), key, [(b.FirstShape(), f"{key}/start"), (b.LastShape(), f"{key}/end")])
+        if d > 0:
+            at = [(a, c) for k, a in enumerate(_row(w / 2 - ex, nx)) for m, c in enumerate(_row(h / 2 - ey, ny)) if k in (0, nx - 1) or m in (0, ny - 1)]
+            pin = lambda lo, hi: [Body(cq.Solid.makeCylinder(d / 2, hi - lo, fr.at(a, c, lo), n).wrapped, fid=f"{key}/h{k}") for k, (a, c) in enumerate(at)]  # noqa: E731,B023
+            plate = boolean("cut", plate, pin(-1, t + 1), key)
+            if p.get("drill"):  # the part the plate lies against
+                deep = features.positive(p, "deep", 30, "Delme derinliği")
+                for other, body in list(st.bodies.items()):
+                    if other != bid and body.cq().Solids() and body.cq().distance(plate.cq()) < 1e-3:
+                        cut = boolean("cut", body, pin(t, t + deep), fid)
+                        if cut is not None:
+                            st.bodies[other] = cut
+        made.append(plate)
+    _put(st, fid, made)
+
+
+def _row(half, n):
+    return [0.0] if n == 1 else [-half + 2 * half * i / (n - 1) for i in range(n)]
 
 
 def cut_row(body, bar):

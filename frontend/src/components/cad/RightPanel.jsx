@@ -10,6 +10,7 @@ import { setDyn, valueOf } from "@/cad/dyn";
 import { KINDS } from "@/cad/constrain";
 import { dropCon } from "@/cad/commandsCon";
 import { Icon } from "./Icon";
+import { MarkList, PmiList } from "./NoteLists";
 import { FeatureProps, ModelTree, PartList } from "./FeaturePanel";
 import { NumIn, Row, inCls } from "./PanelBits";
 import { CamPanel } from "./CamPanel";
@@ -132,6 +133,8 @@ export const RightPanel = () => {
         <H>Model Ağacı ({features.length})</H>
         <ModelTree />
         {parts && Object.keys(parts).length > 0 && <><H>Parçalar</H><PartList /></>}
+        {mode === "3d" && <PmiList />}
+        {mode === "3d" && <MarkList />}
         <H>Katmanlar</H>
         <LayersQuick />
       </div>

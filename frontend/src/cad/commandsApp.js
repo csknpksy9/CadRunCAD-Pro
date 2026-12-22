@@ -12,6 +12,15 @@ import "./commandsSketch";
 import "./commandsAsm";
 import "./commandsSurf";
 import "./commandsProf";
+import "./commandsEval";
+import "./commandsShape";
+import "./commandsMesh";
+import "./commandsDirect";
+import "./commandsPmi";
+import "./commandsMark";
+import "./commandsInk";
+import "./predict";
+import "./commandsLook";
 import "./commandsCam";
 import { freedoms, placesOf, solveMates, withPlaces } from "./mates";
 import "./commands2dx";
@@ -87,7 +96,7 @@ register("ZE", () => setState(getState().mode === "3d" ? { zoomFit3d: Date.now()
 register("REGEN", () => setState({ regen: Date.now() }), { alias: ["RE"], transparent: true });
 register("SELECTALL", () => setState({ selection: selectable().map((e) => e.id) }), { alias: ["AI_SELALL"] });
 const view = (v) => () => setState({ mode: "3d", viewReq: { v, t: Date.now() } });
-[["TOP", "top"], ["BOTTOM", "bottom"], ["FRONT", "front"], ["BACK", "back"], ["LEFT", "left"], ["RIGHT", "right"], ["SWISO", "iso"], ["SEISO", "iso2"]].forEach(([n, v]) => register(`-VIEW${n}`, view(v), { alias: [`VIEW${n}`, ...(n === "SWISO" ? ["ISO"] : [])] }));
+[["TOP", "top"], ["BOTTOM", "bottom"], ["FRONT", "front"], ["BACK", "back"], ["LEFT", "left"], ["RIGHT", "right"], ["SWISO", "iso"], ["SEISO", "iso2"]].forEach(([n, v]) => register(`-VIEW${n}`, view(v), { alias: [`VIEW${n}`, n === "SWISO" ? "ISO" : n] }));
 register("VSWIRE", () => setState({ visual: "wire", mode: "3d" }), { alias: ["WIREFRAME", "TELKAFES"] });
 register("VSSHADED", () => setState({ visual: "shaded", mode: "3d" }), { alias: ["SHADED", "GOLGELI"] });
 register("VSEDGES", () => setState({ visual: "shadedEdges", mode: "3d" }), { alias: ["SHADEDEDGES"] });
@@ -109,13 +118,13 @@ subscribe(() => {
 let told = "", unmet = "";
 export async function rebuild() {
   const { before3d } = getState(), built = placesOf(getState().doc), features = payload(getState().doc, before3d ? { upTo: before3d } : {}), my = ++seq;
-  if (!features.length) return setState({ bodies: [], buildErrors: [], frames: {}, owners: {}, paths: {}, freedom: null, building: false });
+  if (!features.length) return setState({ bodies: [], buildErrors: [], frames: {}, owners: {}, paths: {}, axes: {}, freedom: null, building: false });
   setState({ building: true });
   try {
     const { data } = await axios.post(`${API}/cad/build`, { features });
     if (my !== seq) return;
-    if (before3d) return setState({ bodies: data.bodies, built, live: null, frames: data.frames || {}, paths: data.paths || {}, building: false });
-    setState({ bodies: data.bodies, built, live: null, buildErrors: data.errors, mates: data.mates || {}, frames: data.frames || {}, owners: data.owners || {}, paths: data.paths || {}, building: false });
+    if (before3d) return setState({ bodies: data.bodies, built, live: null, frames: data.frames || {}, paths: data.paths || {}, axes: data.axes || {}, building: false });
+    setState({ bodies: data.bodies, built, live: null, buildErrors: data.errors, mates: data.mates || {}, frames: data.frames || {}, owners: data.owners || {}, paths: data.paths || {}, axes: data.axes || {}, building: false });
     const say = JSON.stringify(data.errors);
     if (say !== told) data.errors.forEach((e) => {
       const f = getState().doc.features.find((x) => x.id === e.id);

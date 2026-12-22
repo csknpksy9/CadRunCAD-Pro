@@ -230,6 +230,7 @@ export const Canvas2D = () => {
         if (!g) continue;
         ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.beginPath(); g.pts.forEach((p, i) => (i ? ctx.lineTo : ctx.moveTo).apply(ctx, v.toS(p))); ctx.stroke();
       }
+      if (S.ink) { ctx.strokeStyle = "#FF9F0A"; ctx.lineWidth = 2; ctx.lineJoin = "round"; ctx.beginPath(); S.ink.forEach((p, i) => (i ? ctx.lineTo : ctx.moveTo).apply(ctx, v.toS(p))); ctx.stroke(); }
       if (pr?.preview && S.mouse) {
         try { const scaled = doc.entities.some((e) => e.vs); const L = pr.preview(S.world) || [], step = Math.ceil(L.length / 4000); for (let i = 0; i < L.length; i += step) { const q = L[i];  const e = scaled && q.type === "dim" ? previewDim(q, doc.entities) : q; drawEntity(ctx, v, doc, { layer: doc.currentLayer, ...e }, { color: ink, dash: e.ltype ? [6, 4] : [] }); } } catch (err) { /* preview of incomplete geometry */ }
       }
@@ -377,6 +378,7 @@ export const Canvas2D = () => {
 
     const onMove = (ev) => {
       const m = local(ev);
+      if (S.ink) { const p = view().toW(...m), l = S.ink[S.ink.length - 1]; if (Math.hypot(p[0] - l[0], p[1] - l[1]) * view().scale > 2) S.ink.push(p); }
       if (S.pan) { const k = view().scale, d = [(m[0] - S.pan[0]) / k, -(m[1] - S.pan[1]) / k]; S.pan = m; if (d[0] || d[1]) pan(d); }
       S.mouse = m;
       const s = getState(), raw = view().toW(...m), pr = s.prompt;
@@ -412,6 +414,7 @@ export const Canvas2D = () => {
         S.press = m;
         return respond(pr.kind === "point3d" ? { type: "point3d", p: [...S.world, 0] } : { type: "point", p: S.world });
       }
+      if (pr?.kind === "ink") { S.ink = [w]; return; }
       if (pr?.kind === "entity") { const e = pickEnt(w, pr.locked); if (e) respond({ type: "entity", id: e.id, p: w, shift: ev.shiftKey }); return; }
       if (pr?.kind === "ghost") { const g = nearGhost(w); if (g) respond({ type: "ghost", ref: g.ref }); return; }
       if (pr && pr.kind !== "select") return;
@@ -443,6 +446,7 @@ export const Canvas2D = () => {
     };
     const onUp = (ev) => {
       if (ev.button === 1) S.pan = null;
+      if (ev.button === 0 && S.ink) { const pts = S.ink; S.ink = null; if (getState().prompt?.kind === "ink") respond({ type: "ink", pts, px: 1 / view().scale }); redraw(); return; }
       // a rectangle or circle may also be drawn by holding the button down
       const pr = getState().prompt, p = S.press;
       if (ev.button === 0) S.press = null;

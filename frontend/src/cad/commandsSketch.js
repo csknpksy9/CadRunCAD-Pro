@@ -17,6 +17,14 @@ export function* number(msg, def) {
   const r = yield { kind: "number", msg: `${msg} <${def}>` };
   return r.type === "number" ? r.v : r.type === "enter" ? def : null;
 }
+// A menu by letter; the first one is what Enter gives
+export function* choose(msg, opts) {
+  const r = yield { kind: "text", msg: `${msg} [${opts.map(([k, l]) => `${k}: ${l}`).join(" / ")}] <${opts[0][0]}>` };
+  if (r.type === "cancel") return null;
+  const t = (r.s || "").trim().toLocaleUpperCase("tr"), o = t ? opts.find(([k, l]) => k === t || l.toLocaleUpperCase("tr").startsWith(t)) : opts[0];
+  if (!o) log(`"${t}" seçeneklerde yok`, "err");
+  return o ? o[2] : null;
+}
 // One or several things of the model
 export function* pick(msg, accept, o = {}) {
   const r = yield { kind: "pick", msg, accept, ...o };
@@ -132,9 +140,9 @@ export function* chooseSketch(msg, drawing) {
   return q === "2" ? "2D" : q?.ref?.sketch || null;
 }
 const hasBodies = () => getState().bodies.length > 0;
-export const curvesIn = (id) => sketchData(sketchOf(doc(), id).params.ents || []).curves;
+export const curvesIn = (id) => { if (!sketchOf(doc(), id)) return getState().paths[id] || []; const d = sketchData(sketchOf(doc(), id).params.ents || []); return [...d.curves, ...d.texts]; };
 const closed = (id) => {
-  if (sketchData(sketchOf(doc(), id).params.ents || []).curves.length) return true;
+  if (curvesIn(id).length) return true;
   log("Bu taslakta profil yok; kapalı bir şekil çizin", "err");
   return false;
 };
@@ -168,7 +176,7 @@ const extrude = (op) => function* () {
   if (s === "2D") { yield* extrudeDrawing(); return; }
   if (!closed(s)) return;
   const more = {};
-  if (!areasOf(sketchOf(doc(), s).params.ents).length) { // an open line: a wall is raised on it
+  if (!areasOf(sketchOf(doc(), s).params.ents).length && !sketchData(sketchOf(doc(), s).params.ents).texts.length) { // an open line: a wall is raised on it
     const t = yield* number("Taslak kapalı değil; duvar kalınlığı", 2);
     if (!(t > 0)) return;
     more.thin = t;
@@ -329,7 +337,7 @@ register("DELETEFACE", function* () {
   const L = yield* pick("Silinecek yüzleri seçin (deliğin, çıkıntının veya kavisin bütün yüzleri), sonra Enter", ["face"], { multi: true });
   if (L) addFeature("delface", { refs: L.map((x) => x.ref) });
 }, { alias: ["YUZSIL"], mode: "3d" });
-const oneBody = function* (msg) {
+export const oneBody = function* (msg) {
   const B = getState().bodies;
   if (B.length === 1) return B[0].id;
   const b = yield { kind: "body", msg };
@@ -347,8 +355,8 @@ register("SCALEBODY", function* () {
 }, { alias: ["GOVDEOLCEK"], mode: "3d" });
 
 // ---------- repeating ----------
-const seedOk = ["extrude", "revolve", "sweep", "loft", "hole", "rib", "box", "cylinder", "sphere", "cone", "torus", "wedge"];
-function* seeds() {
+const seedOk = ["extrude", "revolve", "sweep", "loft", "hole", "rib", "wrap", "boss", "box", "cylinder", "sphere", "cone", "torus", "wedge"];
+export function* seeds() {
   const f = doc().features.find((x) => x.id === getState().selectedFeature);
   if (f && seedOk.includes(f.type)) { log(`Çoğaltılacak: ${f.name}`); return { feats: [f.id] }; }
   const L = yield* pick("Çoğaltılacak özellikleri modelde veya ağaçta seçin, sonra Enter", ["feature"], { multi: true, options: [{ key: "G", label: "Bütün gövde" }] });

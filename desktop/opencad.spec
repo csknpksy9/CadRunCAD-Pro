@@ -8,7 +8,7 @@ a = Analysis(
     [str(ROOT / "desktop" / "main.py")],
     pathex=[str(ROOT / "backend")],
     binaries=reader,
-    datas=[(str(ROOT / "frontend" / "build"), "frontend/build"), (str(ROOT / "backend" / "native"), "native"), (str(ROOT / "LICENSE"), "."), (str(ROOT / "backend" / "cadmpeg-LICENSE"), "."), *collect_data_files("pdfminer")],
+    datas=[(str(ROOT / "frontend" / "build"), "frontend/build"), (str(ROOT / "backend" / "native"), "native"), (str(ROOT / "frontend" / "src" / "fonts"), "fonts"), (str(ROOT / "LICENSE"), "."), (str(ROOT / "backend" / "cadmpeg-LICENSE"), "."), *collect_data_files("pdfminer")],
     hiddenimports=["server", "cad_engine", "clerk_auth", *collect_submodules("uvicorn")],
     excludes=["tkinter", "matplotlib", "IPython", "pytest", "PyQt5", "PyQt6", "PySide6"],
 )

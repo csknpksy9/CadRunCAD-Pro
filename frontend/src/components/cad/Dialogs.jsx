@@ -20,6 +20,7 @@ import { ConfigDialog } from "./ConfigDialog";
 import { ProfileDialog } from "./ProfileDialog";
 import { CamDialog } from "./CamDialogs";
 import { placeSymbol } from "@/cad/commandsIso";
+import { placePmi } from "@/cad/commandsPmi";
 import { setEntities } from "@/cad/store";
 import { Icon } from "./Icon";
 
@@ -235,12 +236,13 @@ const SymbolPreview = ({ sym }) => {
 };
 
 const SymbolDialog = () => {
-  const { symKind: kind, symId } = getState(), F = FORMS[kind];
-  const [form, setForm] = useState(() => { const e = getState().doc.entities.find((x) => x.id === symId); return { ...F.init, ...(e ? e.form || Object.fromEntries(F.fields.map(([k]) => [k, e[k]])) : {}) }; });
+  const { symKind: kind, symId, sym3d } = getState(), F = FORMS[kind];
+  const [form, setForm] = useState(() => { const e = (sym3d ? getState().doc.pmi || [] : getState().doc.entities).find((x) => x.id === symId); return { ...F.init, ...sym3d, ...(e ? e.form || Object.fromEntries(F.fields.map(([k]) => [k, e[k]])) : {}) }; });
   const built = fromForm(kind, form), set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const sym = useMemo(() => { const b = fromForm(kind, form); return b.error ? null : { kind, ...b }; }, [kind, form]);
   const ok = () => {
     if (!sym) return;
+    if (sym3d) return placePmi(sym, symId);
     if (!symId) return placeSymbol(sym);
     setEntities((l) => l.map((e) => (e.id === symId ? { ...e, ...sym } : e)));
     close();
@@ -248,7 +250,7 @@ const SymbolDialog = () => {
   const grid = { 1: "grid-cols-1", 2: "grid-cols-2", 5: "grid-cols-[1.5fr_1fr_1fr_1.5fr_1.3fr]" }[F.cols];
   return (
     <DialogContent className={`${DLG} ${F.cols === 5 ? "max-w-[860px]" : "max-w-[460px]"}`} data-testid="symbol-modal" onKeyDown={(e) => e.key === "Enter" && e.target.tagName === "INPUT" && ok()}>
-      <DialogHeader><DialogTitle className="text-[14px] text-white">{F.title}</DialogTitle><DialogDescription className="text-[11px] text-[#8C97A7]">{symId ? "Değerleri değiştirip kaydedin." : "Değerleri girin, sonra çizimde yerini gösterin."}</DialogDescription></DialogHeader>
+      <DialogHeader><DialogTitle className="text-[14px] text-white">{F.title}</DialogTitle><DialogDescription className="text-[11px] text-[#8C97A7]">{symId ? "Değerleri değiştirip kaydedin." : `Değerleri girin, sonra ${sym3d ? "modelde" : "çizimde"} yerini gösterin.`}</DialogDescription></DialogHeader>
       <SymbolPreview sym={sym} />
       <div className={`grid gap-2 ${grid}`}>
         {F.fields.map(([k, label, type, options]) => (
@@ -261,7 +263,7 @@ const SymbolDialog = () => {
         ))}
       </div>
       {built.error && <div className="text-[11.5px] text-[#FFB300]" data-testid="sym-error">{built.error}</div>}
-      <button data-testid="sym-ok" disabled={!sym} onClick={ok} className="h-8 rounded bg-[#00E5FF] text-[12px] font-semibold text-[#0B0D10] hover:bg-[#5cefff] disabled:opacity-40">{symId ? "Kaydet" : "Çizime yerleştir"}</button>
+      <button data-testid="sym-ok" disabled={!sym} onClick={ok} className="h-8 rounded bg-[#00E5FF] text-[12px] font-semibold text-[#0B0D10] hover:bg-[#5cefff] disabled:opacity-40">{symId ? "Kaydet" : sym3d ? "Modele yerleştir" : "Çizime yerleştir"}</button>
     </DialogContent>
   );
 };
@@ -285,10 +287,16 @@ const HELP = [
   ["3B taslak", "SKETCH3D (TASLAK, SK: düzlem veya düz yüz seçip çizim yapma), SKETCHEDIT, SKETCHCLOSE, CONVERTEDGES (model kenarını taslağa alma), CONSTRUCTION (yardımcı çizgi), PLANE (yeni düzlem), PARAMETERS (ölçü adları ve formüller) · taslağa çift tık açar"],
   ["Montaj", "ASSEMBLY (MONTAJ: modeli montajın ilk parçası yapar), NEWPART (YENIPARCA), INSERTPART (PARCAEKLE: kopya veya dosyadan), EDITPART / CLOSEPART (parçayı aç / montaja dön; bileşene çift tıklamak da açar), MATE (ILISKI: çakışık, eş merkezli, mesafe, açı, paralel, dik, teğet, kilitle), DRAGPART (PARCATASI: fareyle taşı, Shift ile döndür; komutsuz Alt+sürükle), FIXCOMPONENT (SABITLE), COMPONENTPATTERN, INTERFERE (GIRISIM), EXPLODEVIEW (PATLAT), ASMLIST (parça sayıları ve kütle), PARTSLIST (2B parça listesi tablosu)"],
   ["3B", "BOX, CYLINDER, SPHERE, CONE, TORUS, WEDGE, EXTRUDE (EXT), REVOLVE (REV), UNION (UNI), SUBTRACT (SU), INTERSECT (IN), EXTRUDECUT, REVOLVECUT, SWEEP, SWEEPCUT, LOFT, LOFTCUT, RIB, HELIX, SPRING, FILLETEDGE, CHAMFEREDGE, HOLE, SHELL, DRAFT, MOVEFACE (yüzü it/çek), DELETEFACE, SPLITBODY, SCALEBODY, LINEARPATTERN, CIRCULARPATTERN, CURVEPATTERN, POINTPATTERN, MIRRORFEATURE, MEASURE3D, SECTION3D, PATTERN3D, MOVE3D, ROTATE3D, MIRROR3D, MASSPROP"],
-  ["Yüzey", "SURFEXTRUDE, SURFREVOLVE, SURFSWEEP, SURFLOFT, SURFPATCH (YAMA: kenar halkasını kapatır), SURFOFFSET, SURFTRIM (tıklanan taraf kalır; katıyı da yüzeyle böler), SURFKNIT (dikme; kapanınca katı olur), THICKEN (KALINLASTIR) · LOFT kılavuz eğri de sorar"],
-  ["Sac ve çeşitler", "SHEETBASE (SAC: kapalı taslak düz, açık taslak bükümlü sac), SHEETFLANGE (SACBUK: kenar bükme), SHEETFLAT (ACINIM: 2B çizime veya modelde), CONFIGS (CESITLER: aynı parçanın farklı ölçüleri)"],
-  ["Profil", "PROFILE (PROFIL: hazır veya kendi profilinizi taslak çizgileri ve kenarlar boyunca ya da tek boy olarak yerleştirir), PROFILENEW (PROFILOLUSTUR: kapalı bir şekli profil olarak kaydeder), PROFILESECTION (PROFILKESIT: kesiti çizime koyar), PROFILKIRP, ENDCAP (UCKAPAGI), GUSSET (BERKITME), CUTLIST (KESIMLISTESI)"],
-  ["Dosya", "NEW, OPEN, QSAVE, SAVEAS, PROJECTS, IMPORT, EXPORTDWG (DWG), EXPORTDXF (DXF), EXPORTSTEP (STEP), EXPORTSTL (STL), EXPORTIGES, EXPORT (biçim ve sürüm seçerek kaydet: DWG, DXF R12-2018, DWT, PLT, SVG, BREP, 3MF, OBJ, PLY, GLB), MESHTOSOLID (mesh'i katıya çevir) · dosyaları pencereye sürükleyip bırakabilirsiniz"],
+  ["Mesh", "MESHMAKE (gövdeden mesh), MESHINFO (denetle), MESHREPAIR (onar), MESHREDUCE (sadeleştir), MESHREFINE (sıklaştır), MESHSMOOTH (yumuşat), MESHTEXTURE (doku), MESHCUT (kes), MESHSCALE, MESHMERGE, MESHPARTS, MESHSECTION (kesit taslağı), MESHSOLID (katıya çevir)"],
+  ["Resim", "VSREAL (gerçekçi görünüş), APPEARANCE (gövdenin malzemesi ve rengi), SCENE (arka plan, zemin, ışık), RENDER3D (yüksek çözünürlüklü resim), IMAGE3D (görünüşü ölçüleriyle resim olarak kaydet)"],
+  ["Elle çizim", "INK (MUREKKEP: elle çizilen çizgi, daire, yay, elips, dikdörtgen ve eğri düzeltilir, karalama siler) · PREDICT (komut tahmini: sıradaki olası komutlar)"],
+  ["3B ölçü (MBD)", "PMIAUTO (otomatik), PMIDIM (3B ölçü), PMIDATUM (referans), PMIGTOL (geometrik tolerans), PMIROUGH (yüzey), PMIEDIT (çift tık), PMIDELETE, PMISHOW · yazıları fareyle sürükleyin · MARKUP (görünüşün üzerine not ve çizim)"],
+  ["Doğrudan", "ROUNDSIZE (çap değiştir), DELETEHOLE (delik sil), COPYBODY (gövde kopyala), MOVEFACE, REPLACEFACE, DELETEFACE"],
+  ["Unsur", "DOME (kubbe), WRAP (sarma), THREAD3D (gerçek diş), FLEX (esnetme), MOUNTBOSS (vida göbeği), LIP (dudak, oluk), FILLPATTERN (doldurma deseni), SPLITLINE (ayırma çizgisi), DELETEBODY, REFAXIS (eksen), PATH3D (3B çizgi) · taslakta SLOT (kanal), SKETCHTEXT (yazı)"],
+  ["Yüzey", "SURFEXTRUDE, SURFREVOLVE, SURFSWEEP, SURFLOFT, SURFPATCH (YAMA: kenar halkasını kapatır), SURFOFFSET, SURFTRIM (tıklanan taraf kalır; katıyı da yüzeyle böler), SURFRULED (cetvel yüzey), SURFEXTEND (yüzeyi uzatma), MIDSURFACE (orta yüzey), REPLACEFACE (yüzü değiştirme), MOLDSPLIT (kalıp), MOLDCORE (maça), SURFKNIT (dikme; kapanınca katı olur), THICKEN (KALINLASTIR) · LOFT kılavuz eğri de sorar"],
+  ["Sac ve çeşitler", "SHEETBASE (SAC: kapalı taslak düz, açık taslak bükümlü sac), SHEETFLANGE (SACBUK: kenar bükme), SHEETHEM (kıvırma), SHEETBEND (taslaktan büküm), SHEETJOG (basamak), SHEETCORNER (köşe kapatma), SHEETCONVERT (katıyı saca çevirme), SHEETFLAT (ACINIM: 2B çizime veya modelde), CONFIGS (CESITLER: aynı parçanın farklı ölçüleri)"],
+  ["Profil", "PROFILE (PROFIL: hazır veya kendi profilinizi taslak çizgileri ve kenarlar boyunca ya da tek boy olarak yerleştirir), PROFILENEW (PROFILOLUSTUR: kapalı bir şekli profil olarak kaydeder), PROFILESECTION (PROFILKESIT: kesiti çizime koyar), PROFILKIRP, SECONDARYMEMBER (ara eleman), BASEPLATE (bağlantı levhası), ENDCAP (UCKAPAGI), GUSSET (BERKITME), CUTLIST (KESIMLISTESI)"],
+  ["Dosya", "NEW, OPEN, QSAVE, SAVEAS, PROJECTS, IMPORT, EXPORTDWG (DWG), EXPORTDXF (DXF), EXPORTSTEP (STEP), EXPORTSTL (STL), EXPORTIGES, EXPORT (biçim ve sürüm seçerek kaydet: DWG, DXF R12-2018, DWT, PLT, SVG, BREP, 3MF, OBJ, PLY, GLB) · dosyaları pencereye sürükleyip bırakabilirsiniz"],
   ["Görünüm", "ZOOM (Z: kapsam, önceki, nesne, merkez, ölçek), VIEW (kayıtlı), UCS, VPORTS, LWDISPLAY, 2D, 3D, TOP/FRONT/RIGHT/ISO, VSWIRE, VSSHADED, VSEDGES, LAYER (LA)"],
   ["Koordinat", "x,y mutlak · @dx,dy göreli · @mesafe<açı kutupsal · x,y,z 3B · sayı = imleç yönünde mesafe · =12/7 hesap · <30 açı kilidi · FROM, M2P, END, MID, CEN, INT, TAN, PER... bir kezlik kenetleme · 'ZOOM gibi ' ile başlayan komut çalışan komutu bozmaz"],
   ["Araçlar", "DIST (DI), AREA (AA), ID, LIST (LI), CAL, UNITS, LIMITS, DSETTINGS (DS), PTYPE, AUDIT, SCRIPT"],

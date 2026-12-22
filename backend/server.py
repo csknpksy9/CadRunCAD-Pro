@@ -120,6 +120,33 @@ async def cad_flat(body: FlatIn):
         raise HTTPException(400, str(e))
 
 
+class EvaluateIn(FeaturesIn):
+    params: dict = {}
+
+
+@api_router.post("/cad/evaluate/{kind}")
+async def cad_evaluate(kind: str, body: EvaluateIn):
+    try:
+        return await run_in_threadpool(cad_engine.evaluated, body.features, kind, body.params)
+    except (ValueError, KeyError) as e:
+        raise HTTPException(400, str(e))
+
+
+class MeshWorkIn(BaseModel):
+    positions: list[float] = []
+    features: list[dict] = []
+    target: str = ""
+    params: dict = {}
+
+
+@api_router.post("/cad/mesh/{op}")
+async def cad_mesh(op: str, body: MeshWorkIn):
+    try:
+        return await run_in_threadpool(cad_engine.meshed, op, body)
+    except (ValueError, KeyError) as e:
+        raise HTTPException(400, str(e))
+
+
 class ClashIn(FeaturesIn):
     clearance: float = 0
 

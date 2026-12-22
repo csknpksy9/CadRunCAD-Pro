@@ -124,14 +124,56 @@ def _across(face, edge):
 
 def make_flange(st, fid, p):
     """Bends a strip up along each chosen edge of the plate."""
+    h, a = features.positive(p, "h", 20, "Boy"), features.positive(p, "angle", 90, "Açı")
+    if a > 180:
+        raise ValueError("Büküm açısı en çok 180 derece olabilir")
+
+    def straight(t, r):
+        least = (r + t) * math.tan(math.radians(min(a, 90)) / 2)
+        if h - least < 1e-6:
+            raise ValueError(f"Boy en az {least:.4g} mm olmalı")
+        return h - least
+    bent_edges(st, fid, p, a, features.positive(p, "r", 2, "Büküm yarıçapı"), straight)
+
+
+def make_hem(st, fid, p):
+    """Folds the edge of a sheet over: flat on itself, with a gap, as a drop or rolled up."""
+    kind, h, gap = p.get("kind", "closed"), features.num(p, "h", 8), features.num(p, "gap", 1)
+    if kind == "rolled":
+        a, r = features.positive(p, "angle", 270, "Açı"), features.positive(p, "r", 3, "Yarıçap")
+        if not 180 < a <= 340:
+            raise ValueError("Yuvarlak kıvırmada açı 180 ile 340 derece arasında olmalı")
+        return bent_edges(st, fid, p, a, r, lambda t, r: 0)
+    if h <= 0:
+        raise ValueError("Kıvırma boyu sıfırdan büyük olmalı")
+    if kind == "drop":  # bent past 180 degrees until the tip meets the sheet
+        r = features.positive(p, "r", 2, "Yarıçap")
+        if h <= 2 * r:
+            raise ValueError("Damla kıvırmada boy, yarıçapın iki katından uzun olmalı")
+        # the tip comes to the sheet where r (1 + cos b) = s sin b, with b past 180
+        b = 2 * math.atan(r / h) - 1e-4
+        return bent_edges(st, fid, p, 180 + math.degrees(b), r, lambda t, r: h)
+    if kind == "open" and gap <= 0:
+        raise ValueError("Açık kıvırmada boşluk sıfırdan büyük olmalı")
+    r = gap / 2 if kind == "open" else 0.005  # not quite closed, or the two layers would melt into one
+    bent_edges(st, fid, p, 180, r, lambda t, r: max(h - r - t, 0) or 1e-3)
+
+
+def notches(p, L, g0, g1, t):
+    """Where the plate is cut free beside a flange that is shorter than its edge: [(from, to, depth, round)] along the edge."""
+    kind = p.get("relief", "none")
+    if kind == "none":
+        return []
+    w, d = features.num(p, "rw") or max(t / 2, 0.5), features.num(p, "rd") or max(t / 2, 0.5)
+    return [(a, b, max(d, w / 2) if kind == "round" else d, kind == "round") for a, b, g in ((max(g0 - w, 0), g0, g0), (L - g1, min(L - g1 + w, L), g1)) if g > 1e-6]
+
+
+def bent_edges(st, fid, p, a, r, length):
+    """Goes on from each chosen edge with a bend and, behind it, a straight piece as long as length(thickness, radius) says."""
     refs = p.get("refs") or []
     if not refs:
         raise ValueError("Bükülecek kenar seçilmemiş")
-    h, a = features.positive(p, "h", 20, "Boy"), features.positive(p, "angle", 90, "Açı")
-    r = features.positive(p, "r", 2, "Büküm yarıçapı")
-    if a > 180:
-        raise ValueError("Büküm açısı en çok 180 derece olabilir")
-    done = {}
+    done, cuts = {}, {}
     for i, ref in enumerate(refs):
         bid, e = find_edge(st.bodies, ref)
         body, edge = st.bodies[bid], cq.Edge(e)
@@ -147,6 +189,7 @@ def make_flange(st, fid, p):
             raise ValueError("Bu kenar sacın boydan boya kalınlığında değil")
         if p.get("flip"):  # down instead of up: the bend turns round the other edge of the rim
             up = up * -1
+        straight = length(t, r)
         near = up * t if p.get("flip") else cq.Vector(0, 0, 0)  # a downward bend starts at the far edge of the rim
         p0, p1 = edge.startPoint(), edge.endPoint()
         u, L = (p1 - p0).normalized(), edge.Length()
@@ -154,9 +197,13 @@ def make_flange(st, fid, p):
         if g0 < 0 or g1 < 0 or g0 + g1 >= L - 1e-6:
             raise ValueError("Kenar boşlukları kenardan uzun")
         q0, q1 = p0 + u * g0 + near, p1 - u * g1 + near
-        straight = h - (r + t) * math.tan(math.radians(min(a, 90)) / 2)
-        if straight < 1e-6:
-            raise ValueError(f"Boy en az {(r + t) * math.tan(math.radians(min(a, 90)) / 2):.4g} mm olmalı")
+        for s0, s1, deep, ball in notches(p, L, g0, g1, t):
+            P = [p0 + near + u * s0, p0 + near + u * s1]
+            in_ = deep - (s1 - s0) / 2 if ball else deep
+            box = [cq.Solid.extrudeLinear(cq.Wire.makePolygon([P[0], P[1], P[1] - out * in_, P[0] - out * in_], close=True), [], up * -t)] if in_ > 1e-6 else []
+            if ball:
+                box.append(cq.Solid.makeCylinder((s1 - s0) / 2, t, (P[0] + P[1]) * 0.5 - out * in_, up * -1))
+            cuts.setdefault(bid, []).extend(Body(q.wrapped, fid=fid, tag="r") for q in box)
         start = cq.Face.makeFromWires(cq.Wire.makePolygon([q0, q1, q1 - up * t, q0 - up * t], close=True))
         c, axis = q0 + up * r, up.cross(out)
         ax = gp_Ax1(c.toPnt(), (axis * -1).toDir())
@@ -166,25 +213,29 @@ def make_flange(st, fid, p):
         end = bend.LastShape()
         rad = math.radians(a)
         d = out * math.cos(rad) + up * math.sin(rad)
-        b = BRepPrimAPI_MakePrism(end, gp_Vec(*(d * straight).toTuple()))
-        two_ = carry(b, [], solid(b.Shape()), key + "w", [(b.LastShape(), f"{key}/end")])
-        _label(one, two_, key, up, out, rad)
-        done.setdefault(bid, []).extend([one, two_])
+        parts = [one]
+        if straight > 0:
+            b = BRepPrimAPI_MakePrism(end, gp_Vec(*(d * straight).toTuple()))
+            parts.append(carry(b, [], solid(b.Shape()), key + "w", [(b.LastShape(), f"{key}/end")]))
+        _label(parts, key, up, out, rad)
+        done.setdefault(bid, []).append(parts)
     for bid, tools in done.items():
         old = st.bodies[bid]
-        for i, tool in enumerate(tools[1::2]):
+        if cuts.get(bid):
+            old = boolean("cut", old, cuts[bid], fid)
+        for *_, tool in tools:
             hit = boolean("common", old, [tool], fid)
             if hit and hit.volume() > 1e-6:
                 st.errors.append({"id": fid, "message": "Bükülen kenar sacın başka bir yerine giriyor", "warn": True})
                 break
-        st.bodies[bid] = boolean("add", old, tools, fid)
+        st.bodies[bid] = boolean("add", old, [q for two in tools for q in two], fid)
         st.gone[fid] = bid
 
 
-def _label(bend, wall, key, up, out, a):
+def _label(parts, key, up, out, a):
     """in/out: the inside and outside of the bend and of the wall behind it."""
     inside = up * math.cos(a) - out * math.sin(a)
-    for body, what in ((bend, "bend"), (wall, "wall")):
+    for body, what in zip(parts, ("bend", "wall")):
         for i, (f, names) in enumerate(list(body.faces())):
             if names[0] == f"{key}/end":
                 continue

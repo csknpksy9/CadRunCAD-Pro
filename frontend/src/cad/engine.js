@@ -25,7 +25,7 @@ export function resolveName(raw) {
 // Whether a thing picked in the 3D view is of a kind that a prompt asks for
 export function fits(q, accept) {
   const r = q.ref || {};
-  return accept.some((k) => (k === "edge" ? !!r.e : k === "face" ? !!r.f : k === "plane" ? !!(r.std || r.plane) || (!!r.f && !!q.flat) : k === "sketch" ? !!r.sketch && !r.line && !r.path : k === "path" ? !!r.sketch && !r.line : k === "area" ? !!r.area : k === "axis" ? !!(r.axis || r.line || r.std || r.plane) || (!!r.e && q.shape !== "curve") || (!!r.f && (!!q.flat || !!q.round)) : k === "feature" ? !!r.feature : false));
+  return accept.some((k) => (k === "edge" ? !!r.e : k === "face" ? !!r.f : k === "round" ? !!r.f && !!q.round : k === "plane" ? !!(r.std || r.plane) || (!!r.f && !!q.flat) : k === "sketch" ? !!r.sketch && !r.line && !r.path : k === "path" ? !!r.sketch && !r.line : k === "area" ? !!r.area : k === "axis" ? !!(r.axis || r.ax || r.line || r.std || r.plane) || (!!r.e && q.shape !== "curve") || (!!r.f && (!!q.flat || !!q.round)) : k === "feature" ? !!r.feature : false));
 }
 export function run(raw) {
   const name = resolveName(raw);
@@ -34,6 +34,7 @@ export function run(raw) {
   if (gen && cmd.transparent) { log(`'${name}`, "cmd"); return nest(cmd.fn, name); }
   if (gen) cancel(true);
   lastCmd = name;
+  runtime.ran?.(name);
   log(`Komut: ${name}`, "cmd");
   if (cmd.mode && getState().mode !== cmd.mode) setState({ mode: cmd.mode, ribbon: cmd.mode === "3d" ? "3b" : getState().ribbon });
   runtime.before = getState().doc.entities;
@@ -65,7 +66,7 @@ function step(value) {
       if (use) { log(`${have.length} seçim kullanıldı`, "info"); return step({ type: "pick", picks: have }); }
       setState({ pick3d: pr.start || [], hover3d: null });
     }
-    if (["body", "bodies", "point3d", "pick"].includes(pr.kind) && getState().mode !== "3d") setState({ mode: "3d", ribbon: "3b" });
+    if (["body", "bodies", "point3d", "place3d", "pmi", "pick"].includes(pr.kind) && getState().mode !== "3d") setState({ mode: "3d", ribbon: "3b" });
     if (pr.kind === "select" && pr.need2d && getState().mode !== "2d" && !pr.allow3d) setState({ mode: "2d" });
     setState({ prompt: pr, ...(pr.kind === "select" ? { selection: [] } : {}) });
   } catch (e) {
@@ -96,7 +97,7 @@ function finish(value) {
   const name = current;
   gen = null;
   current = null;
-  setState({ prompt: null, activeCmd: null, preview: null, removing: false, hover3d: null, cells: null, drag3d: null });
+  setState({ prompt: null, activeCmd: null, preview: null, removing: false, hover3d: null, cells: null, drag3d: null, draft3d: null });
   runtime.finished?.(name);
 }
 
@@ -171,9 +172,13 @@ export function submitText(raw) {
   if (["number", "dist", "point"].includes(pr.kind) && /^=/.test(t)) { const v = calc(t.slice(1)); if (v == null) return log("Hesap anlaşılamadı", "err"); t = String(+v.toFixed(10)); }
   // where an angle or radius may be typed, a plain number is that value and not a distance towards the cursor
   if (pr.acceptNumber && reNum.test(t)) return respond({ type: "number", v: +t });
-  if (pr.kind === "point" || pr.kind === "point3d") {
+  if (pr.kind === "point3d" && pr.base3) { // along an axis, or from the last point
+    const m = t.match(/^([XYZ])\s*([-+]?\d*\.?\d+)$/i), d = t.match(/^@\s*([-+]?\d*\.?\d+)\s*,\s*([-+]?\d*\.?\d+)\s*,\s*([-+]?\d*\.?\d+)$/), v = m ? ["X", "Y", "Z"].map((k) => (k === m[1].toUpperCase() ? +m[2] : 0)) : d && [+d[1], +d[2], +d[3]];
+    if (v) return respond({ type: "point3d", p: pr.base3.map((q, i) => q + v[i]) });
+  }
+  if (["point", "point3d", "place3d"].includes(pr.kind)) {
     const pt = parsePointText(t, pr.base);
-    if (pt) return respond(pr.kind === "point3d" ? { type: "point3d", p: [...pt.p, pt.z ?? 0] } : { type: "point", p: pt.p });
+    if (pt) return respond(pr.kind !== "point" ? { type: "point3d", p: [...pt.p, pt.z ?? 0] } : { type: "point", p: pt.p });
     if (reNum.test(t) && pr.base && pr.kind === "point") {
       const c = runtime.cursor;
       let d = norm(sub(c, pr.base));

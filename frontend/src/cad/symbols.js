@@ -159,7 +159,8 @@ function detail(o, e, h) {
   o.texts.push({ p: [e.p[0] + d + h * 0.5, e.p[1] + d + h * 0.5], s: e.letter, h: H, rot: 0 });
 }
 
-const KIND = { view, detail, fcf, datum, surface, weld, balloon, edge, cut };
+const raw = (o, e) => Object.assign(o, e.geo); // lines and texts worked out elsewhere
+const KIND = { raw, view, detail, fcf, datum, surface, weld, balloon, edge, cut };
 const cache = new WeakMap();
 export function annoGeom(ent) {
   const e = eff(ent), key = `${gctx.dec}${gctx.prec}|${gctx.anno}`, hit = cache.get(e);

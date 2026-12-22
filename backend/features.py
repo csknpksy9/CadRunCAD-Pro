@@ -19,7 +19,11 @@ from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Vec
 
 import assembly
 import drawing2d
+import folding
+import lettering
 import members
+import molds
+import shapes
 import shaping
 import sheet
 import surfaces
@@ -52,11 +56,11 @@ def positive(p, k, d, what):
 class State:
     def __init__(self):
         self.bodies, self.frames, self.sketches, self.tools, self.gone, self.ext, self.paths = {}, {}, {}, {}, {}, {}, {}
-        self.parts, self.comps, self.mates, self.src, self.bars, self.errors = {}, {}, {}, {}, {}, []
+        self.parts, self.comps, self.mates, self.src, self.bars, self.lines, self.errors = {}, {}, {}, {}, {}, {}, []
 
     def copy(self):
         s = State()
-        for k in ("bodies", "frames", "sketches", "tools", "gone", "ext", "paths", "parts", "comps", "mates", "src", "bars"):
+        for k in ("bodies", "frames", "sketches", "tools", "gone", "ext", "paths", "parts", "comps", "mates", "src", "bars", "lines"):
             setattr(s, k, dict(getattr(self, k)))
         s.errors = list(self.errors)
         return s
@@ -138,6 +142,10 @@ class State:
             raise ValueError("Eksen veya yön seçilmemiş")
         if ref.get("axis"):
             return cq.Vector(0, 0, 0), {"X": cq.Vector(1, 0, 0), "Y": cq.Vector(0, 1, 0), "Z": cq.Vector(0, 0, 1)}[ref["axis"]]
+        if ref.get("ax"):
+            if ref["ax"] not in self.lines:
+                raise Lost("Seçilen eksen artık modelde yok")
+            return self.lines[ref["ax"]]
         if ref.get("line"):
             sk = self.sketch(ref["sketch"])
             for a in sk["axes"] + [c for c in sk["curves"] if c["t"] == "line"]:
@@ -382,6 +390,8 @@ def make_sketch(st, fid, p):
                 ext[x["id"]] = {k: v for k, v in got[0].items() if k != "ref"}
         except Lost as e:
             st.errors.append({"id": fid, "message": f"Modelden alınan kenar: {e}", "warn": True})
+    for t in p.get("texts", []):
+        curves += lettering.curves(t)
     if ext:
         st.ext[fid] = ext
     st.sketches[fid] = {"frame": fr, "curves": curves, "axes": p.get("axes", []), "points": p.get("points", [])}
@@ -596,6 +606,7 @@ def path_wire(st, p):
 
 def make_sweep(st, fid, p):
     path, coil = path_wire(st, p), st.paths.get(p.get("path"))
+    coil = coil if coil and "axis" in coil else None
     if p.get("round"):  # a rod or a pipe: its section needs no sketch
         e = path.Edges()[0]
         o, n, d = e.positionAt(0), e.tangentAt(0), positive(p, "d", 10, "Çap")
@@ -854,6 +865,42 @@ def make_helix(st, fid, p):
     st.paths[fid] = {"wire": w, "axis": fr.n, "pts": [[round(k, 4) for k in e.positionAt(i / m).toTuple()] for e in c for m in [max(24, int(48 * n / len(c)))] for i in range(m + 1)]}
 
 
+def make_path3d(st, fid, p):
+    """A line through points in space, with rounded corners or as one smooth curve."""
+    P = [vec([num({"v": c}, "v") for c in q]) for q in p.get("pts") or []]
+    P = [q for i, q in enumerate(P) if not i or (q - P[i - 1]).Length > 1e-6]
+    shut = bool(p.get("closed")) and len(P) > 2
+    if shut and (P[0] - P[-1]).Length < 1e-6:
+        P.pop()
+    if len(P) < 2:
+        raise ValueError("3B çizgi için en az iki ayrı nokta gerekli")
+    if p.get("kind") == "spline" and len(P) > 2:
+        E = [cq.Edge.makeSpline(P, periodic=shut)]
+    else:
+        r, n, E = num(p, "r"), len(P), []
+        cut = {}
+        for i in range(n) if shut else range(1, n - 1):
+            a, b = P[i - 1] - P[i], P[(i + 1) % n] - P[i]
+            half = a.getAngle(b) / 2
+            if r <= 0 or half > math.pi / 2 - 1e-6:
+                continue
+            t = r / math.tan(half) if half > 1e-6 else math.inf
+            u, v = a.normalized(), b.normalized()
+            cut[i] = (t, P[i] + u * t, P[i] + (u + v).normalized() * (r / math.sin(half) - r) if math.isfinite(t) else P[i], P[i] + v * t)
+        for i in range(n if shut else n - 1):
+            j = (i + 1) % n
+            if cut.get(i, (0,))[0] + cut.get(j, (0,))[0] > (P[j] - P[i]).Length + 1e-7:
+                raise ValueError("Köşe yarıçapı bir parçadan uzun; yarıçapı küçültün")
+        for i in range(n if shut else n - 1):
+            j = (i + 1) % n
+            a, b = cut[i][3] if i in cut else P[i], cut[j][1] if j in cut else P[j]
+            if (b - a).Length > 1e-6:
+                E.append(cq.Edge.makeLine(a, b))
+            if j in cut:
+                E.append(cq.Edge.makeThreePointArc(*cut[j][1:]))
+    st.paths[fid] = {"wire": cq.Wire.assembleEdges(E), "pts": [[round(k, 4) for k in e.positionAt(i / m).toTuple()] for e in E for m in [1 if e.geomType() == "LINE" else 24 * max(1, len(P) // 2)] for i in range(m + 1)]}
+
+
 def make_split(st, fid, p):
     shaping.make_split(st, fid, p)
 
@@ -1023,11 +1070,13 @@ MAKERS = {
     "sketch": make_sketch, "plane": make_plane, "extrude": make_extrude, "revolve": make_revolve, "sweep": make_sweep, "loft": make_loft,
     "fillet": make_fillet, "chamfer": make_chamfer, "shell": make_shell, "draft": make_draft, "hole": make_hole,
     "linear": make_linear, "circular": make_circular, "mirror": make_mirror,
-    "moveface": make_moveface, "delface": make_delface, "rib": make_rib, "helix": make_helix, "split": make_split, "scale": make_scale,
+    "moveface": make_moveface, "delface": make_delface, "rib": make_rib, "helix": make_helix, "path3d": make_path3d, "split": make_split, "scale": make_scale,
     "curvepat": make_curvepat, "pointpat": make_pointpat,
     "patch": surfaces.make_patch, "offsurf": surfaces.make_offsurf, "knit": surfaces.make_knit, "trim": surfaces.make_trim, "thicken": surfaces.make_thicken,
-    "smbase": sheet.make_base, "smflange": sheet.make_flange, "smflat": sheet.make_flat,
+    "smbase": sheet.make_base, "smflange": sheet.make_flange, "smflat": sheet.make_flat, "smhem": sheet.make_hem, "smbend": folding.make_sketch_bend, "smjog": folding.make_jog, "smcorner": folding.make_corner, "smconvert": folding.make_convert,
     "member": members.make_member, "endcap": members.make_endcap, "gusset": members.make_gusset,
+    "ruled": surfaces.make_ruled, "midsurf": surfaces.make_midsurf, "replace": surfaces.make_replace, "mold": molds.make_mold, "core": molds.make_core, "subs": members.make_subs, "baseplate": members.make_baseplate, "dome": shapes.make_dome, "wrap": shapes.make_wrap, "thread": shapes.make_thread, "splitline": shapes.make_splitline, "flex": shapes.make_flex,
+    "fillpat": shapes.make_fillpat, "delbody": shapes.make_delbody, "boss": shapes.make_boss, "lip": shapes.make_lip, "axis": shapes.make_axis,
     "component": assembly.make_component, "mate": assembly.make_mate,
 }
 

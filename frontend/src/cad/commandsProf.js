@@ -16,7 +16,7 @@ register("PROFILE", () => setState({ dialog: "profiles", profFor: null }), { ali
 // A section of the user's own comes along into the drawing that uses it.
 const withProf = (d, prof) => { const p = prof.k === "own" && !d.profs?.[prof.id] && library().find((q) => q.id === prof.id); return p ? { ...d, profs: { ...d.profs, [p.id]: { name: p.name, curves: p.curves } } } : d; };
 export function applyProfile(set, featureId) {
-  if (!featureId) { setState({ profSet: set, dialog: null, profFor: null }); return run(set.way === "section" ? "PROFILESECTION" : "PLACEPROFILE"); }
+  if (!featureId) { setState({ profSet: set, dialog: null, profFor: null }); return run({ section: "PROFILESECTION", subs: "SECONDARYMEMBER" }[set.way] || "PLACEPROFILE"); }
   const { prof, angle, at, corner, mirror } = set;
   commit((d) => { const q = withProf(d, prof); return { ...q, features: q.features.map((f) => (f.id === featureId ? { ...f, params: { ...f.params, prof, angle, at, corner, mirror } } : f)) }; });
   setState({ dialog: null, profFor: null, profSet: { ...getState().profSet, ...set } });
@@ -29,7 +29,7 @@ function put(params) {
 register("PLACEPROFILE", function* () {
   closeSketch();
   const { prof } = getState().profSet, sum = profName(prof, withProf(doc(), prof));
-  const L = yield* pick(`${sum}: iskeletin taslaklarını veya model kenarlarını seçin, sonra Enter`, ["edge", "sketch"], { multi: true, options: [{ key: "T", label: "Tek parça (düzlem ve boy)" }] });
+  const L = yield* pick(`${sum}: iskeletin taslaklarını veya model kenarlarını seçin, sonra Enter`, ["edge", "path"], { multi: true, options: [{ key: "T", label: "Tek parça (düzlem ve boy)" }] });
   if (!L) return;
   if (L === "T") {
     const q = yield* pick("Profilin başladığı düzlemi veya düz yüzü seçin", ["plane"], { fresh: true });
@@ -43,6 +43,29 @@ register("PLACEPROFILE", function* () {
   if (paths.some((s) => !curvesIn(s).length)) return log("Seçilen taslaklardan birinde çizgi yok", "err");
   put({ paths, ...(refs.length ? { refs } : {}) });
 }, { mode: "3d" });
+
+// ---------- members between members ----------
+register("SECONDARYMEMBER", function* () {
+  const { prof, mirror } = getState().profSet, d = withProf(doc(), prof), name = profName(prof, d);
+  if (!curvesOfProf(prof, d).length) return log("Önce PROFIL ile bir profil seçin", "err");
+  const L = yield* pick(`${name}: aralarına konacak profillerin yüzlerini sırayla seçin, sonra Enter`, ["face"], { multi: true, fresh: true });
+  if (!L) return;
+  if (new Set(L.map((q) => q.body)).size < 2) return log("En az iki ayrı profil seçin", "err");
+  const r = yield { kind: "number", msg: "Adet <3>", options: [{ key: "D", label: "Bir düzlemin kestiği yere" }] }, flat = L.every((q) => ["SHS", "RHS", "SQ", "FLAT", "SIGMA"].includes(doc().features.find((f) => f.id === q.body.split(".")[0])?.params.prof?.k)), own = { refs: L.map((q) => q.ref), trim: flat ? "flat" : "cope", level: "mid", angle: 0, mirror };
+  if (r.type === "keyword") {
+    const p = yield* pick("Düzlemi veya düz yüzü seçin", ["plane"], { fresh: true });
+    if (!p) return;
+    own.plane = p.ref;
+  } else {
+    own.n = r.type === "number" ? Math.round(r.v) : r.type === "enter" ? 3 : 0;
+    if (!(own.n > 0)) return;
+    const s = yield* number("İki uçtan bırakılacak boşluk", 0);
+    if (s == null || s < 0) return;
+    own.s0 = own.s1 = s;
+  }
+  if (d !== doc()) commit((q) => withProf(q, prof));
+  addFeature("subs", { prof, ...own }, freeName(`Ara${name.replace(/\s+/g, "")}_`));
+}, { alias: ["ARAELEMAN", "ARAPROFIL"], mode: "3d" });
 
 // ---------- sections of the user's own ----------
 // The curves of the open sketch, of the shapes picked in the drawing, or of a sketch picked in the model
@@ -96,6 +119,15 @@ register("ENDCAP", function* () {
   const t = yield* number("Kapak kalınlığı", 3);
   if (t > 0) addFeature("endcap", { refs: L.map((q) => q.ref), t }, freeName("Kapak"));
 }, { alias: ["UCKAPAGI", "KAPAK"], mode: "3d" });
+register("BASEPLATE", function* () {
+  const L = yield* pick("Levha konacak profil uçlarının yüzlerini seçin, sonra Enter", ["face"], { multi: true });
+  if (!L) return;
+  if (L.some((q) => !q.flat)) return log("Düz uç yüzleri seçin", "err");
+  const w = yield* number("Levhanın eni", 200), h = w > 0 ? yield* number("Boyu", w) : 0, t = h > 0 ? yield* number("Kalınlığı", 10) : 0, d = t > 0 ? yield* number("Cıvata deliği çapı (0: deliksiz)", 18) : null;
+  if (d == null || d < 0) return;
+  const e = +Math.min(Math.max(1.5 * d, 0.15 * Math.min(w, h)), Math.min(w, h) / 2).toFixed(1);
+  addFeature("baseplate", { refs: L.map((q) => q.ref), w, h, t, d, nx: 2, ny: 2, ex: e || 35, ey: e || 35, inside: 0 }, freeName("Levha"));
+}, { alias: ["BAGLANTILEVHASI", "TABANLEVHASI", "ENDPLATE"], mode: "3d" });
 register("GUSSET", function* () {
   const L = yield* pick("Köşeyi yapan iki düz yüzü seçin, sonra Enter", ["face"], { multi: true });
   if (!L) return;
