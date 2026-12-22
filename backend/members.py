@@ -64,6 +64,10 @@ def lines(st, p):
             out.append(Bar(a, b, d0, d1, up, edge, group))
 
     for i, sid in enumerate(p.get("paths") or []):
+        if sid in st.paths:
+            for e in st.paths[sid]["wire"].Edges():
+                add(e, Z, f"s{i}")
+            continue
         sk = st.sketch(sid)
         for c in sk["curves"]:
             add(cq.Edge(features.placed(features.curve_edge(c), sk["frame"]).wrapped), sk["frame"].n, f"s{i}")

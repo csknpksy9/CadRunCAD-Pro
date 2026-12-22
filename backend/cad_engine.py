@@ -298,7 +298,7 @@ def build(feats):
             except Exception as e:
                 errors.append({"id": bid, "message": f"Tessellation: {e}"})
         owners = {f["id"]: st.owner(f["id"]) for f in feats if st.owner(f["id"])}
-        return {"bodies": out, "errors": errors, "frames": {k: v.json() for k, v in st.frames.items()}, "owners": owners, "ext": every_ext(st), "mates": st.mates, "paths": {k: v["pts"] for k, v in st.paths.items()}}
+        return {"bodies": out, "errors": errors, "frames": {k: v.json() for k, v in st.frames.items()}, "owners": owners, "ext": every_ext(st), "mates": st.mates, "paths": {k: v["pts"] for k, v in st.paths.items()}, "axes": {k: {"o": list(o.toTuple()), "n": list(d.toTuple())} for k, (o, d) in st.lines.items()}}
 
 
 def every_ext(st):

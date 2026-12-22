@@ -6,7 +6,7 @@ ROOT = Path(SPECPATH).parent
 a = Analysis(
     [str(ROOT / "desktop" / "main.py")],
     pathex=[str(ROOT / "backend")],
-    datas=[(str(ROOT / "frontend" / "build"), "frontend/build"), (str(ROOT / "backend" / "native"), "native"), (str(ROOT / "LICENSE"), ".")],
+    datas=[(str(ROOT / "frontend" / "build"), "frontend/build"), (str(ROOT / "backend" / "native"), "native"), (str(ROOT / "frontend" / "src" / "fonts"), "fonts"), (str(ROOT / "LICENSE"), ".")],
     hiddenimports=["server", "cad_engine", "clerk_auth", *collect_submodules("uvicorn")],
     excludes=["tkinter", "matplotlib", "IPython", "pytest", "PyQt5", "PyQt6", "PySide6"],
 )

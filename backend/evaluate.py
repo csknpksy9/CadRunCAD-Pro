@@ -403,10 +403,8 @@ def inertia(st, p):
     """Mass properties with moments of inertia; the density is in g/cm3, the results in g and mm."""
     whole, k = GProp_GProps(), float(p.get("density") or 1) / 1000
     for b in bodies_of(st, p).values():
-        g = GProp_GProps()
-        BRepGProp.VolumeProperties_s(b.shape, g)
         if b.cq().Solids():
-            whole.Add(g, k)
+            whole.Add(kernel.bulk(b.shape), k)
     if whole.Mass() <= 0:
         raise ValueError("Kütle için dolu bir gövde gerekli")
     c, m, q = whole.CentreOfMass(), whole.MatrixOfInertia(), whole.PrincipalProperties()
