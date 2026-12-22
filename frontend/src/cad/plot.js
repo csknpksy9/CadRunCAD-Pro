@@ -3,6 +3,7 @@ import { makeView, drawEntity, renderOpts } from "./render2d";
 import { layerOf, getState, log, entColor } from "./store";
 import { entBox, bbox, samplePts, fmt, dimGeom, expandInsert } from "./geom";
 import { download } from "./io";
+import { explodeEnt } from "./modify";
 
 export const PAPERS = { A4: [297, 210], A3: [420, 297], A2: [594, 420], A1: [841, 594] };
 
@@ -68,6 +69,7 @@ export function exportSVG() {
     const col = entColor(doc, e);
     if (e.type === "text") return out.push(`<text x="${X(e.p[0])}" y="${Y(e.p[1])}" font-size="${e.h}" fill="${col}" font-family="monospace">${String(e.text).replace(/[<&]/g, "")}</text>`);
     if (e.type === "insert") return expandInsert(e).forEach(one);
+    if (e.type === "table") return explodeEnt(e).forEach(one);
     if (e.type === "circle") return out.push(`<circle cx="${X(e.c[0])}" cy="${Y(e.c[1])}" r="${e.r}" fill="none" stroke="${col}" stroke-width="0.25"/>`);
     if (e.type === "dim") { const g = dimGeom(e); out.push(`<text x="${X(g.text.p[0])}" y="${Y(g.text.p[1])}" font-size="${e.th || 2.5}" fill="${col}" font-family="monospace">${g.text.s}</text>`); }
     const pts = samplePts(e);

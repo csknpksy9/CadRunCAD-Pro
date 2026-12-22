@@ -99,7 +99,7 @@ const ProjectsDialog = () => {
       <DialogHeader><DialogTitle className="text-[14px] text-white">Projelerim</DialogTitle><DialogDescription className="text-[11px] text-[#8C97A7]">Bulut projeleriniz yalnızca size görünür.</DialogDescription></DialogHeader>
       {!signedIn ? (
         <div className="rounded border border-[#2F3746] bg-[#151820] p-4 text-[12px]" data-testid="projects-signin-required">
-          Projeleri buluta kaydetmek için sağ üstten <b className="text-[#00E5FF]">Google ile giriş</b> yapın. Giriş yapmadan da çalışabilirsiniz: Dosya → Farklı Kaydet ile .ocad dosyası indirilir, çizim tarayıcıda otomatik saklanır.
+          {runtime.authEnabled ? <>Projeleri buluta kaydetmek için sağ üstten <b className="text-[#00E5FF]">Google ile giriş</b> yapın. Giriş yapmadan da çalışabilirsiniz: </> : <>Bu kurulumda bulut kaydı açık değil. </>}Dosya → Farklı Kaydet ile .ocad dosyası indirilir, çizim tarayıcıda otomatik saklanır.
         </div>
       ) : (
         <>
@@ -149,7 +149,7 @@ const HelpDialog = () => (
 const AboutDialog = () => (
   <DialogContent className={`${DLG} max-w-[480px]`} data-testid="about-modal">
     <DialogHeader><DialogTitle className="text-[14px] text-white">OpenCAD Pro</DialogTitle><DialogDescription className="text-[11px] text-[#8C97A7]">Web CAD Studio · OpenCASCADE B-rep çekirdeği</DialogDescription></DialogHeader>
-    <p className="text-[12px] leading-relaxed text-[#C9D1D9]">2B çizim tarayıcıda, 3B katı modelleme OpenCASCADE ile sunucuda yapılır. STEP çıktısı gerçek B-rep geometri içerir. Native masaüstü sürümünün kaynağı <a href="/native" className="text-[#00E5FF] underline">/native</a> sayfasındadır.</p>
+    <p className="text-[12px] leading-relaxed text-[#C9D1D9]">2B çizim tarayıcıda, 3B katı modelleme OpenCASCADE ile sunucuda yapılır. STEP çıktısı gerçek B-rep geometri içerir. Native masaüstü sürümünün kaynağı <a href="/native" className="text-[#00E5FF] underline">/native</a> sayfasındadır. Özgür yazılımdır; GNU GPL sürüm 3 veya sonrası ile dağıtılır.</p>
   </DialogContent>
 );
 

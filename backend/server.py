@@ -10,9 +10,10 @@ from pathlib import Path
 from typing import Any, List, Optional
 
 import ezdxf
+from ezdxf.lldxf.encoding import decode_dxf_unicode
 from dotenv import load_dotenv
 from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
@@ -29,8 +30,9 @@ ROOT_DIR = Path(__file__).parent
 NATIVE_DIR = ROOT_DIR / "native"
 load_dotenv(ROOT_DIR / ".env")
 
-client = AsyncIOMotorClient(os.environ["MONGO_URL"])
-db = client[os.environ["DB_NAME"]]
+# Cloud projects are optional: without MONGO_URL everything except /projects works.
+client = AsyncIOMotorClient(os.environ["MONGO_URL"]) if os.environ.get("MONGO_URL") else None
+db = client[os.environ.get("DB_NAME", "opencad")] if client else None
 
 app = FastAPI()
 api_router = APIRouter(prefix="/api")
@@ -104,7 +106,7 @@ def _aci_hex(e):
 
 def _dxf_entity(e, out):
     t = e.dxftype()
-    base = {"layer": e.dxf.get("layer", "0"), "color": _aci_hex(e)}
+    base = {"layer": decode_dxf_unicode(e.dxf.get("layer", "0")), "color": _aci_hex(e)}
     xy = lambda p: [round(p[0], 6), round(p[1], 6)]
     if t == "LINE":
         out.append({**base, "type": "line", "p1": xy(e.dxf.start), "p2": xy(e.dxf.end)})
@@ -133,7 +135,7 @@ def _dxf_entity(e, out):
     elif t in ("TEXT", "MTEXT"):
         txt = e.dxf.text if t == "TEXT" else e.plain_text()
         h = e.dxf.get("height", 2.5) if t == "TEXT" else e.dxf.get("char_height", 2.5)
-        out.append({**base, "type": "text", "p": xy(e.dxf.insert), "h": h, "text": txt,
+        out.append({**base, "type": "text", "p": xy(e.dxf.insert), "h": h, "text": decode_dxf_unicode(txt),
                     "rot": math.radians(e.dxf.get("rotation", 0))})
     elif t in ("INSERT", "DIMENSION"):
         for v in e.virtual_entities():
@@ -160,24 +162,29 @@ async def dxf_import(file: UploadFile = File(...)):
             _dxf_entity(e, out)
         except Exception:
             continue
-    layers = [{"name": l.dxf.name, "color": _aci_hex(l) or "#ffffff"} for l in doc.layers]
+    layers = [{"name": decode_dxf_unicode(l.dxf.name), "color": _aci_hex(l) or "#ffffff"} for l in doc.layers]
     return {"entities": out, "layers": layers}
 
 
 # ---------- projects (signed-in users only) ----------
+
+def require_db():
+    if db is None:
+        raise HTTPException(503, "Bulut kaydı bu kurulumda açık değil")
+
 
 def _project(doc, full=False):
     return Project(id=doc["id"], name=doc["name"], updated_at=doc["updated_at"], created_at=doc["created_at"],
                    doc=doc.get("doc") if full else None)
 
 
-@api_router.get("/projects", response_model=List[Project])
+@api_router.get("/projects", response_model=List[Project], dependencies=[Depends(require_db)])
 async def list_projects(user: dict = Depends(require_user)):
     docs = await db.projects.find({"user_id": user["user_id"]}, {"_id": 0, "doc": 0}).sort("updated_at", -1).to_list(500)
     return [_project(d) for d in docs]
 
 
-@api_router.post("/projects", response_model=Project)
+@api_router.post("/projects", response_model=Project, dependencies=[Depends(require_db)])
 async def create_project(body: ProjectIn, user: dict = Depends(require_user)):
     now = datetime.now(timezone.utc).isoformat()
     doc = {"id": str(uuid.uuid4()), "user_id": user["user_id"], "name": body.name, "doc": body.doc,
@@ -186,7 +193,7 @@ async def create_project(body: ProjectIn, user: dict = Depends(require_user)):
     return _project(doc)
 
 
-@api_router.get("/projects/{pid}", response_model=Project)
+@api_router.get("/projects/{pid}", response_model=Project, dependencies=[Depends(require_db)])
 async def get_project(pid: str, user: dict = Depends(require_user)):
     doc = await db.projects.find_one({"id": pid, "user_id": user["user_id"]}, {"_id": 0})
     if not doc:
@@ -194,7 +201,7 @@ async def get_project(pid: str, user: dict = Depends(require_user)):
     return _project(doc, full=True)
 
 
-@api_router.put("/projects/{pid}", response_model=Project)
+@api_router.put("/projects/{pid}", response_model=Project, dependencies=[Depends(require_db)])
 async def update_project(pid: str, body: ProjectIn, user: dict = Depends(require_user)):
     now = datetime.now(timezone.utc).isoformat()
     res = await db.projects.find_one_and_update({"id": pid, "user_id": user["user_id"]},
@@ -205,7 +212,7 @@ async def update_project(pid: str, body: ProjectIn, user: dict = Depends(require
     return _project(res)
 
 
-@api_router.delete("/projects/{pid}")
+@api_router.delete("/projects/{pid}", dependencies=[Depends(require_db)])
 async def delete_project(pid: str, user: dict = Depends(require_user)):
     r = await db.projects.delete_one({"id": pid, "user_id": user["user_id"]})
     if r.deleted_count == 0:
@@ -254,6 +261,21 @@ app.add_middleware(
 logging.basicConfig(level=logging.INFO)
 
 
+# ---------- built web app (frontend/build), so one process serves the whole program ----------
+
+WEB_DIR = ROOT_DIR.parent / "frontend" / "build"
+
+
+@app.get("/{path:path}", include_in_schema=False)
+async def web_app(path: str):
+    if path == "api" or path.startswith("api/") or not WEB_DIR.is_dir():
+        raise HTTPException(404, "Not found")
+    f = (WEB_DIR / path).resolve()
+    inside = f.is_relative_to(WEB_DIR.resolve())
+    return FileResponse(f if inside and f.is_file() else WEB_DIR / "index.html")
+
+
 @app.on_event("shutdown")
 async def shutdown_db_client():
-    client.close()
+    if client:
+        client.close()

@@ -2,12 +2,10 @@
 import os
 import uuid
 import requests
-from dotenv import dotenv_values
 
-_env = dotenv_values("/app/backend/.env")
-SK = os.environ.get("CLERK_SECRET_KEY") or _env.get("CLERK_SECRET_KEY")
+SK = os.environ.get("CLERK_SECRET_KEY")
 API = "https://api.clerk.com/v1"
-H = {"Authorization": f"Bearer {SK}", "Content-Type": "application/json", "User-Agent": "emergent-test"}
+H = {"Authorization": f"Bearer {SK}", "Content-Type": "application/json", "User-Agent": "opencad-test"}
 
 
 def create_user(tag="a"):

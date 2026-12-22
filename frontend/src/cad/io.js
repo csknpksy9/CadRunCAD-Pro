@@ -1,11 +1,11 @@
 // File I/O: DXF writer, project files, backend CAD import/export, mesh & SVG import.
 import axios from "axios";
 import * as THREE from "three";
-import { samplePts, dimGeom, uid, deg, normA } from "./geom";
-import { explodeEnt } from "./modify";
+import { uid } from "./geom";
+import { toDXF } from "./dxf";
 import { getState, setState, log, setEntities, setFeatures, runtime } from "./store";
 
-export const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+export const API = `${process.env.REACT_APP_BACKEND_URL || ""}/api`;
 
 export function download(data, name, type = "application/octet-stream") {
   const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type }));
@@ -21,51 +21,6 @@ export function pickFile(accept) {
     i.onchange = () => res(i.files[0] || null);
     i.click();
   });
-}
-
-const ACI = [[1, 255, 0, 0], [2, 255, 255, 0], [3, 0, 255, 0], [4, 0, 255, 255], [5, 0, 0, 255], [6, 255, 0, 255], [7, 255, 255, 255], [8, 128, 128, 128], [30, 255, 127, 0]];
-function aci(hex) {
-  if (!hex || hex === "BYLAYER") return 256;
-  const n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
-  return ACI.reduce((best, c) => ((c[1] - r) ** 2 + (c[2] - g) ** 2 + (c[3] - b) ** 2 < best.d ? { d: (c[1] - r) ** 2 + (c[2] - g) ** 2 + (c[3] - b) ** 2, k: c[0] } : best), { d: Infinity, k: 7 }).k;
-}
-
-export function toDXF(doc) {
-  const o = [];
-  const g = (c, v) => o.push(String(c), typeof v === "number" ? (+v.toFixed(8)).toString() : String(v));
-  g(0, "SECTION"); g(2, "HEADER"); g(9, "$ACADVER"); g(1, "AC1009"); g(9, "$INSUNITS"); g(70, 4); g(0, "ENDSEC");
-  g(0, "SECTION"); g(2, "TABLES");
-  g(0, "TABLE"); g(2, "LTYPE"); g(70, 1); g(0, "LTYPE"); g(2, "CONTINUOUS"); g(70, 0); g(3, "Solid line"); g(72, 65); g(73, 0); g(40, 0); g(0, "ENDTAB");
-  g(0, "TABLE"); g(2, "LAYER"); g(70, doc.layers.length);
-  doc.layers.forEach((l) => { g(0, "LAYER"); g(2, l.name); g(70, l.locked ? 4 : 0); g(62, (l.on ? 1 : -1) * Math.min(255, aci(l.color))); g(6, "CONTINUOUS"); });
-  g(0, "ENDTAB"); g(0, "ENDSEC");
-  g(0, "SECTION"); g(2, "ENTITIES");
-  const head = (t, e) => { g(0, t); g(8, e.layer || "0"); g(62, aci(e.color)); };
-  const poly = (e, pts, closed) => { head("POLYLINE", e); g(66, 1); g(10, 0); g(20, 0); g(30, 0); g(70, closed ? 1 : 0); pts.forEach((p) => { g(0, "VERTEX"); g(8, e.layer || "0"); g(10, p[0]); g(20, p[1]); g(30, 0); }); g(0, "SEQEND"); };
-  const write = (e) => {
-    switch (e.type) {
-      case "line": head("LINE", e); g(10, e.p1[0]); g(20, e.p1[1]); g(30, 0); g(11, e.p2[0]); g(21, e.p2[1]); g(31, 0); break;
-      case "circle": head("CIRCLE", e); g(10, e.c[0]); g(20, e.c[1]); g(30, 0); g(40, e.r); break;
-      case "arc": head("ARC", e); g(10, e.c[0]); g(20, e.c[1]); g(30, 0); g(40, e.r); g(50, deg(normA(e.a0))); g(51, deg(normA(e.a1))); break;
-      case "polyline": poly(e, e.pts, e.closed); break;
-      case "spline": case "ellipse": poly(e, samplePts(e), false); break;
-      case "point": head("POINT", e); g(10, e.p[0]); g(20, e.p[1]); g(30, 0); break;
-      case "text": String(e.text).split("\n").forEach((t, i) => { head("TEXT", e); g(10, e.p[0]); g(20, e.p[1] - i * e.h * 1.4); g(30, 0); g(40, e.h); g(1, t); g(50, deg(e.rot || 0)); }); break;
-      case "hatch": e.loops.forEach((l) => poly(e, l, true)); break;
-      case "xline": write({ ...e, type: "line", p1: [e.p[0] - e.dir[0] * 1e4, e.p[1] - e.dir[1] * 1e4], p2: [e.p[0] + e.dir[0] * 1e4, e.p[1] + e.dir[1] * 1e4] }); break;
-      case "dim": {
-        const d = dimGeom(e);
-        explodeEnt(e).forEach(write);
-        d.arrows.forEach((a) => { const s = (e.th || 2.5) * 0.9, b = [a.p[0] - a.dir[0] * s, a.p[1] - a.dir[1] * s], n = [-a.dir[1] * s * 0.3, a.dir[0] * s * 0.3]; head("SOLID", e); [a.p, [b[0] + n[0], b[1] + n[1]], [b[0] - n[0], b[1] - n[1]], [b[0] - n[0], b[1] - n[1]]].forEach((p, i) => { g(10 + i, p[0]); g(20 + i, p[1]); g(30 + i, 0); }); });
-        break;
-      }
-      case "leader": explodeEnt(e).forEach(write); break;
-      default:
-    }
-  };
-  doc.entities.forEach(write);
-  g(0, "ENDSEC"); g(0, "EOF");
-  return o.join("\n");
 }
 
 const safe = (s) => (s || "model").replace(/[^\w\-ğüşöçıİĞÜŞÖÇ ]/g, "").trim().replace(/\s+/g, "_") || "model";
@@ -88,8 +43,10 @@ export async function exportSolid(fmt) {
 
 export function exportDXF() {
   const { doc } = getState();
-  download(toDXF(doc), `${safe(doc.name)}.dxf`, "application/dxf");
+  const { dxf, notes } = toDXF(doc);
+  download(dxf, `${safe(doc.name)}.dxf`, "application/dxf");
   log(`${safe(doc.name)}.dxf indirildi (${doc.entities.length} nesne)`, "result");
+  notes.forEach((n) => log(`DXF uyarısı: ${n}`, "warn"));
 }
 
 export function projectData() {

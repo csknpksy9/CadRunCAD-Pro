@@ -20,7 +20,7 @@ register("IMPORT", async () => importFile(await pickFile(IMPORT_ACCEPT)), { alia
 register("SAVEAS", () => { const d = getState().doc; download(JSON.stringify(projectData()), `${d.name}.ocad`, "application/json"); log(`${d.name}.ocad indirildi`, "result"); }, { alias: ["FARKLIKAYDET"] });
 register("QSAVE", async () => {
   if (!runtime.signedIn) {
-    log("Buluta kaydetmek için Google ile giriş yapın. Dosya olarak indiriliyor...", "warn");
+    log(runtime.authEnabled ? "Buluta kaydetmek için Google ile giriş yapın. Dosya olarak indiriliyor..." : "Çizim dosya olarak indiriliyor...", runtime.authEnabled ? "warn" : "info");
     return run("SAVEAS");
   }
   try { await saveCloud(); } catch (e) { log(`Kaydetme hatası: ${e.response?.data?.detail || e.message}`, "err"); }
