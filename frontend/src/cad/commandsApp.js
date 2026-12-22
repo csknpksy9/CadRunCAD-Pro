@@ -20,6 +20,7 @@ import "./commandsPmi";
 import "./commandsMark";
 import "./commandsInk";
 import "./predict";
+import "./commandsLook";
 import { freedoms, placesOf, solveMates, withPlaces } from "./mates";
 import "./commands2dx";
 import "./commandsAnno";

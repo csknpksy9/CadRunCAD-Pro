@@ -13,7 +13,7 @@ export const MENUS = [
     { l: "Zoom Kapsam", c: "ZE", k: "Çift orta tık" }, { l: "Zoom Pencere", c: "ZOOM" }, { l: "Zoom Önceki", c: "ZOOMPREVIOUS" }, { l: "Kayıtlı Görünümler", c: "VIEW" }, { l: "Koordinat Sistemi (UCS)", c: "UCS" }, { l: "Yakınlaştır", c: "ZOOMIN" }, { l: "Uzaklaştır", c: "ZOOMOUT" }, { l: "Görünüm Alanları (Tek/İki)", c: "VPORTS" }, { l: "Model / Pafta", c: "LAYOUT" }, "-", { l: "Yeni Pafta", c: "LAYOUTNEW" }, { l: "Paftayı Kopyala", c: "LAYOUTCOPY" }, { l: "Paftayı Yeniden Adlandır", c: "LAYOUTRENAME" }, { l: "Paftayı Sil", c: "LAYOUTDELETE" }, { l: "Görünüm Penceresi Ekle", c: "MVIEW", k: "MV" }, { l: "Pencere Ölçeği", c: "VPSCALE" }, { l: "Pencereyi Kilitle / Aç", c: "VPLOCK" }, { l: "Pencereyi Kırp", c: "VPCLIP" }, { l: "Pencerede Katman Dondur", c: "VPLAYER" }, { l: "Uzay Değiştir (kâğıt / model)", c: "CHSPACE" }, "-", { l: "Nesneleri Gizle", c: "HIDEOBJECTS" }, { l: "Nesneleri Yalıt", c: "ISOLATEOBJECTS" }, { l: "Gizlenenleri Göster", c: "UNISOLATEOBJECTS" }, { l: "Çizgi Kalınlığı Gösterimi", c: "LWDISPLAY" }, { l: "Yeniden Çiz", c: "REGEN" }, "-",
     { l: "2B Çizim Çalışma Alanı", c: "2D" }, { l: "3B Modelleme Çalışma Alanı", c: "3D" }, "-",
     { l: "Üst Görünüş", c: "-VIEWTOP" }, { l: "Ön Görünüş", c: "-VIEWFRONT" }, { l: "Sağ Görünüş", c: "-VIEWRIGHT" }, { l: "Sol Görünüş", c: "-VIEWLEFT" }, { l: "GB İzometrik", c: "-VIEWSWISO" }, { l: "GD İzometrik", c: "-VIEWSEISO" }, "-",
-    { l: "Tel Kafes", c: "VSWIRE" }, { l: "Gölgeli", c: "VSSHADED" }, { l: "Kenarlı Gölgeli", c: "VSEDGES" },
+    { l: "Tel Kafes", c: "VSWIRE" }, { l: "Gölgeli", c: "VSSHADED" }, { l: "Kenarlı Gölgeli", c: "VSEDGES" }, { l: "Gerçekçi", c: "VSREAL" }, "-", { l: "Malzeme Görünüşü ve Renk", c: "APPEARANCE" }, { l: "Sahne ve Işık", c: "SCENE" }, { l: "Resim Oluştur (render)", c: "RENDER3D", strong: true }, { l: "Görünüşü Resim Olarak Kaydet", c: "IMAGE3D" },
   ] },
   { id: "ekle", label: "Ekle", items: [
     { l: "Blok Ekle...", c: "INSERT", k: "I" }, { l: "Blok Oluştur...", c: "BLOCK", k: "B" }, { l: "Bloğu Düzenle", c: "BEDIT", k: "BE" }, { l: "Dinamik Blok Parametresi Ekle...", c: "BPARAMETER" }, { l: "Dinamik Blok Değerini Değiştir", c: "BVALUE" }, { l: "Dinamik Bloğu İlk Hâline Döndür", c: "RESETBLOCK" }, { l: "Dinamik Blok Parametresini Sil", c: "BPARAMDEL" }, { l: "Öznitelik Tanımla...", c: "ATTDEF", k: "ATT" }, { l: "Öznitelikleri Düzenle...", c: "EATTEDIT" }, { l: "Bloğu Dosyaya Yaz", c: "WBLOCK", k: "W" }, { l: "Dosyadan Blok", c: "INSERTFILE" }, "-", { l: "Dış Referans (XREF)", c: "XREF", k: "XR" }, { l: "Resim...", c: "IMAGEATTACH" }, { l: "Eksik Resimleri Bağla...", c: "IMAGERELINK" }, { l: "Kırp (XCLIP)", c: "XCLIP", k: "XC" }, { l: "Alan (FIELD)", c: "FIELD" }, { l: "Tabloyu CSV Dosyasından Al", c: "TABLEIMPORT" }, { l: "Tablo", c: "TABLE" }, "-",
@@ -231,6 +231,11 @@ export const RIBBON = {
     { title: "Düzenle", tools: [["PMIEDIT", "Toleransı Değiştir", "PencilLine", 1], ["PMIDELETE", "Sil", "Trash2"], ["PMISHOW", "Göster / Gizle", "Eye"]] },
     { title: "Çıktı", tools: [["VIEWBASE", "Teknik Resim", "FileText", 1], ["MARKUP", "İşaretle", "Highlighter"]] },
   ] },
+  goruntu: { label: "Görüntüleme Araçları", d3: 1, panels: [
+    { title: "Görünüş", tools: [["VSREAL", "Gerçekçi", "Aperture", 1], ["APPEARANCE", "Malzeme ve Renk", "Palette", 1], ["SCENE", "Sahne ve Işık", "SunMedium", 1]] },
+    { title: "Resim", tools: [["RENDER3D", "Resim Oluştur", "Camera", 1], ["IMAGE3D", "Görünüşü Kaydet", "Image", 1]] },
+    { title: "Bakış", tools: [["ISO", "İzometrik", "Axis3d"], ["EXPLODEVIEW", "Patlat", "Expand"], ["SECTION3D", "Kesit", "SquareSplitHorizontal"], ["VSEDGES", "Kenarlı", "BoxSelect"], ["VSSHADED", "Gölgeli", "Sun"], ["VSWIRE", "Tel Kafes", "Grid3x3"]] },
+  ] },
   isaret: { label: "İşaretleme", d3: 1, panels: [
     { title: "İşaretle", tools: [["MARKUP", "Yeni İşaretleme", "Highlighter", 1], ["MARKUPCLOSE", "Kapat", "X", 1]] },
     { title: "Bakış", tools: [["ISO", "İzometrik", "Axis3d", 1], ["-VIEWFRONT", "Ön", "Square"], ["-VIEWTOP", "Üst", "Square"], ["-VIEWRIGHT", "Sağ", "Square"], ["SECTION3D", "Kesit", "SquareSplitHorizontal"]] },
@@ -270,4 +275,4 @@ export const PALETTE_MODIFY = [["ERASE", "Erase (E)", "Eraser"], ["COPY", "Copy 
 export const PALETTE_3D = [["SKETCH3D", "Taslak", "PencilRuler"], ["EXTRUDE", "Extrude", "ArrowUpFromLine"], ["EXTRUDECUT", "Kes", "SquaresSubtract"], ["REVOLVE", "Revolve", "Rotate3d"], ["HOLE", "Delik", "CircleDot"], ["FILLETEDGE", "Fillet", "CornerDownRight"], ["MEASURE3D", "Ölç", "Ruler"], "-", ["BOX", "Kutu", "Box"], ["CYLINDER", "Silindir", "Cylinder"], ["SPHERE", "Küre", "Globe"], "-", ["UNION", "Union", "SquaresUnite"], ["SUBTRACT", "Subtract", "SquaresSubtract"], "-", ["EXPORTSTEP", "STEP Dışa Aktar", "PackageCheck"]];
 
 // Tabs that are not shown until they are switched on or one of their commands is used
-export const TABS_OFF = new Set(["kalip", "mesh", "dogrudan", "mbd", "isaret", "murekkep"]);
+export const TABS_OFF = new Set(["kalip", "mesh", "dogrudan", "mbd", "isaret", "murekkep", "goruntu"]);

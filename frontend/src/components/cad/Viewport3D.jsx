@@ -14,6 +14,9 @@ import { everyFeature, isComponent, partColor } from "@/cad/parts";
 import { ONE, inverse, moveBy, mul, placesOf, pullTo, withPlaces } from "@/cad/mates";
 import { enterPart } from "@/cad/commandsAsm";
 import { isComp } from "@/cad/placing";
+import { lookOfBody } from "@/cad/looks";
+import { makeStudio } from "@/cad/studio";
+import { LookPanel } from "./LookPanel";
 import { lookingAt, makeOverlay } from "@/cad/overlay3d";
 import { addMark, dropMark, markAt } from "@/cad/marks";
 import { changePmi } from "@/cad/commandsPmi";
@@ -47,7 +50,8 @@ export const Viewport3D = () => {
     controls.enableDamping = true;
     controls.dampingFactor = 0.15;
     controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN };
-    scene.add(new THREE.HemisphereLight(0xdfe8f5, 0x1a1e27, 1.4));
+    const sky = new THREE.HemisphereLight(0xdfe8f5, 0x1a1e27, 1.4);
+    scene.add(sky);
     const sun = new THREE.DirectionalLight(0xffffff, 1.6);
     scene.add(sun);
     const grid = new THREE.GridHelper(1000, 100, 0x2a3240, 0x1a1f29);
@@ -64,12 +68,19 @@ export const Viewport3D = () => {
     const ground = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
     const matCache = {};
 
-    const mat = (kind, hl, tint) => {
-      const key = kind + hl + (tint || "");
+    const studio = makeStudio(renderer, scene, camera, controls);
+    const PLAIN = { k: "steel", color: "#aab2bd", metal: 0.6, rough: 0.42 };
+    // In the working view a look gives its colour only; the realistic view shows it whole
+    const skin = (kind, id, hl, tint) => {
+      const s = getState(), q = lookOfBody(s.doc, id, s.visual === "real");
+      return s.visual === "real" ? studio.material(q || (tint ? { ...PLAIN, k: "paint", color: tint, metal: 0.1 } : PLAIN), hl && !s.lookPanel) : mat(kind, hl, q?.color || tint, q?.clear);
+    };
+    const mat = (kind, hl, tint, clear) => {
+      const key = kind + hl + (tint || "") + (clear ? "~" : "");
       if (!matCache[key]) {
         matCache[key] = new THREE.MeshStandardMaterial({
           color: hl ? 0x4fc3f7 : tint || (kind === "mesh" ? 0xb8a07a : 0x9aa9bd), metalness: 0.25, roughness: 0.55,
-          side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+          side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, ...(clear ? { transparent: true, opacity: 0.35, depthWrite: false } : {}),
         });
         matCache[key].userData.cached = true;
       }
@@ -82,13 +93,15 @@ export const Viewport3D = () => {
       clear(bodiesG); clear(meshG);
       const s = getState(), hl = new Set([...(s.hlBodies || []), s.selectedBody]);
       const comps = new Map(s.doc.features.filter(isComponent).map((f) => [f.id, f.params.part])), tint = (id) => { const p = comps.get(id.split("/")[0]); return p && partColor(s.doc, p); };
-      const wire = s.visual === "wire", edges = s.visual !== "shaded";
+      const wire = s.visual === "wire", edges = !["shaded", "real"].includes(s.visual), real = s.visual === "real";
+      if (real) studio.measure(box0()); // the grain of a surface goes with the size of the model
       for (const b of s.bodies) {
         const g = new THREE.BufferGeometry();
         g.setAttribute("position", new THREE.Float32BufferAttribute(b.positions, 3));
         g.setIndex(b.indices);
         if (b.normals) g.setAttribute("normal", new THREE.Float32BufferAttribute(b.normals, 3)); else g.computeVertexNormals();
-        const m = new THREE.Mesh(g, mat("solid", hl.has(b.id), tint(b.id)));
+        const m = new THREE.Mesh(g, skin("solid", b.id, hl.has(b.id), tint(b.id)));
+        m.castShadow = m.receiveShadow = !m.material.userData.clear;
         m.userData.body = b.id; m.userData.b = b;
         if (wire) m.material = GHOST;
         bodiesG.add(m);
@@ -106,7 +119,8 @@ export const Viewport3D = () => {
         const g = new THREE.BufferGeometry();
         g.setAttribute("position", new THREE.Float32BufferAttribute(f.params.positions, 3));
         g.computeVertexNormals();
-        const m = new THREE.Mesh(g, mat("mesh", hl.has(f.id)));
+        const m = new THREE.Mesh(g, skin("mesh", own || f.id, hl.has(f.id)));
+        m.castShadow = m.receiveShadow = true;
         m.userData.body = own || f.id;
         g.applyMatrix4(matrix(at));
         if (wire) m.material = new THREE.MeshBasicMaterial({ wireframe: true, color: 0xc9d1d9 });
@@ -332,6 +346,13 @@ export const Viewport3D = () => {
     const ro = new ResizeObserver(resize); ro.observe(el); resize();
 
     const modelBox = () => { const b = new THREE.Box3(); getState().bodies.forEach((q) => { b.expandByPoint(new THREE.Vector3(...q.bbox.slice(0, 3))); b.expandByPoint(new THREE.Vector3(...q.bbox.slice(3))); }); return b.isEmpty() ? new THREE.Box3(new THREE.Vector3(-40, -40, -40), new THREE.Vector3(40, 40, 40)) : b; };
+    // The room for the realistic view, or back to the working view
+    const furnish = () => {
+      const s = getState(), real = s.visual === "real";
+      sky.visible = sun.visible = !real; grid.visible = axes.visible = !real; planeG.visible = sketchG.visible = !real || !!s.prompt; markG.visible = !real || !s.lookPanel;
+      if (real) { const b = new THREE.Box3(); [bodiesG, meshG].forEach((g) => g.children.length && b.expandByObject(g)); studio.show(s.doc, b.isEmpty() ? modelBox() : b); } else studio.hide();
+    };
+    const box0 = () => { const b = modelBox(); for (const f of getState().doc.features) if (f.type === "mesh" && !f.suppressed) { const P = f.params.positions; for (let i = 0; i < P.length; i += 9) b.expandByPoint(new THREE.Vector3(P[i], P[i + 1], P[i + 2])); } return b; };
     const box = () => {
       const b = new THREE.Box3();
       [bodiesG, meshG, sketchG].forEach((g) => g.children.length && b.expandByObject(g));
@@ -349,7 +370,7 @@ export const Viewport3D = () => {
     };
     const overlay = makeOverlay(over.current, camera, controls);
     const goto = (c) => { camera.position.set(...c.p); camera.up.set(...c.u); controls.target.set(...c.t); controls.update(); };
-    runtime.view3d = { overlay, goto, camera: () => lookingAt(camera, controls), setView: (v) => setView(VIEWS[v] || v), look: (p) => { const to = new THREE.Vector3(...p), d = camera.position.clone().sub(controls.target); controls.target.copy(to); camera.position.copy(to).add(d); controls.update(); }, fit: () => setView(camera.position.clone().sub(controls.target).normalize().toArray()) };
+    runtime.view3d = { picture: (w, h, n, tick, fit) => { busy = true; const b = box0(), P = []; for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) P.push([x, y, z]); return studio.picture(getState().doc, w, h, n, tick, fit && P).finally(() => { busy = false; }); }, snapshot: () => snapshot(), overlay, goto, camera: () => lookingAt(camera, controls), setView: (v) => setView(VIEWS[v] || v), look: (p) => { const to = new THREE.Vector3(...p), d = camera.position.clone().sub(controls.target); controls.target.copy(to); camera.position.copy(to).add(d); controls.update(); }, fit: () => setView(camera.position.clone().sub(controls.target).normalize().toArray()) };
 
     const hits = (ev, groups) => {
       const r = renderer.domElement.getBoundingClientRect();
@@ -531,10 +552,18 @@ export const Viewport3D = () => {
     renderer.domElement.addEventListener("contextmenu", onCtx);
     renderer.domElement.addEventListener("dblclick", onDbl);
 
-    let raf;
+    let raf, busy = false;
+    // What is seen now with its sizes and marks, twice as fine
+    const snapshot = async () => {
+      const [w, h] = overlay.size(), k = renderer.getPixelRatio(), c = document.createElement("canvas"), top = document.createElement("canvas"), x = c.getContext("2d");
+      c.width = top.width = w * 2; c.height = top.height = h * 2;
+      renderer.setPixelRatio(2); renderer.render(scene, camera); x.drawImage(renderer.domElement, 0, 0, c.width, c.height); renderer.setPixelRatio(k);
+      overlay.paint(top.getContext("2d"), 2); overlay.again(); x.drawImage(top, 0, 0);
+      return new Promise((f) => c.toBlob(f, "image/png"));
+    };
     const loop = () => {
       raf = requestAnimationFrame(loop);
-      if (getState().mode !== "3d") return;
+      if (busy || getState().mode !== "3d") return;
       controls.update();
       sun.position.copy(camera.position).addScaledVector(camera.up, camera.position.distanceTo(controls.target) * 0.35);
       sun.target.position.copy(controls.target); sun.target.updateMatrixWorld();
@@ -548,18 +577,19 @@ export const Viewport3D = () => {
     const sync = () => {
       const s = getState();
       if (s.mode !== "3d") return; // caught up with when the 3D view is opened
-      const now = { b: s.bodies, v: s.visual, h: s.hlBodies, sb: s.selectedBody, sf: s.selectedFeature, f: s.doc.features, e: modelEnts(s.doc), s: s.selection, l: s.doc.layers, vr: s.viewReq, zf: s.zoomFit3d, p: s.pick3d, o: s.hover3d, pr: s.prompt, fr: s.frames, sp: s.showPlanes, pa: s.paths, ax: s.axes, c: s.cells, d: s.drag3d, lv: s.live, ex: s.explode, pt: s.doc.parts, sec: s.section, an: s.analysis };
+      const now = { lk: s.doc.looks, mt: s.doc.mats, sc: s.doc.scene, lp: s.lookPanel, b: s.bodies, v: s.visual, h: s.hlBodies, sb: s.selectedBody, sf: s.selectedFeature, f: s.doc.features, e: modelEnts(s.doc), s: s.selection, l: s.doc.layers, vr: s.viewReq, zf: s.zoomFit3d, p: s.pick3d, o: s.hover3d, pr: s.prompt, fr: s.frames, sp: s.showPlanes, pa: s.paths, ax: s.axes, c: s.cells, d: s.drag3d, lv: s.live, ex: s.explode, pt: s.doc.parts, sec: s.section, an: s.analysis };
       const changed = (...k) => k.some((x) => now[x] !== last[x]), first = !last.b?.length && s.bodies.length;
-      if (changed("b", "v", "h", "sb", "f", "pt")) buildBodies();
-      if (changed("b", "v", "h", "sb", "f", "pt", "lv", "ex")) placeBodies();
+      if (changed("b", "v", "h", "sb", "f", "pt", "lk", "mt", "lp")) buildBodies();
+      if (changed("b", "v", "h", "sb", "f", "pt", "lv", "ex", "lk", "mt", "lp")) placeBodies();
+      if (changed("b", "v", "f", "lv", "ex", "sc", "pr", "lp")) furnish();
       if (changed("b", "p", "sf", "lv", "ex")) buildMarks();
       if (changed("b", "p", "o", "lv", "ex")) buildHover();
       if (changed("b", "f", "p", "o", "pr", "fr", "sf", "sp", "ax")) buildPlanes();
       if (changed("e", "s", "l", "f", "fr", "sf", "p", "o", "pr", "pa")) buildSketch();
       if (changed("c", "p", "o", "fr")) buildCells();
       if (changed("d", "pr")) buildDrag();
-      if (changed("sec", "lv", "ex", "pt", "b", "v", "h", "sb", "f", "p", "sf", "o")) buildSection();
-      if (changed("an", "sec", "lv", "ex", "b", "v", "h", "sb", "f", "pt")) buildLook();
+      if (changed("sec", "lv", "ex", "pt", "b", "v", "h", "sb", "f", "p", "sf", "o", "lk", "mt", "lp")) buildSection();
+      if (changed("an", "sec", "lv", "ex", "b", "v", "h", "sb", "f", "pt", "lk", "mt")) buildLook();
       if (first) setView([-1, -1, 0.8]);
       if (s.viewReq !== last.vr && s.viewReq) setView(VIEWS[s.viewReq.v]);
       if (s.zoomFit3d !== last.zf && s.zoomFit3d) setTimeout(() => runtime.view3d.fit(), 50);
@@ -583,6 +613,7 @@ export const Viewport3D = () => {
       <SectionBar />
       <AnalysisBar />
       <MarkupBar />
+      <LookPanel />
       <ViewCube ref={cubeRef} onPick={(v) => runtime.view3d?.setView(v)} />
       <div className="pointer-events-none absolute bottom-3 left-3 font-mono text-[10px] text-[#5E6877]" data-testid="viewport-hint">
         Sol: döndür · Orta/Sağ: kaydır · Tekerlek: yakınlaştır · Yüz, kenar veya taslağa tıkla: seç · Ctrl: birden çok · Taslağa çift tıkla: düzenle
