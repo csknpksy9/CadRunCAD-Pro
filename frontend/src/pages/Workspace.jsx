@@ -11,8 +11,9 @@ import { StatusBar } from "@/components/cad/StatusBar";
 import { RightPanel } from "@/components/cad/RightPanel";
 import { Dialogs } from "@/components/cad/Dialogs";
 import { Icon } from "@/components/cad/Icon";
-import { useStore, getState, setState, subscribe, resetDoc, setEntities, log, switchTab, newTab, closeTab } from "@/cad/store";
+import { useStore, getState, setState, subscribe, resetDoc, updateDoc, log, switchTab, newTab, closeTab } from "@/cad/store";
 import { PALETTE_MODIFY } from "@/cad/menus";
+import { PAPERS } from "@/cad/sheet";
 import { run, cancel, isActive } from "@/cad/engine";
 import "@/cad/commandsApp";
 
@@ -50,7 +51,7 @@ function useGlobalKeys() {
       if (e.key === "Escape") { if (isActive()) cancel(); else setState({ selection: [], selectedBody: null, hlBodies: [] }); return; }
       if (inField) return;
       const mod = e.ctrlKey || e.metaKey;
-      if (e.key === "Delete" && getState().selection.length && !isActive()) { const ids = getState().selection; setEntities((l) => l.filter((x) => !ids.includes(x.id))); setState({ selection: [] }); return; }
+      if (e.key === "Delete" && getState().selection.length && !isActive()) { return run("ERASE"); }
       if (!mod) return;
       const map = { z: "U", y: "REDO", s: "QSAVE", a: "SELECTALL", n: "NEW", o: "OPEN", c: e.shiftKey ? "COPYBASE" : "COPYCLIP", x: "CUTCLIP", v: "PASTECLIP", p: "PLOT" };
       const c = map[e.key.toLowerCase()];
@@ -102,7 +103,7 @@ const DocTabs = () => {
 
 const SpaceTabs = () => {
   const space = useStore((s) => s.space);
-  const paper = useStore((s) => s.paper || "A3");
+  const paper = useStore((s) => s.doc.sheet?.paper || "A3");
   const T = (k, l) => (
     <button data-testid={`space-tab-${k}`} onClick={() => setState({ space: k })}
       className={`h-[20px] rounded-b px-3 text-[11px] ${space === k ? "bg-[#0B0D10] text-[#00E5FF]" : "text-[#8C97A7] hover:text-white"}`}>{l}</button>
@@ -111,8 +112,8 @@ const SpaceTabs = () => {
     <div className="flex h-[22px] items-start gap-0.5 border-t border-[#2B3240] bg-[#161A21] px-2" data-testid="space-tabs">
       {T("model", "Model")}{T("layout", "Layout1")}
       {space === "layout" && (
-        <select data-testid="layout-paper-select" value={paper} onChange={(e) => setState({ paper: e.target.value })} className="ml-2 h-[18px] rounded border border-[#2F3746] bg-[#0F1217] text-[10.5px] text-[#C9D1D9]">
-          {["A4", "A3", "A2", "A1"].map((p) => <option key={p}>{p}</option>)}
+        <select data-testid="layout-paper-select" value={paper} onChange={(e) => updateDoc({ sheet: { ...getState().doc.sheet, paper: e.target.value } })} className="ml-2 h-[18px] rounded border border-[#2F3746] bg-[#0F1217] text-[10.5px] text-[#C9D1D9]">
+          {PAPERS.map((p) => <option key={p}>{p}</option>)}
         </select>
       )}
     </div>
