@@ -1,6 +1,6 @@
 # OpenCAD Pro
 
-Tarayıcıda çalışan, açık kaynaklı 2B çizim ve 3B katı modelleme programı. Hedef, aynı programı masaüstünde de çalıştırmak ve analiz (CAE) ile CAM bölümlerini eklemek. Analiz ve CAM henüz yoktur.
+Tarayıcıda çalışan, açık kaynaklı 2B çizim ve 3B katı modelleme programı. Aynı program masaüstünde de çalışır. Hedef, analiz (CAE) ve CAM bölümlerini eklemek. Analiz ve CAM henüz yoktur.
 
 ## Kurulum
 
@@ -16,6 +16,17 @@ cd backend && ../.venv/bin/uvicorn server:app --port 8001
 Ardından http://localhost:8001 adresini açın.
 
 Arayüzü geliştirirken sunucuyu açık bırakıp `frontend` klasöründe `yarn start` çalıştırın (http://localhost:3000).
+
+## Masaüstü programı
+
+Aynı arayüz ve 3B motoru tek bir pencerede, internetsiz çalışır (`desktop/main.py`). Windows kurulum dosyasını GitHub Actions'taki `windows` işi üretir ve kurup dener. Windows 10/11 ve WebView2 gerekir; WebView2, Windows 11 ile birlikte gelir.
+
+Kendiniz derlemek için, `frontend` klasöründe `yarn build` çalıştırdıktan sonra:
+
+```bash
+pip install -r desktop/requirements.txt
+pyinstaller desktop/opencad.spec      # sonuç: dist/OpenCAD Pro
+```
 
 ## İsteğe bağlı bulut kaydı
 
@@ -39,6 +50,7 @@ cd backend && ../.venv/bin/python -m pytest     # sunucu 8001 portunda açıkken
 
 - `frontend/src/cad`: çizim çekirdeği, komutlar, dosya okuma ve yazma
 - `backend`: OpenCASCADE ile katı model, STEP/IGES/DXF okuma
+- `desktop`: masaüstü penceresi, kurulum dosyası ve paket denemesi
 - `backend/native`: dondurulmuş, ayrı C++/Qt denemesi
 
 ## Lisans

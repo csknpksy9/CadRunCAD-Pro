@@ -50,17 +50,18 @@ export async function plot(format = "PDF", paper = "A3") {
   const ratio = renderSheet(c.getContext("2d"), c.width, c.height, doc, paper);
   const name = (doc.name || "cizim").replace(/\s+/g, "_");
   if (format === "PNG") {
-    c.toBlob((b) => download(b, `${name}_${paper}.png`), "image/png");
+    const png = await new Promise((res) => c.toBlob(res, "image/png"));
+    if (!(await download(png, `${name}_${paper}.png`))) return;
   } else {
     const { jsPDF } = await import("jspdf");
     const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: [pw, ph] });
     pdf.addImage(c.toDataURL("image/png"), "PNG", 0, 0, pw, ph);
-    pdf.save(`${name}_${paper}.pdf`);
+    if (!(await download(pdf.output("blob"), `${name}_${paper}.pdf`))) return;
   }
   log(`${paper} ${format} çıktısı oluşturuldu (ölçek ≈ 1:${fmt(1 / ratio, 2)})`, "result");
 }
 
-export function exportSVG() {
+export async function exportSVG() {
   const { doc } = getState();
   const b = extents(doc), pad = 5, W = b[2] - b[0] + pad * 2, H = b[3] - b[1] + pad * 2;
   const Y = (y) => fmt(b[3] + pad - y, 4), X = (x) => fmt(x - b[0] + pad, 4);
@@ -76,6 +77,6 @@ export function exportSVG() {
     if (pts.length > 1) out.push(`<polyline points="${pts.map((p) => `${X(p[0])},${Y(p[1])}`).join(" ")}" fill="${e.type === "hatch" ? col : "none"}" fill-opacity="${e.type === "hatch" ? 0.3 : 1}" stroke="${col}" stroke-width="0.25"/>`);
   };
   visible(doc).forEach(one);
-  download(`<svg xmlns="http://www.w3.org/2000/svg" width="${fmt(W)}mm" height="${fmt(H)}mm" viewBox="0 0 ${fmt(W)} ${fmt(H)}" style="background:#000">${out.join("")}</svg>`, `${doc.name}.svg`, "image/svg+xml");
-  log(`${doc.name}.svg indirildi`, "result");
+  const ok = await download(`<svg xmlns="http://www.w3.org/2000/svg" width="${fmt(W)}mm" height="${fmt(H)}mm" viewBox="0 0 ${fmt(W)} ${fmt(H)}" style="background:#000">${out.join("")}</svg>`, `${doc.name}.svg`, "image/svg+xml");
+  if (ok) log(`${doc.name}.svg kaydedildi`, "result");
 }

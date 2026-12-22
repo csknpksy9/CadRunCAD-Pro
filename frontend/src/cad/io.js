@@ -7,11 +7,29 @@ import { getState, setState, log, setEntities, setFeatures, runtime } from "./st
 
 export const API = `${process.env.REACT_APP_BACKEND_URL || ""}/api`;
 
-export function download(data, name, type = "application/octet-stream") {
-  const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type }));
+const toBase64 = (blob) => new Promise((res, rej) => {
+  const r = new FileReader();
+  r.onload = () => res(r.result.slice(r.result.indexOf(",") + 1));
+  r.onerror = () => rej(r.error);
+  r.readAsDataURL(blob);
+});
+
+// Saves a file: the browser's download, or the system "save as" dialog in the desktop program.
+// Resolves to false when the user cancels or the file cannot be written.
+export async function download(data, name, type = "application/octet-stream") {
+  const blob = data instanceof Blob ? data : new Blob([data], { type });
+  const desktop = window.pywebview?.api;
+  if (desktop) {
+    const r = await desktop.save_file(name, await toBase64(blob));
+    if (r.error) log(`Dosya kaydedilemedi: ${r.error}`, "err");
+    else if (!r.path) log("Kaydetme iptal edildi", "warn");
+    return !!r.path;
+  }
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
+  return true;
 }
 
 export function pickFile(accept) {
@@ -33,19 +51,18 @@ export async function exportSolid(fmt) {
   try {
     const r = await axios.post(`${API}/cad/export/${fmt}`, { features: feats, name: doc.name }, { responseType: "blob" });
     const ext = { step: "step", stl: "stl", iges: "igs", brep: "brep" }[fmt];
-    download(r.data, `${safe(doc.name)}.${ext}`);
-    log(`${safe(doc.name)}.${ext} indirildi (${(r.data.size / 1024).toFixed(1)} KB)`, "result");
+    if (await download(r.data, `${safe(doc.name)}.${ext}`)) log(`${safe(doc.name)}.${ext} kaydedildi (${(r.data.size / 1024).toFixed(1)} KB)`, "result");
   } catch (e) {
     const msg = e.response?.data instanceof Blob ? JSON.parse(await e.response.data.text()).detail : e.message;
     log(`Dışa aktarma hatası: ${msg}`, "err");
   }
 }
 
-export function exportDXF() {
+export async function exportDXF() {
   const { doc } = getState();
   const { dxf, notes } = toDXF(doc);
-  download(dxf, `${safe(doc.name)}.dxf`, "application/dxf");
-  log(`${safe(doc.name)}.dxf indirildi (${doc.entities.length} nesne)`, "result");
+  if (!(await download(dxf, `${safe(doc.name)}.dxf`, "application/dxf"))) return;
+  log(`${safe(doc.name)}.dxf kaydedildi (${doc.entities.length} nesne)`, "result");
   notes.forEach((n) => log(`DXF uyarısı: ${n}`, "warn"));
 }
 

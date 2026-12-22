@@ -1,0 +1,65 @@
+// Drives the packaged program through its WebView: draw, build a solid, save files, restart, find the drawing again.
+// Usage: node smoke.mjs <path to program> <output folder>      (needs puppeteer-core)
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import puppeteer from "puppeteer-core";
+
+const [exe, outArg] = process.argv.slice(2);
+const out = path.resolve(outArg);
+fs.mkdirSync(out, { recursive: true });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const check = (ok, what) => { if (!ok) throw new Error(`FAILED: ${what}`); console.log(`ok   ${what}`); };
+async function until(fn, what, ms = 60000) {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(300)) { const v = await fn().catch(() => null); if (v) return v; }
+  throw new Error(`TIMEOUT: ${what}`);
+}
+
+async function start() {
+  const t0 = Date.now();
+  const proc = spawn(exe, [], { env: { ...process.env, OPENCAD_DEBUG_PORT: "9222", OPENCAD_TEST_SAVE_DIR: out }, stdio: "inherit" });
+  const browser = await until(() => puppeteer.connect({ browserURL: "http://127.0.0.1:9222", defaultViewport: null }), "program window", 120000);
+  const page = await until(async () => (await browser.pages()).find((p) => p.url().startsWith("http://127.0.0.1")), "program page");
+  await page.waitForSelector("[data-testid=cmd-input]", { timeout: 60000 });
+  await until(() => page.evaluate(() => !!window.pywebview?.api?.save_file), "desktop bridge");
+  console.log(`started in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  return { proc, browser, page };
+}
+const text = (page) => page.evaluate(() => document.body.innerText);
+async function stop({ proc, browser, page }) {
+  const done = new Promise((r) => proc.once("exit", r));
+  await page.close().catch(() => {});
+  await browser.disconnect();
+  const closed = await Promise.race([done.then(() => true), sleep(5000)]);
+  if (!closed) { proc.kill(); await done; }
+  await sleep(2000);
+}
+
+let app = await start();
+try {
+  const { page } = app;
+  const external = new Set();
+  page.on("request", (r) => { const u = new URL(r.url()); if (u.protocol.startsWith("http") && u.hostname !== "127.0.0.1") external.add(u.host); });
+  await page.reload();
+  await page.waitForSelector("[data-testid=cmd-input]");
+  const cmd = async (...lines) => { for (const l of lines) { await page.click("[data-testid=cmd-input]"); await page.keyboard.type(l); await page.keyboard.press("Enter"); await sleep(250); } };
+  await cmd("REC", "0,0", "100,50", "DXF");
+  await until(async () => fs.readdirSync(out).some((f) => f.endsWith(".dxf")), "DXF file");
+  check(fs.readFileSync(path.join(out, fs.readdirSync(out).find((f) => f.endsWith(".dxf"))), "latin1").includes("POLYLINE"), "DXF saved with the rectangle");
+  await cmd("BOX", "0,0,0", "60", "40", "20");
+  await until(async () => (await text(page)).includes("48000 mm³"), "solid volume");
+  check(true, "3D engine built a 60×40×20 box (48000 mm³)");
+  await cmd("STEP");
+  const step = await until(async () => fs.readdirSync(out).find((f) => f.endsWith(".step")), "STEP file");
+  check(fs.readFileSync(path.join(out, step), "latin1").startsWith("ISO-10303-21"), "STEP saved");
+  check(external.size === 0, `no outside connections (${[...external]})`);
+  await sleep(1500);
+  await page.screenshot({ path: path.join(out, "window.png") });
+  await stop(app);
+  app = await start();
+  await until(async () => (await text(app.page)).includes("Kutu1"), "autosaved drawing after restart");
+  check(true, "drawing is still there after a restart");
+} finally {
+  app.proc.kill();
+  await app.browser.disconnect();
+}

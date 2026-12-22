@@ -263,7 +263,7 @@ logging.basicConfig(level=logging.INFO)
 
 # ---------- built web app (frontend/build), so one process serves the whole program ----------
 
-WEB_DIR = ROOT_DIR.parent / "frontend" / "build"
+WEB_DIR = Path(os.environ.get("OPENCAD_WEB_DIR") or ROOT_DIR.parent / "frontend" / "build")
 
 
 @app.get("/{path:path}", include_in_schema=False)
