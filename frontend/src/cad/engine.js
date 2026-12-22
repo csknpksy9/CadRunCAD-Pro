@@ -9,6 +9,7 @@ export function register(name, fn, opts = {}) {
   registry[name] = { fn, ...opts };
   (opts.alias || []).forEach((a) => (aliases[a] = name));
 }
+export const commandFn = (name) => registry[name].fn;
 export const commandNames = () => Object.keys(registry);
 
 let gen = null, current = null, lastCmd = null;

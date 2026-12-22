@@ -10,6 +10,7 @@ import {
 import { num as numText } from "./dims";
 import { explodeEnt, joinEnts } from "./modify";
 import { pointsAlong, setPathLength, setCurveLength, breakPath, pieceAt, widthsOf } from "./paths";
+import { settle } from "./constrain";
 import { curveOf, reverseNurbs, splineNurbs } from "./nurbs";
 import { findBoundary, dimStyle } from "./commands2d";
 import { askAttrs, mergeDefs } from "./commandsDraft";
@@ -567,11 +568,18 @@ register("EXPORTPNG", () => plot("PNG"), { alias: ["PNGOUT", "PNG"] });
 register("EXPORTSVG", () => exportSVG(), { alias: ["SVGOUT", "SVG"] });
 
 // grip editing (started from the canvas when a grip of a selected object is clicked)
+// What the constraints of the drawing move along while the point is still being dragged
+function following(n) {
+  const d = doc();
+  if (!(d.cons || []).some((o) => o.a.some((r) => r[0] === n.id))) return [];
+  const r = settle([n.id], d.entities.map((e) => (e.id === n.id ? n : e)), d.entities, d, { locked: (e) => layerOf(d, e.layer).locked });
+  return r.map ? [...r.map.values()] : [];
+}
 export function startGrip(id, grip) {
   register("GRIPEDIT", function* () {
     const e = byId(id);
     if (!e) return;
-    const r = yield { kind: "point", msg: "** UZAT ** Uzatma noktası", base: grip.p, preview: (c) => [grip.to(c)] };
+    const r = yield { kind: "point", msg: "** UZAT ** Uzatma noktası", base: grip.p, preview: (c) => { const n = grip.to(c), l = following(n); return l.some((x) => x.id === id) ? l : [n, ...l]; } };
     if (r.type === "point") replace({ [id]: grip.to(r.p) });
   }, {});
   run("GRIPEDIT");

@@ -8,6 +8,8 @@ import { parseTol, tolText } from "@/cad/dims";
 import { ltypesOf } from "@/cad/render2d";
 import { sizesOf, measured } from "@/cad/drive";
 import { applyValue, shownValue } from "@/cad/commandsValue";
+import { KINDS } from "@/cad/constrain";
+import { dropCon } from "@/cad/commandsCon";
 import { Icon } from "./Icon";
 
 const H = ({ children }) => <div className="border-b border-[#2B3240] bg-[#151820] px-3 py-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[#6B7585]">{children}</div>;
@@ -88,6 +90,10 @@ const EntityProps = () => {
         }} /></Row>
       ))}
       {one && (e.type === "circle" || e.type === "arc") && <Row k="Merkez">{fmt(e.c[0], 3)}, {fmt(e.c[1], 3)}</Row>}
+      {one && e.par && <Row k="Formül"><NumIn testid="props-par" value={`${e.par.name}=${e.par.expr}`} onChange={(v) => applyValue(e, v)} /></Row>}
+      {one && (doc.cons || []).filter((o) => o.a.some((r) => r[0] === e.id)).slice(0, 30).map((o) => (
+        <Row key={o.id} k="Kısıt"><div className="flex items-center justify-between"><button data-testid={`props-con-${o.k}`} title="Çizimde göster" onClick={() => setState({ conSel: o.id })} className="hover:text-[#00E5FF]">{KINDS[o.conc ? "conc" : o.k].l}</button><button data-testid={`props-con-drop-${o.k}`} title="Kısıtı sil" onClick={() => dropCon(o.id)} className="text-[#8C97A7] hover:text-[#FF6B6B]"><Icon name="Trash2" size={12} /></button></div></Row>
+      ))}
       {one && isClosed(e) && <Row k="Alan">{fmt(entArea(e), 3)} mm²</Row>}
       {one && ["polyline", "spline", "circle", "arc", "ellipse"].includes(e.type) && <Row k="Uzunluk">{fmt(entLength(e), 3)}</Row>}
     </div>

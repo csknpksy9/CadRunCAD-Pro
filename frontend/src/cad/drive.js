@@ -68,7 +68,7 @@ function gauss(A, b) { // symmetric positive definite
   return b;
 }
 // cons: { w, d: indices of the unknowns it reads, f: (x) → deviation }; `home` holds what each unknown likes to be
-function solve(x, cons, home, weight, rounds) {
+export function solve(x, cons, home, weight, rounds) {
   const n = x.length;
   for (let it = 0; it < rounds; it++) {
     const A = Array.from({ length: n }, () => new Float64Array(n)), g = new Float64Array(n);
@@ -264,7 +264,7 @@ function reshape(comp, d, value, others, bodies = []) {
   return null;
 }
 const round = (v) => { const r = Math.round(v * 1e9) / 1e9, q = Math.round(v * 1e6) / 1e6; return Math.abs(r - q) < 3e-9 ? q : r; };
-const tidy = (e) => { const f = (v) => (typeof v === "number" ? round(v) : Array.isArray(v) ? v.map(f) : v), n = { ...e }; for (const k of ["p1", "p2", "pts", "c", "r", "rx", "ry", "p"]) if (n[k] != null) n[k] = f(n[k]); return n; };
+export const tidy = (e) => { const f = (v) => (typeof v === "number" ? round(v) : Array.isArray(v) ? v.map(f) : v), n = { ...e }; for (const k of ["p1", "p2", "pts", "c", "r", "rx", "ry", "p"]) if (n[k] != null) n[k] = f(n[k]); return n; };
 
 // A regular polygon stays regular.
 function regular(e) {
@@ -354,7 +354,7 @@ function big(d, value, was, comp, done) {
   return done(map);
 }
 // The dimension measured again on changed objects
-function again(d, next) {
+export function again(d, next) {
   const n = { ...d };
   if (d.ref.src) { const e = next.get(d.ref.src), s = d.ref.pc == null ? e : polySegs(e)[d.ref.pc]; if (s?.r == null) return null; n.c = s.c; n.r = s.r; if (d.kind === "arclen") { n.a0 = s.a0; n.a1 = s.a1; } n.off = add(s.c, sub(d.off, d.c)); return n; }
   for (const k of ["p1", "p2", ...(d.kind === "angular" ? ["c"] : [])]) { const r = d.ref[k]; if (r) n[k] = spot(next.get(r[0]), r[1]); }
