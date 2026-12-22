@@ -3,7 +3,7 @@ export const MENUS = [
   { id: "dosya", label: "Dosya", items: [
     { l: "Yeni", c: "NEW", k: "Ctrl+N" }, { l: "Aç...", c: "OPEN", k: "Ctrl+O" }, { l: "Projelerim (Bulut)", c: "PROJECTS" }, "-",
     { l: "Yeni Sekme", c: "NEWTAB" }, { l: "Kaydet", c: "QSAVE", k: "Ctrl+S" }, { l: "Farklı Kaydet (.ocad)", c: "SAVEAS" }, { l: "Çizimi Yeniden Adlandır", c: "RENAME" }, "-",
-    { l: "Dışa Aktar → STEP (.stp)", c: "EXPORTSTEP", strong: true }, { l: "Dışa Aktar → DXF", c: "EXPORTDXF" }, { l: "Dışa Aktar → STL", c: "EXPORTSTL" }, { l: "Dışa Aktar → IGES", c: "EXPORTIGES" }, { l: "Dışa Aktar → SVG", c: "EXPORTSVG" }, "-", { l: "Çizdir (PDF/PNG)...", c: "PLOT", k: "Ctrl+P" }, { l: "Pafta Önizleme", c: "LAYOUT" }, "-",
+    { l: "Dışa Aktar → STEP (.stp)", c: "EXPORTSTEP", strong: true }, { l: "Dışa Aktar → DXF", c: "EXPORTDXF" }, { l: "Dışa Aktar → STL", c: "EXPORTSTL" }, { l: "Dışa Aktar → IGES", c: "EXPORTIGES" }, { l: "Dışa Aktar → SVG", c: "EXPORTSVG" }, "-", { l: "Sayfa Yapısı, Antet ve Çizdir...", c: "PLOT", k: "Ctrl+P" }, { l: "Pafta Önizleme", c: "LAYOUT" }, "-",
     { l: "İçe Aktar (STEP, IGES, STL, OBJ, DXF, SVG...)", c: "IMPORT" }, "-", { l: "Native Masaüstü Sürüm", c: "NATIVE" },
   ] },
   { id: "duzen", label: "Düzen", items: [
@@ -39,6 +39,11 @@ export const MENUS = [
   { id: "olcu", label: "Ölçü", items: [
     { l: "Doğrusal", c: "DIMLINEAR", k: "DLI" }, { l: "Hizalı", c: "DIMALIGNED", k: "DAL" }, { l: "Yarıçap", c: "DIMRADIUS", k: "DRA" }, { l: "Çap", c: "DIMDIAMETER", k: "DDI" }, { l: "Açısal", c: "DIMANGULAR", k: "DAN" }, { l: "Koordinat (Ordinate)", c: "DIMORDINATE", k: "DOR" }, "-", { l: "Sürekli (Continue)", c: "DIMCONTINUE", k: "DCO" }, { l: "Taban Çizgisi (Baseline)", c: "DIMBASELINE", k: "DBA" }, { l: "Merkez İşareti", c: "DIMCENTER", k: "DCE" }, { l: "Ölçü Stili", c: "DIMSTYLE", k: "D" }, "-", { l: "Kılavuz Çizgisi", c: "LEADER", k: "LE" }, "-", { l: "Akıllı Ölçü (DIM)", c: "DIM" }, { l: "Yay Uzunluğu", c: "DIMARC" }, { l: "Kırık Yarıçap", c: "DIMJOGGED" }, { l: "Hızlı Ölçü (QDIM)", c: "QDIM" }, { l: "Ölçü Aralığı Ayarla", c: "DIMSPACE" }, { l: "Ölçü Metni Konumu", c: "DIMTEDIT" }, { l: "Kontrol Ölçüsü", c: "DIMINSPECT" }, { l: "Eksen Çizgisi", c: "CENTERLINE" },
   ] },
+  { id: "teknik", label: "Teknik Resim", items: [
+    { l: "Boyut Toleransı ve Geçme...", c: "DIMTOL" }, { l: "Geçme Sorgula (ISO 286)", c: "FITS" }, "-", { l: "Geometrik Tolerans...", c: "TOLERANCE", k: "TOL" }, { l: "Referans (Datum)...", c: "DATUM" }, "-",
+    { l: "Yüzey Dokusu...", c: "ROUGHNESS" }, { l: "Kaynak...", c: "WELD" }, { l: "Kenar Durumu...", c: "EDGE" }, { l: "Diş (Vida)", c: "THREAD" }, "-",
+    { l: "Parça Numarası (Balon)...", c: "BALLOON" }, { l: "Parça Listesi", c: "PARTSLIST" }, "-", { l: "3B Modelden Görünüşler", c: "VIEWBASE" }, { l: "Kesit Görünüş", c: "SECTIONVIEW" }, { l: "Detay Görünüş", c: "DETAILVIEW" }, { l: "Görünüşleri Güncelle", c: "VIEWUPDATE" }, "-", { l: "Kesit Çizgisi...", c: "SECTIONMARK" }, { l: "Kırılma Çizgisi", c: "BREAKLINE" }, "-", { l: "Sembolü Düzenle", c: "SYMEDIT" }, { l: "Sayfa Yapısı ve Antet...", c: "PLOT" },
+  ] },
   { id: "degistir", label: "Değiştir", items: [
     { l: "Move", c: "MOVE", k: "M" }, { l: "Copy", c: "COPY", k: "CO" }, { l: "Rotate", c: "ROTATE", k: "RO" }, { l: "Scale", c: "SCALE", k: "SC" }, { l: "Mirror", c: "MIRROR", k: "MI" }, { l: "Stretch", c: "STRETCH", k: "S" }, "-",
     { l: "Align", c: "ALIGN", k: "AL" }, { l: "Lengthen", c: "LENGTHEN", k: "LEN" }, "-", { l: "Erase", c: "ERASE", k: "E" }, { l: "Offset", c: "OFFSET", k: "O" }, { l: "Trim", c: "TRIM", k: "TR" }, { l: "Extend", c: "EXTEND", k: "EX" }, { l: "Break", c: "BREAK", k: "BR" }, { l: "Break at Point", c: "BREAKATPOINT" }, { l: "Join", c: "JOIN", k: "J" }, "-",
@@ -72,6 +77,8 @@ export const RIBBON = {
   olculendirme: { label: "Ölçülendirme", panels: [
     { title: "Metin", tools: [["MTEXT", "Multiline", "Type", 1], ["TEXT", "Single Line", "Text"], ["TEXTEDIT", "Edit Text", "PencilLine"], ["FIND", "Find/Replace", "Search"], ["SCALETEXT", "Scale Text", "ALargeSmall"], ["JUSTIFYTEXT", "Justify", "AlignCenter"], ["TEXTSTYLE", "Text Style", "CaseSensitive"]] },
     { title: "Ölçüler", tools: [["DIM", "Dimension", "Ruler", 1], ["DIMLINEAR", "Linear", "Ruler"], ["DIMALIGNED", "Aligned", "MoveDiagonal2"], ["DIMANGULAR", "Angular", "Triangle"], ["DIMARC", "Arc Length", "Rainbow"], ["DIMRADIUS", "Radius", "Radius"], ["DIMDIAMETER", "Diameter", "Diameter"], ["DIMJOGGED", "Jogged", "Zap"], ["DIMORDINATE", "Ordinate", "Locate"], ["QDIM", "Quick Dim", "Sparkles", 1], ["DIMCONTINUE", "Continue", "ChevronsRight"], ["DIMBASELINE", "Baseline", "AlignStartVertical"], ["DIMSPACE", "Adjust Space", "SeparatorHorizontal"], ["DIMTEDIT", "Text Position", "Move"], ["DIMINSPECT", "Inspect", "ScanSearch"], ["DIMOVERRIDE", "Precision", "Hash"], ["DIMUPDATE", "Update", "RefreshCw"], ["DIMSTYLE", "Dim Style", "Settings2"]] },
+    { title: "Teknik Resim (ISO)", tools: [["DIMTOL", "Tolerans", "Diff", 1], ["TOLERANCE", "Geometrik", "Frame", 1], ["DATUM", "Referans", "Triangle"], ["ROUGHNESS", "Yüzey", "Check"], ["WELD", "Kaynak", "Flame"], ["EDGE", "Kenar", "CornerDownRight"], ["THREAD", "Diş", "CircleDashed"], ["BALLOON", "Balon", "CircleDot"], ["PARTSLIST", "Parça Listesi", "Table"], ["SECTIONMARK", "Kesit Çizgisi", "Scissors"], ["BREAKLINE", "Kırılma", "Activity"], ["FITS", "Geçme", "Calculator"]] },
+    { title: "Görünüşler", tools: [["VIEWBASE", "3B'den Görünüş", "Box", 1], ["SECTIONVIEW", "Kesit", "Scissors"], ["DETAILVIEW", "Detay", "ZoomIn"], ["VIEWUPDATE", "Güncelle", "RefreshCw"]] },
     { title: "Merkez", tools: [["DIMCENTER", "Center Mark", "Crosshair", 1], ["CENTERLINE", "Centerline", "SeparatorVertical", 1]] },
     { title: "Kılavuzlar", tools: [["LEADER", "Multileader", "MessageSquareText", 1], ["MLEADERALIGN", "Align", "AlignHorizontalJustifyEnd"], ["MLEADERCOLLECT", "Collect", "Combine"]] },
     { title: "Tablolar", tools: [["TABLE", "Table", "Table", 1], ["TABLEDIT", "Edit Cell", "TableProperties"], ["DATAEXTRACTION", "Extract Data", "DatabaseZap"]] },
@@ -90,7 +97,7 @@ export const RIBBON = {
     { title: "Seçim", tools: [["SELECTALL", "Select All", "MousePointerSquareDashed", 1], ["SELECTSIMILAR", "Select Similar", "MousePointer2"]] },
   ] },
   cikti: { label: "Çıktı", panels: [
-    { title: "Çizdir", tools: [["PLOT", "Plot (PDF)", "Printer", 1], ["EXPORTPNG", "PNG", "Image", 1], ["LAYOUT", "Pafta Önizleme", "FileText", 1]] },
+    { title: "Çizdir", tools: [["PLOT", "Sayfa ve Çizdir", "Printer", 1], ["EXPORTPDF", "PDF", "FileText", 1], ["EXPORTPNG", "PNG", "Image", 1], ["LAYOUT", "Pafta Önizleme", "FileText", 1]] },
     { title: "Dışa Aktar", tools: [["EXPORTDXF", "DXF", "FileCode2", 1], ["EXPORTSVG", "SVG", "FileImage", 1]] },
   ] },
   express: { label: "Express Tools", panels: [

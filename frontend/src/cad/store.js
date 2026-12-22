@@ -1,12 +1,13 @@
 import { useSyncExternalStore } from "react";
 import { gctx } from "./geom";
+import { syncDims } from "./assoc";
 
 export const DEFAULT_LAYERS = [
-  { name: "0", color: "#ffffff", ltype: "Continuous", on: true, locked: false },
-  { name: "Konstrüksiyon", color: "#64d2ff", ltype: "Dashed", on: true, locked: false },
-  { name: "Ölçü", color: "#30d158", ltype: "Continuous", on: true, locked: false },
-  { name: "Gizli", color: "#ffd60a", ltype: "Hidden", on: true, locked: false },
-  { name: "Eksen", color: "#ff3b30", ltype: "Center", on: true, locked: false },
+  { name: "0", color: "#ffffff", ltype: "Continuous", on: true, locked: false, lw: 0.5 },
+  { name: "Konstrüksiyon", color: "#64d2ff", ltype: "Dashed", on: true, locked: false, lw: 0.25 },
+  { name: "Ölçü", color: "#30d158", ltype: "Continuous", on: true, locked: false, lw: 0.25 },
+  { name: "Gizli", color: "#ffd60a", ltype: "Hidden", on: true, locked: false, lw: 0.25 },
+  { name: "Eksen", color: "#ff3b30", ltype: "Center", on: true, locked: false, lw: 0.25 },
 ];
 
 export const newDoc = () => ({
@@ -16,7 +17,7 @@ export const newDoc = () => ({
   features: [],
   layers: DEFAULT_LAYERS,
   currentLayer: "0",
-  settings: { dimtxt: 2.5, textH: 2.5, hatchScale: 2, filletR: 0, chamferD: 2 },
+  settings: { dimtxt: 2.5, textH: 2.5, hatchScale: 2, filletR: 0, chamferD: 2, dimprec: 2, dimdsep: "," },
   cloudId: null,
   curColor: "BYLAYER", curLtype: "BYLAYER", curLw: 0,
 });
@@ -47,6 +48,9 @@ export const getState = () => state;
 export function setState(patch) {
   state = { ...state, ...(typeof patch === "function" ? patch(state) : patch) };
   gctx.blocks = state.doc.blocks || {};
+  gctx.anno = 1 / (state.doc.sheet?.scale || 1);
+  gctx.dec = state.doc.settings.dimdsep || ",";
+  gctx.prec = state.doc.settings.dimprec ?? 2;
   subs.forEach((f) => f());
 }
 export const subscribe = (f) => { subs.add(f); return () => subs.delete(f); };
@@ -56,7 +60,8 @@ export function commit(fn) {
   past.push(state.doc);
   if (past.length > 200) past.shift();
   future.length = 0;
-  setState({ doc: fn(state.doc), dirty: true });
+  const doc = fn(state.doc), entities = syncDims(state.doc.entities, doc.entities);
+  setState({ doc: entities === doc.entities ? doc : { ...doc, entities }, dirty: true });
 }
 export const updateDoc = (patch) => commit((d) => ({ ...d, ...patch }));
 export const setEntities = (fn) => commit((d) => ({ ...d, entities: fn(d.entities) }));

@@ -1,0 +1,28 @@
+name: test
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: yarn, cache-dependency-path: frontend/yarn.lock }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13", cache: pip, cache-dependency-path: backend/requirements.txt }
+      - run: yarn install --frozen-lockfile
+        working-directory: frontend
+      - run: yarn test
+        working-directory: frontend
+      - run: yarn build
+        working-directory: frontend
+      - run: pip install -r backend/requirements.txt
+      - name: Backend tests
+        working-directory: backend
+        run: |
+          uvicorn server:app --port 8001 &
+          curl --retry 30 --retry-connrefused --retry-delay 1 -sf http://localhost:8001/api/
+          python -m pytest

@@ -6,12 +6,11 @@ import zipfile
 
 import pytest
 import requests
-from dotenv import dotenv_values
 
 sys.path.insert(0, os.path.dirname(__file__))
 import clerk_helper  # noqa: E402
 
-BASE_URL = (os.environ.get("REACT_APP_BACKEND_URL") or dotenv_values("/app/frontend/.env")["REACT_APP_BACKEND_URL"]).rstrip("/")
+BASE_URL = os.environ.get("OPENCAD_URL", "http://localhost:8001").rstrip("/")
 S = requests.Session()
 
 
@@ -159,6 +158,15 @@ class TestImport:
         assert types == ["circle", "line", "polyline"]
         assert any(l["name"] == "WALLS" for l in d["layers"])
 
+    def test_dxf_unicode_escapes(self):
+        # Our own DXF export writes Turkish letters as \\U+XXXX
+        name = r"\U+00D6l\U+00E7\U+00FC"
+        rows = [0, "SECTION", 2, "ENTITIES", 0, "TEXT", 8, name, 10, 0, 20, 0, 30, 0, 40, 5, 1, name, 0, "ENDSEC", 0, "EOF"]
+        r = S.post(f"{BASE_URL}/api/dxf/import", files={"file": ("a.dxf", "\n".join(map(str, rows)).encode())}, timeout=60)
+        assert r.status_code == 200, r.text
+        e = r.json()["entities"][0]
+        assert e["layer"] == "Ölçü" and e["text"] == "Ölçü"
+
     def test_dxf_garbage(self):
         r = S.post(f"{BASE_URL}/api/dxf/import", files={"file": ("a.dxf", b"nonsense")}, timeout=60)
         assert r.status_code == 400
@@ -174,6 +182,7 @@ def two_users():
     clerk_helper.delete_user(ub)
 
 
+@pytest.mark.skipif(not clerk_helper.SK, reason="CLERK_SECRET_KEY and MONGO_URL are needed for cloud projects")
 class TestProjects:
     def test_unauth_401(self):
         assert S.get(f"{BASE_URL}/api/projects").status_code == 401

@@ -1,14 +1,20 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { useStore, setState, getState, resetDoc, log, runtime } from "@/cad/store";
 import { API, authHeaders, saveCloud } from "@/cad/io";
 import { commandNames } from "@/cad/engine";
+import { LTYPES, drawEntity, makeView } from "@/cad/render2d";
+import { entBox } from "@/cad/geom";
+import { plot, renderSheet } from "@/cad/plot";
+import { PAPERS, SCALES, FIELDS, scaleLabel, sheetOf, fitScale, placement } from "@/cad/sheet";
+import { FORMS, fromForm } from "@/cad/symbols";
+import { placeSymbol } from "@/cad/commandsIso";
+import { setEntities } from "@/cad/store";
 import { Icon } from "./Icon";
 
 const DLG = "border border-[#2F3746] bg-[#1A1E27] text-[#D1D7E0] sm:rounded-md";
 const close = () => setState({ dialog: null });
-const LTYPES = ["Continuous", "Dashed", "Hidden", "Center", "Dot"];
 
 const LayerDialog = () => {
   const doc = useStore((s) => s.doc);
@@ -44,7 +50,7 @@ const LayerDialog = () => {
                 <td className="px-2"><button data-testid={`layer-lock-${l.name}`} onClick={() => upd(l.name, { locked: !l.locked })} className={l.locked ? "text-[#FF9F0A]" : "text-[#5E6877]"}><Icon name={l.locked ? "Lock" : "LockOpen"} size={14} /></button></td>
                 <td className="px-2"><input type="color" data-testid={`layer-color-${l.name}`} value={l.color} onChange={(e) => upd(l.name, { color: e.target.value })} className="h-5 w-8 cursor-pointer border-0 bg-transparent" /></td>
                 <td className="px-2"><select value={l.ltype} data-testid={`layer-ltype-${l.name}`} onChange={(e) => upd(l.name, { ltype: e.target.value })} className="rounded border border-[#2F3746] bg-[#0F1217] text-[11px]">{LTYPES.map((t) => <option key={t}>{t}</option>)}</select></td>
-                <td className="px-2"><select value={l.lw || 0} data-testid={`layer-lw-${l.name}`} onChange={(e) => upd(l.name, { lw: +e.target.value })} className="rounded border border-[#2F3746] bg-[#0F1217] text-[11px]">{[0, 0.13, 0.25, 0.35, 0.5, 0.7, 1].map((w) => <option key={w} value={w}>{w ? `${w} mm` : "Varsayılan"}</option>)}</select></td>
+                <td className="px-2"><select value={l.lw || 0} data-testid={`layer-lw-${l.name}`} onChange={(e) => upd(l.name, { lw: +e.target.value })} className="rounded border border-[#2F3746] bg-[#0F1217] text-[11px]">{[0, 0.13, 0.18, 0.25, 0.35, 0.5, 0.7, 1, 1.4, 2].map((w) => <option key={w} value={w}>{w ? `${w} mm` : "Varsayılan"}</option>)}</select></td>
                 <td className="px-2 font-mono text-[#8C97A7]">{doc.entities.filter((e) => e.layer === l.name).length}</td>
                 <td className="px-2"><button onClick={() => del(l.name)} data-testid={`layer-delete-${l.name}`} className="text-[#5E6877] hover:text-[#FF6B6B]"><Icon name="Trash2" size={13} /></button></td>
               </tr>
@@ -99,7 +105,7 @@ const ProjectsDialog = () => {
       <DialogHeader><DialogTitle className="text-[14px] text-white">Projelerim</DialogTitle><DialogDescription className="text-[11px] text-[#8C97A7]">Bulut projeleriniz yalnızca size görünür.</DialogDescription></DialogHeader>
       {!signedIn ? (
         <div className="rounded border border-[#2F3746] bg-[#151820] p-4 text-[12px]" data-testid="projects-signin-required">
-          Projeleri buluta kaydetmek için sağ üstten <b className="text-[#00E5FF]">Google ile giriş</b> yapın. Giriş yapmadan da çalışabilirsiniz: Dosya → Farklı Kaydet ile .ocad dosyası indirilir, çizim tarayıcıda otomatik saklanır.
+          {runtime.authEnabled ? <>Projeleri buluta kaydetmek için sağ üstten <b className="text-[#00E5FF]">Google ile giriş</b> yapın. Giriş yapmadan da çalışabilirsiniz: </> : <>Bu kurulumda bulut kaydı açık değil. </>}Dosya → Farklı Kaydet ile .ocad dosyası indirilir, çizim tarayıcıda otomatik saklanır.
         </div>
       ) : (
         <>
@@ -125,13 +131,150 @@ const ProjectsDialog = () => {
   );
 };
 
+const inputCls = "h-7 w-full rounded border border-[#2F3746] bg-[#0F1217] px-2 text-[11.5px] text-[#E6EDF3] outline-none focus:border-[#00E5FF]";
+const PlotDialog = () => {
+  const doc = useStore((s) => s.doc);
+  const cv = useRef(null);
+  const sheet = sheetOf(doc);
+  const upd = (patch) => setState((s) => ({ doc: { ...s.doc, sheet: { ...sheetOf(s.doc), title: s.doc.sheet?.title, ...patch } }, dirty: true }));
+  // Opening the dialog fixes the proposed scale and issue date, so the model view sizes its annotations accordingly.
+  useEffect(() => { if (!doc.sheet?.scale) { const d = new Date(); upd({ date: doc.sheet?.date || `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` }); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    let live = true;
+    const draw = () => {
+      const c = cv.current;
+      if (!live || !c) return;
+      const r = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight, ctx = c.getContext("2d");
+      c.width = w * r; c.height = h * r; ctx.scale(r, r);
+      renderSheet(ctx, w, h, doc);
+    };
+    draw(); document.fonts.load("10px osifont").then(draw);
+    return () => { live = false; };
+  }, [doc]);
+  const Sel = ({ k, label, options, parse = (x) => x }) => (
+    <label className="flex flex-col gap-1 text-[11px] text-[#8C97A7]">{label}
+      <select data-testid={`plot-${k}`} value={sheet[k]} onChange={(e) => upd({ [k]: parse(e.target.value) })} className={inputCls}>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+    </label>
+  );
+  const ok = placement(doc, sheet).fits;
+  return (
+    <DialogContent className={`${DLG} max-h-[94vh] max-w-[1080px] overflow-y-auto`} data-testid="plot-modal">
+      <DialogHeader><DialogTitle className="text-[14px] text-white">Sayfa Yapısı, Antet ve Çizdir</DialogTitle><DialogDescription className="text-[11px] text-[#8C97A7]">ISO 5457 kâğıt ve çerçeve, ISO 7200 antet, ISO 5455 ölçekler</DialogDescription></DialogHeader>
+      <div className="grid grid-cols-[1fr_380px] gap-4">
+        <div>
+          <canvas ref={cv} className="h-[460px] w-full rounded border border-[#2F3746]" data-testid="plot-preview" />
+          {!ok && <div className="mt-2 rounded border border-[#FFB300]/40 bg-[#FFB300]/10 px-2 py-1 text-[11.5px] text-[#FFB300]" data-testid="plot-warning">Çizim bu ölçekte kâğıda sığmıyor veya antetle çakışıyor.</div>}
+        </div>
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-2">
+            {Sel({ k: "paper", label: "Kâğıt", options: PAPERS.map((p) => [p, p]) })}
+            {Sel({ k: "orient", label: "Yön", options: [["landscape", "Yatay"], ["portrait", "Dikey"]] })}
+            {Sel({ k: "scale", label: "Ölçek", options: SCALES.map((s) => [s, scaleLabel(s)]), parse: Number })}
+            <button data-testid="plot-fit" onClick={() => upd({ scale: fitScale(doc, sheet) })} className="mt-[18px] h-7 rounded border border-[#3E485C] text-[11.5px] hover:border-[#00E5FF]">En uygun ölçek</button>
+            {Sel({ k: "projection", label: "İzdüşüm", options: [[1, "Birinci açı (Avrupa)"], [3, "Üçüncü açı (ABD)"]], parse: Number })}
+            <label className="mt-[22px] flex items-center gap-2 text-[11.5px]"><input type="checkbox" data-testid="plot-mono" checked={sheet.mono} onChange={(e) => upd({ mono: e.target.checked })} /> Siyah beyaz bas</label>
+          </div>
+          <div className="grid grid-cols-2 gap-x-2 gap-y-1.5 border-t border-[#2F3746] pt-2">
+            {FIELDS.map(([k, l]) => (
+              <label key={k} className="flex flex-col gap-0.5 text-[10.5px] text-[#8C97A7]">{l}
+                <input data-testid={`plot-${k}`} value={doc.sheet?.[k] ?? sheet[k] ?? ""} onChange={(e) => upd({ [k]: e.target.value })} className={inputCls} />
+              </label>
+            ))}
+          </div>
+          <div className="flex gap-2 pt-1">
+            <button data-testid="plot-pdf" onClick={() => plot("PDF")} className="h-8 flex-1 rounded bg-[#00E5FF] text-[12px] font-semibold text-[#0B0D10] hover:bg-[#5cefff]">PDF kaydet</button>
+            <button data-testid="plot-png" onClick={() => plot("PNG")} className="h-8 flex-1 rounded border border-[#3E485C] text-[12px] hover:border-[#00E5FF]">PNG kaydet</button>
+          </div>
+        </div>
+      </div>
+    </DialogContent>
+  );
+};
+
+const SymbolPreview = ({ sym }) => {
+  const cv = useRef(null);
+  useEffect(() => {
+    let live = true;
+    const draw = () => {
+      const c = cv.current;
+      if (!live || !c) return;
+      const r = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight, ctx = c.getContext("2d"), doc = getState().doc;
+      c.width = w * r; c.height = h * r; ctx.scale(r, r);
+      ctx.fillStyle = "#0B0D10"; ctx.fillRect(0, 0, w, h);
+      if (!sym) return;
+      const e = { type: "sym", th: 2.5, layer: "0", p: [0, 0], q: sym.kind === "cut" ? [60, 0] : [18, 14], ...sym }, b = entBox(e);
+      drawEntity(ctx, makeView((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, Math.min((w - 40) / (b[2] - b[0]), (h - 30) / (b[3] - b[1]), 9), w, h), doc, e, { color: "#E6EDF3", dash: sym.kind === "cut" ? [18, 4, 4, 4] : [], width: 1.3 });
+    };
+    draw(); document.fonts.load("10px osifont").then(draw);
+    return () => { live = false; };
+  }, [sym]);
+  return <canvas ref={cv} className="h-[170px] w-full rounded border border-[#2F3746]" data-testid="sym-preview" />;
+};
+
+const SymbolDialog = () => {
+  const { symKind: kind, symId } = getState(), F = FORMS[kind];
+  const [form, setForm] = useState(() => { const e = getState().doc.entities.find((x) => x.id === symId); return { ...F.init, ...(e ? e.form || Object.fromEntries(F.fields.map(([k]) => [k, e[k]])) : {}) }; });
+  const built = fromForm(kind, form), set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const sym = useMemo(() => { const b = fromForm(kind, form); return b.error ? null : { kind, ...b }; }, [kind, form]);
+  const ok = () => {
+    if (!sym) return;
+    if (!symId) return placeSymbol(sym);
+    setEntities((l) => l.map((e) => (e.id === symId ? { ...e, ...sym } : e)));
+    close();
+  };
+  const grid = { 1: "grid-cols-1", 2: "grid-cols-2", 5: "grid-cols-[1.5fr_1fr_1fr_1.5fr_1.3fr]" }[F.cols];
+  return (
+    <DialogContent className={`${DLG} ${F.cols === 5 ? "max-w-[860px]" : "max-w-[460px]"}`} data-testid="symbol-modal" onKeyDown={(e) => e.key === "Enter" && e.target.tagName === "INPUT" && ok()}>
+      <DialogHeader><DialogTitle className="text-[14px] text-white">{F.title}</DialogTitle><DialogDescription className="text-[11px] text-[#8C97A7]">{symId ? "Değerleri değiştirip kaydedin." : "Değerleri girin, sonra çizimde yerini gösterin."}</DialogDescription></DialogHeader>
+      <SymbolPreview sym={sym} />
+      <div className={`grid gap-2 ${grid}`}>
+        {F.fields.map(([k, label, type, options]) => (
+          <label key={k} className={`flex gap-1 text-[11px] text-[#8C97A7] ${type === "check" ? "items-center pt-4" : "flex-col"}`}>
+            {type === "check" && <input type="checkbox" data-testid={`sym-${k}`} checked={!!form[k]} onChange={(e) => set(k, e.target.checked)} />}
+            {label}
+            {type === "select" && <select data-testid={`sym-${k}`} value={form[k] || ""} onChange={(e) => set(k, e.target.value)} className={inputCls}>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>}
+            {type === "text" && <input data-testid={`sym-${k}`} value={form[k] || ""} onChange={(e) => set(k, e.target.value)} className={inputCls} />}
+          </label>
+        ))}
+      </div>
+      {built.error && <div className="text-[11.5px] text-[#FFB300]" data-testid="sym-error">{built.error}</div>}
+      <button data-testid="sym-ok" disabled={!sym} onClick={ok} className="h-8 rounded bg-[#00E5FF] text-[12px] font-semibold text-[#0B0D10] hover:bg-[#5cefff] disabled:opacity-40">{symId ? "Kaydet" : "Çizime yerleştir"}</button>
+    </DialogContent>
+  );
+};
+
+const DimStyleDialog = () => {
+  const S = useStore((s) => s.doc.settings);
+  const set = (k, v) => setState((s) => ({ doc: { ...s.doc, settings: { ...s.doc.settings, [k]: v } }, dirty: true }));
+  const F = ({ k, label, options, parse = Number }) => (
+    <label className="flex flex-col gap-1 text-[11px] text-[#8C97A7]">{label}
+      <select data-testid={`dimstyle-${k}`} value={S[k] ?? options[0][0]} onChange={(e) => set(k, parse(e.target.value))} className={inputCls}>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+    </label>
+  );
+  const heights = [2.5, 3.5, 5, 7, 10].map((h) => [h, `${String(h).replace(".", ",")} mm`]);
+  const extra = (v) => (heights.some(([h]) => h === v) ? heights : [[v, `${v} mm`], ...heights]);
+  return (
+    <DialogContent className={`${DLG} max-w-[420px]`} data-testid="dimstyle-modal">
+      <DialogHeader><DialogTitle className="text-[14px] text-white">Ölçü Stili (ISO 129-1)</DialogTitle><DialogDescription className="text-[11px] text-[#8C97A7]">Yükseklikler kâğıt üzerindeki değerlerdir (ISO 3098) ve yeni nesnelerde geçerlidir.</DialogDescription></DialogHeader>
+      <div className="grid grid-cols-2 gap-3">
+        {F({ k: "dimtxt", label: "Ölçü ve sembol yazısı", options: extra(S.dimtxt) })}
+        {F({ k: "textH", label: "Metin yüksekliği", options: extra(S.textH) })}
+        {F({ k: "dimprec", label: "Ondalık basamak", options: [2, 0, 1, 3, 4].map((n) => [n, n]) })}
+        {F({ k: "dimdsep", label: "Ondalık işareti", options: [[",", "Virgül (ISO)"], [".", "Nokta"]], parse: String })}
+      </div>
+    </DialogContent>
+  );
+};
+
 const HELP = [
   ["Çiz", "LINE (L), PLINE (PL), CIRCLE (C) [3P/2P/TTR], ARC (A), RECTANG (REC), POLYGON (POL), ELLIPSE (EL), SPLINE (SPL), POINT (PO), HATCH (H), BOUNDARY (BO), TEXT (DT), MTEXT (MT/T), XLINE (XL), RAY, DONUT (DO), REVCLOUD, DIVIDE (DIV), MEASURE (ME), TABLE (TB)"],
   ["Değiştir", "MOVE (M), COPY (CO), ROTATE (RO), SCALE (SC), MIRROR (MI), ERASE (E), OOPS, OFFSET (O), TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), ARRAY (AR), EXPLODE (X), JOIN (J), BREAK (BR), BREAKATPOINT, STRETCH (S), LENGTHEN (LEN), ALIGN (AL), PEDIT (PE), REVERSE, DRAWORDER (DR), OVERKILL, MATCHPROP (MA), TEXTEDIT (ED), TABLEDIT · seçili nesnenin mavi tutamaçlarına tıklayarak uzatma"],
   ["Blok/Grup", "BLOCK (B), INSERT (I), BURST, PURGE (PU), GROUP (G), UNGROUP · Pano: COPYCLIP (Ctrl+C), CUTCLIP (Ctrl+X), COPYBASE, PASTECLIP (Ctrl+V), PASTEORIG"],
   ["Katman", "LAYER (LA), LAYMCH, LAYMCUR, LAYISO, LAYUNISO, LAYOFF, LAYON, LAYLCK, LAYULK, LAYMRG, LAYDEL"],
   ["Ölçü", "DIMLINEAR (DLI), DIMALIGNED (DAL), DIMRADIUS (DRA), DIMDIAMETER (DDI), DIMANGULAR (DAN), DIMORDINATE (DOR), DIMCONTINUE (DCO), DIMBASELINE (DBA), DIMCENTER (DCE), DIMSTYLE (D), LEADER (LE)"],
-  ["Çıktı", "PLOT (Ctrl+P, PDF/PNG, A4–A1), EXPORTPNG, EXPORTSVG, LAYOUT (pafta), MODELSPACE, VPORTS (çoklu görünüm), ZOOMIN/ZOOMOUT, LWDISPLAY"],
+  ["Teknik resim", "DIMTOL (boyut toleransı ve geçme), FITS (ISO 286 sorgusu), TOLERANCE (TOL, geometrik tolerans), DATUM, ROUGHNESS (yüzey), WELD (KAYNAK), EDGE (kenar), THREAD (diş), BALLOON (poz), PARTSLIST (parça listesi), SECTIONMARK (kesit çizgisi), BREAKLINE (kırılma)"],
+  ["Görünüşler", "VIEWBASE (3B modelden ön, üst, yan ve izometrik görünüş), SECTIONVIEW (kesit), DETAILVIEW (detay), VIEWUPDATE (model değişince güncelle)"],
+  ["Çıktı", "PLOT (Ctrl+P: kâğıt A4-A0, ölçek, antet), EXPORTPDF, EXPORTPNG, EXPORTSVG, LAYOUT (pafta), MODELSPACE, VPORTS (çoklu görünüm), ZOOMIN/ZOOMOUT, LWDISPLAY"],
   ["3B", "BOX, CYLINDER, SPHERE, CONE, TORUS, WEDGE, EXTRUDE (EXT), REVOLVE (REV), UNION (UNI), SUBTRACT (SU), INTERSECT (IN), FILLETEDGE, CHAMFEREDGE, HOLE, SHELL, PATTERN3D, MOVE3D, ROTATE3D, MIRROR3D, MASSPROP"],
   ["Dosya", "NEW, OPEN, QSAVE, SAVEAS, PROJECTS, IMPORT, EXPORTSTEP (STEP), EXPORTDXF (DXF), EXPORTSTL (STL), EXPORTIGES"],
   ["Görünüm", "ZOOM (Z) [E], ZE, 2D, 3D, TOP/FRONT/RIGHT/ISO, VSWIRE, VSSHADED, VSEDGES, LAYER (LA)"],
@@ -149,7 +292,7 @@ const HelpDialog = () => (
 const AboutDialog = () => (
   <DialogContent className={`${DLG} max-w-[480px]`} data-testid="about-modal">
     <DialogHeader><DialogTitle className="text-[14px] text-white">OpenCAD Pro</DialogTitle><DialogDescription className="text-[11px] text-[#8C97A7]">Web CAD Studio · OpenCASCADE B-rep çekirdeği</DialogDescription></DialogHeader>
-    <p className="text-[12px] leading-relaxed text-[#C9D1D9]">2B çizim tarayıcıda, 3B katı modelleme OpenCASCADE ile sunucuda yapılır. STEP çıktısı gerçek B-rep geometri içerir. Native masaüstü sürümünün kaynağı <a href="/native" className="text-[#00E5FF] underline">/native</a> sayfasındadır.</p>
+    <p className="text-[12px] leading-relaxed text-[#C9D1D9]">2B çizim tarayıcıda, 3B katı modelleme OpenCASCADE ile sunucuda yapılır. STEP çıktısı gerçek B-rep geometri içerir. Native masaüstü sürümünün kaynağı <a href="/native" className="text-[#00E5FF] underline">/native</a> sayfasındadır. Özgür yazılımdır; GNU GPL sürüm 3 veya sonrası ile dağıtılır.</p>
   </DialogContent>
 );
 
@@ -159,6 +302,9 @@ export const Dialogs = () => {
     <Dialog open={!!d} onOpenChange={(o) => !o && close()}>
       {d === "layers" && <LayerDialog />}
       {d === "projects" && <ProjectsDialog />}
+      {d === "plot" && <PlotDialog />}
+      {d === "symbol" && <SymbolDialog />}
+      {d === "dimstyle" && <DimStyleDialog />}
       {d === "help" && <HelpDialog />}
       {d === "about" && <AboutDialog />}
     </Dialog>

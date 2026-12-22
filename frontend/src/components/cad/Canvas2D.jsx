@@ -2,13 +2,14 @@ import { useEffect, useRef } from "react";
 import { getState, setState, subscribe, setCursor, layerOf, runtime, expandGroups } from "@/cad/store";
 import { gripsOf } from "@/cad/grips";
 import { startGrip } from "@/cad/commands2dx";
+import { previewDim } from "@/cad/assoc";
 import { renderSheet } from "@/cad/plot";
 import { respond, isActive, submitText, run } from "@/cad/engine";
 import { makeView, drawEntity, drawGrips, drawSnapMarker, renderOpts } from "@/cad/render2d";
-import { entBox, snapPoints, entInter, perpFoot, tangentPts, hitDist, dist, ang, polar, rad, segs, segInter, samplePts, bbox } from "@/cad/geom";
+import { entBox, snapPoints, entInter, perpFoot, tangentPts, hitDist, dist, ang, polar, rad, segs, segInter, samplePts, bbox, gctx } from "@/cad/geom";
 
 const boxCache = new WeakMap();
-const boxOf = (e) => { let b = boxCache.get(e); if (!b) { b = entBox(e); boxCache.set(e, b); } return b; };
+const boxOf = (e) => { let b = boxCache.get(e); if (!b || b.anno !== gctx.anno) { b = entBox(e); b.anno = gctx.anno; boxCache.set(e, b); } return b; };
 const visible = (doc) => doc.entities.filter((e) => layerOf(doc, e.layer).on !== false);
 
 function gridStep(scale) {
@@ -69,7 +70,7 @@ export const Canvas2D = () => {
       const s = getState(), { doc } = s, v = view();
       renderOpts.lw = s.lwDisplay;
       if (s.space === "layout") {
-        renderSheet(ctx, W, H, doc, s.paper || "A3", true);
+        renderSheet(ctx, W, H, doc);
         ctx.fillStyle = "#C9D1D9"; ctx.font = '11px "IBM Plex Sans", sans-serif';
         ctx.fillText("Pafta görünümü (salt okunur). Düzenlemek için Model sekmesine geçin · PLOT ile PDF/PNG alın", 14, H - 14);
         return;
@@ -97,7 +98,7 @@ export const Canvas2D = () => {
       for (const e of doc.entities) if (sel.has(e.id)) { drawEntity(ctx, v, doc, e, { color: "#5AB0FF", dash: [6, 4], width: 1.5 }); if (!s.prompt) drawGrips(ctx, v, e); }
       const pr = s.prompt;
       if (pr?.preview && S.mouse) {
-        try { for (const e of pr.preview(S.world) || []) drawEntity(ctx, v, doc, { layer: doc.currentLayer, ...e }, { color: "#E6EDF3", dash: e.ltype ? [6, 4] : [] }); } catch (err) { /* preview of incomplete geometry */ }
+        try { const scaled = doc.entities.some((e) => e.vs); for (const q of pr.preview(S.world) || []) { const e = scaled && q.type === "dim" ? previewDim(q, doc.entities) : q; drawEntity(ctx, v, doc, { layer: doc.currentLayer, ...e }, { color: "#E6EDF3", dash: e.ltype ? [6, 4] : [] }); } } catch (err) { /* preview of incomplete geometry */ }
       }
       if (pr?.base && S.mouse && (pr.kind === "point" || pr.kind === "dist")) {
         const a = v.toS(pr.base), b = v.toS(S.world);
@@ -240,7 +241,7 @@ export const Canvas2D = () => {
       if (isActive()) return;
       const w = view().toW(...local(ev)), e = pickEnt(w);
       if (!e) return;
-      const cmd = e.type === "table" ? "TABLEDIT" : ["text", "dim", "leader"].includes(e.type) ? "TEXTEDIT" : null;
+      const cmd = e.type === "sym" ? "SYMEDIT" : e.type === "table" ? "TABLEDIT" : ["text", "dim", "leader"].includes(e.type) ? "TEXTEDIT" : null;
       if (cmd) { setState({ selection: [] }); run(cmd); respond({ type: "entity", id: e.id, p: w }); }
     };
     canvas.addEventListener("dblclick", onDblClick);

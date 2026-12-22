@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
-import { Show, SignInButton, UserButton, useAuth } from "@clerk/react";
+import { AuthBridge, AuthButtons } from "@/components/auth/AuthControls";
 import { MenuBar } from "@/components/cad/MenuBar";
 import { Ribbon } from "@/components/cad/Ribbon";
 import { ToolPalette } from "@/components/cad/ToolPalette";
@@ -11,18 +11,12 @@ import { StatusBar } from "@/components/cad/StatusBar";
 import { RightPanel } from "@/components/cad/RightPanel";
 import { Dialogs } from "@/components/cad/Dialogs";
 import { Icon } from "@/components/cad/Icon";
-import { useStore, getState, setState, subscribe, resetDoc, runtime, setEntities, log, switchTab, newTab, closeTab } from "@/cad/store";
+import { useStore, getState, setState, subscribe, resetDoc, setEntities, log, switchTab, newTab, closeTab } from "@/cad/store";
 import { PALETTE_MODIFY } from "@/cad/menus";
 import { run, cancel, isActive } from "@/cad/engine";
 import "@/cad/commandsApp";
 
 const LS_KEY = "opencad.autosave.v1";
-
-const AuthBridge = () => {
-  const { getToken, isSignedIn } = useAuth();
-  useEffect(() => { runtime.getToken = getToken; runtime.signedIn = !!isSignedIn; }, [getToken, isSignedIn]);
-  return null;
-};
 
 const HeaderRight = () => (
   <>
@@ -35,14 +29,7 @@ const HeaderRight = () => (
     <Link to="/native" data-testid="header-native-link" className="flex h-[22px] items-center gap-1 rounded border border-[#3E485C] px-2 text-[11px] hover:border-[#00E5FF] hover:text-[#00E5FF]">
       <Icon name="Cpu" size={13} /> Native
     </Link>
-    <Show when="signed-out">
-      <SignInButton>
-        <button data-testid="google-signin-btn" className="flex h-[22px] items-center gap-1 rounded border border-[#3E485C] px-2 text-[11px] hover:border-[#00E5FF] hover:text-[#00E5FF]">
-          <Icon name="LogIn" size={13} /> Google ile giriş
-        </button>
-      </SignInButton>
-    </Show>
-    <Show when="signed-in"><div data-testid="user-button"><UserButton /></div></Show>
+    <AuthButtons />
   </>
 );
 
@@ -104,7 +91,7 @@ const DocTabs = () => {
       {tabs.map((t, i) => (
         <div key={t.id} data-testid={`doc-tab-${i}`} onClick={() => switchTab(t.id)}
           className={`group flex h-[23px] cursor-pointer items-center gap-2 rounded-t px-3 text-[11px] ${t.id === active ? "bg-[#0B0D10] text-[#E6EDF3]" : "bg-[#1E222B] text-[#8C97A7] hover:text-white"}`}>
-          <span>{t.id === active ? name : t.name}.dwg</span>
+          <span>{t.id === active ? name : t.name}</span>
           {tabs.length > 1 && <button data-testid={`doc-tab-close-${i}`} onClick={(e) => { e.stopPropagation(); closeTab(t.id); }} className="text-[#5E6877] hover:text-[#FF6B6B]">×</button>}
         </div>
       ))}

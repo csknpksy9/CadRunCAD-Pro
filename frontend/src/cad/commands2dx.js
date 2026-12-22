@@ -3,12 +3,14 @@ import { register, run } from "./engine";
 import { getState, setState, setEntities, commit, log, runtime, expandGroups, layerOf } from "./store";
 import {
   uid, add, sub, mul, dist, ang, polar, rad, deg, norm, perp, dot, fmt, TAU, span, normA,
-  transform, mTranslate, mRotate, mScale, mMul, samplePts, entLength, entBox, bbox, isClosed, dimGeom, hitDist, segInter, catmull,
+  transform, mTranslate, mRotate, mScale, mMul, samplePts, entLength, entBox, bbox, isClosed, dimGeom, hitDist, segInter, catmull, gctx, eff, colX, polySegs, bulgeOf, distToSeg, distToArc,
 } from "./geom";
+import { num as numText } from "./dims";
 import { explodeEnt, joinEnts } from "./modify";
 import { findBoundary } from "./commands2d";
 import { plot, exportSVG } from "./plot";
 
+const num2 = (v) => numText(v, gctx.prec);
 const doc = () => getState().doc;
 const byId = (id) => doc().entities.find((e) => e.id === id);
 const mk = (e) => { const d = doc(); return { id: uid(), layer: d.currentLayer, color: d.curColor || "BYLAYER", ...(d.curLw ? { lw: d.curLw } : {}), ...e }; };
@@ -115,10 +117,10 @@ register("TABLE", function* () {
   if (cols < 1 || rows < 1) return;
   const cw = (yield* num("Sütun genişliği", 30)) || 30, rh = (yield* num("Satır yüksekliği", 8)) || 8;
   const h = Math.min(doc().settings.textH, rh * 0.6);
-  const p = yield* pt("Tablo sol üst köşesi", { preview: (c) => [{ type: "table", p: c, rows, cols, cw, rh, h, cells: [] }] });
+  const p = yield* pt("Tablo sol üst köşesi", { preview: (c) => [{ type: "table", anno: true, p: c, rows, cols, cw, rh, h, cells: [] }] });
   if (!p) return;
   const cells = Array.from({ length: rows }, (_, i) => Array.from({ length: cols }, (_, j) => (i === 0 ? `Başlık ${j + 1}` : "")));
-  addEnts({ type: "table", p, rows, cols, cw, rh, h, cells });
+  addEnts({ type: "table", anno: true, p, rows, cols, cw, rh, h, cells });
   log("Tablo eklendi. Hücre düzenlemek için tabloya çift tıklayın veya TABLEDIT kullanın.", "result");
 }, { alias: ["TB", "TABLO"] });
 
@@ -126,7 +128,7 @@ register("TABLEDIT", function* () {
   const r = yield* ent("Tablo hücresine tıklayın");
   const e = r && byId(r.id);
   if (!e || e.type !== "table") return log("Bir tablo seçin", "err");
-  const j = Math.floor((r.p[0] - e.p[0]) / e.cw), i = Math.floor((e.p[1] - r.p[1]) / e.rh);
+  const t0 = eff(e), rh = t0.rh, j = Array.from({ length: e.cols }, (_, k) => k).findIndex((k) => r.p[0] - e.p[0] < colX(t0, k + 1)), i = Math.floor((e.p[1] - r.p[1]) / rh);
   if (i < 0 || j < 0 || i >= e.rows || j >= e.cols) return;
   const t = yield* txt(`Hücre (${i + 1},${j + 1}) metni`, e.cells?.[i]?.[j]);
   if (t == null) return;
@@ -140,7 +142,7 @@ register("TEXTEDIT", function* () {
   if (!e) return;
   if (e.type === "table") return log("Tablo hücreleri için TABLEDIT kullanın veya hücreye çift tıklayın", "warn");
   if (!["text", "dim", "leader"].includes(e.type)) return log("Metin, ölçü veya kılavuz seçin", "err");
-  const cur = e.type === "dim" ? e.text || dimGeom(e).text.s : e.text;
+  const cur = e.type === "dim" ? e.text || "<>" : e.text;
   const t = yield* txt("Yeni metin (| = yeni satır)", cur);
   if (t != null) replace({ [e.id]: { ...e, text: e.type === "text" ? t.split("|").join("\n") : t } });
 }, { alias: ["ED", "DDEDIT", "METINDUZENLE"] });
@@ -150,7 +152,7 @@ const lastDim = () => [...doc().entities].reverse().find((e) => e.type === "dim"
 function* dimChain(baseline) {
   let d = lastDim();
   if (!d) return log("Önce doğrusal bir ölçü oluşturun", "err");
-  const step = doc().settings.dimtxt * 3;
+  const step = doc().settings.dimtxt * 3 * gctx.anno;
   for (;;) {
     const q = yield* pt("Sonraki uzatma çizgisi başlangıcı (Enter ile bitir)", { preview: (c) => [nextDim(d, c)] });
     if (!q) return;
@@ -159,9 +161,9 @@ function* dimChain(baseline) {
     if (!baseline) d = n; else d = { ...d, off: n.off };
   }
   function nextDim(prev, c) {
-    const g = dimGeom(prev), u = norm(sub(g.lines[g.lines.length - 1][1], g.lines[g.lines.length - 1][0])), nn = perp(u);
+    const g = dimGeom(prev), u = norm(sub(g.dl[1], g.dl[0])), nn = perp(u);
     const off = baseline ? add(prev.off, mul(nn, Math.sign(dot(sub(prev.off, prev.p1), nn)) * step)) : prev.off;
-    return { ...prev, p1: baseline ? prev.p1 : prev.p2, p2: c, off, text: undefined, rotated: prev.kind === "linear" ? (Math.abs(u[0]) > 0.5 ? "h" : "v") : undefined };
+    return { ...prev, p1: baseline ? prev.p1 : prev.p2, p2: c, off, text: undefined, tol: undefined, pre: undefined, suf: undefined, tOff: undefined, ref: undefined, rotated: prev.kind === "linear" ? (prev.rotated ?? (Math.abs(u[0]) > 0.5 ? "h" : "v")) : undefined };
   }
 }
 register("DIMCONTINUE", () => dimChain(false), { alias: ["DCO", "DIMCONT"] });
@@ -171,9 +173,9 @@ register("DIMORDINATE", function* () {
   const p = yield* pt("Detay noktasını belirtin");
   if (!p) return;
   const th = doc().settings.dimtxt;
-  const q = yield* pt("Kılavuz bitiş noktası", { base: p, preview: (c) => [{ type: "leader", pts: [p, c], text: Math.abs(c[0] - p[0]) > Math.abs(c[1] - p[1]) ? `Y=${fmt(p[1], 2)}` : `X=${fmt(p[0], 2)}`, th }] });
+  const q = yield* pt("Kılavuz bitiş noktası", { base: p, preview: (c) => [{ type: "leader", anno: true, pts: [p, c], text: Math.abs(c[0] - p[0]) > Math.abs(c[1] - p[1]) ? num2(p[1]) : num2(p[0]), th }] });
   if (!q) return;
-  addEnts({ type: "leader", pts: [p, q], text: Math.abs(q[0] - p[0]) > Math.abs(q[1] - p[1]) ? `Y=${fmt(p[1], 2)}` : `X=${fmt(p[0], 2)}`, th });
+  addEnts({ type: "leader", anno: true, pts: [p, q], text: Math.abs(q[0] - p[0]) > Math.abs(q[1] - p[1]) ? num2(p[1]) : num2(p[0]), th });
 }, { alias: ["DOR", "DIMORD"] });
 
 register("DIMCENTER", function* () {
@@ -183,7 +185,7 @@ register("DIMCENTER", function* () {
   const s = e.r * 0.15, L = e.r * 1.15;
   addEnts(...[[[-s, 0], [s, 0]], [[0, -s], [0, s]], [[-L, 0], [-2 * s, 0]], [[2 * s, 0], [L, 0]], [[0, -L], [0, -2 * s]], [[0, 2 * s], [0, L]]].map(([a, b]) => ({ type: "line", p1: add(e.c, a), p2: add(e.c, b), ltype: "Center" })));
 }, { alias: ["DCE", "CENTERMARK"] });
-register("DIMSTYLE", () => setState({ dialog: "layers" }), { alias: ["D", "DST", "OLCUSTILI"] });
+register("DIMSTYLE", () => setState({ dialog: "dimstyle" }), { alias: ["D", "DST", "OLCUSTILI"] });
 
 // ---------- MODIFY ----------
 register("LENGTHEN", function* () {
@@ -226,13 +228,18 @@ register("ALIGN", function* () {
   setState({ selection: [] });
 }, { alias: ["AL", "HIZALA"] });
 
+// Reversed polylines keep their arcs: piece i becomes piece n-2-i (or wraps for closed ones) with the opposite bulge.
+export function reversePts(e) {
+  const n = e.pts.length, b = e.bulges;
+  return { ...e, pts: [...e.pts].reverse(), ...(b ? { bulges: e.pts.map((_, i) => -(b[(2 * n - 2 - i) % n] || 0)) } : {}) };
+}
 register("REVERSE", function* () {
   const ids = yield* sel();
   if (!ids) return;
   const map = {};
   ids.map(byId).forEach((e) => {
     if (e.type === "line") map[e.id] = { ...e, p1: e.p2, p2: e.p1 };
-    if (e.pts) map[e.id] = { ...e, pts: [...e.pts].reverse() };
+    if (e.pts) map[e.id] = reversePts(e);
   });
   replace(map);
   log(`${Object.keys(map).length} nesnenin yönü ters çevrildi`);
@@ -251,11 +258,11 @@ register("PEDIT", function* () {
     if (o.key === "C" || o.key === "O") e = { ...cur, closed: o.key === "C" };
     else if (o.key === "S") e = { ...cur, type: "spline" };
     else if (o.key === "D") e = { ...cur, type: "polyline" };
-    else if (o.key === "R") e = { ...cur, pts: [...cur.pts].reverse() };
+    else if (o.key === "R") e = reversePts(cur);
     else if (o.key === "J") {
       const ids = yield* sel("Birleştirilecek çizgileri seçin", { fresh: true });
       if (!ids) continue;
-      const parts = [cur, ...ids.filter((i) => i !== cur.id).map(byId).filter((x) => x.type === "line" || x.type === "polyline")];
+      const parts = [cur, ...ids.filter((i) => i !== cur.id).map(byId).filter((x) => ["line", "polyline", "arc"].includes(x.type))];
       const [res] = joinEnts(parts.map((x) => ({ ...x, type: x.type === "spline" ? "polyline" : x.type })));
       setEntities((l) => [...l.filter((x) => !parts.find((p) => p.id === x.id)), { ...res, id: cur.id, layer: cur.layer, color: cur.color }]);
       log(`${parts.length - 1} nesne birleştirildi`);
@@ -287,9 +294,10 @@ register("BREAKATPOINT", function* () {
   if (e.type === "line") res = [{ ...e, id: uid(), p2: p }, { ...e, id: uid(), p1: p }];
   if (e.type === "arc") { const a = ang(e.c, p); res = [{ ...e, id: uid(), a1: a }, { ...e, id: uid(), a0: a }]; }
   if (e.type === "polyline" && !e.closed) {
-    let bi = 0, bd = Infinity;
-    for (let i = 0; i < e.pts.length - 1; i++) { const d = hitDist({ type: "line", p1: e.pts[i], p2: e.pts[i + 1] }, p); if (d < bd) { bd = d; bi = i; } }
-    res = [{ ...e, id: uid(), pts: [...e.pts.slice(0, bi + 1), p] }, { ...e, id: uid(), pts: [p, ...e.pts.slice(bi + 1)] }];
+    const S = polySegs(e), near = (q) => (q.t === "line" ? distToSeg(p, q.a, q.b) : distToArc(p, q)), bi = S.reduce((b, q, i) => (near(q) < near(S[b]) ? i : b), 0), q = S[bi], bg = e.bulges || [];
+    let b1 = 0, b2 = 0;
+    if (q.t === "arc") { const a = ang(q.c, p); b1 = bulgeOf(q.cw ? { ...q, a0: a } : { ...q, a1: a }); b2 = bulgeOf(q.cw ? { ...q, a1: a } : { ...q, a0: a }); }
+    res = [{ ...e, id: uid(), pts: [...e.pts.slice(0, bi + 1), p], bulges: [...S.slice(0, bi).map(bulgeOf), b1] }, { ...e, id: uid(), pts: [p, ...e.pts.slice(bi + 1)], bulges: [b2, ...bg.slice(bi + 1)] }];
   }
   if (!res) return log("Bu nesne noktada kırılamaz", "err");
   setEntities((l) => [...l.filter((x) => x.id !== e.id), ...res]);
@@ -492,12 +500,9 @@ register("PAN", () => log("Kaydırmak için orta fare tuşunu basılı tutup sü
 register("MODELSPACE", () => setState({ space: "model", mode: "2d" }), { alias: ["MODEL2B", "MS"] });
 register("LAYOUT", () => setState({ space: "layout", mode: "2d" }), { alias: ["LAYOUT1", "PS", "PAFTA"] });
 register("LWDISPLAY", () => { setState({ lwDisplay: !getState().lwDisplay }); log(`<Çizgi kalınlığı gösterimi ${getState().lwDisplay ? "açık" : "kapalı"}>`); }, { alias: ["LWT", "LINEWEIGHT"] });
-register("PLOT", function* () {
-  const f = yield { kind: "point", msg: "Çıktı biçimi [PDF / PNG] <PDF>", options: opts("PDF:PDF PNG:PNG") };
-  const paper = yield { kind: "point", msg: "Kağıt boyutu [A4 / A3 / A2 / A1] <A3>", options: opts("A4:A4 A3:A3 A2:A2 A1:A1") };
-  plot(f.type === "keyword" ? f.key : "PDF", paper.type === "keyword" ? paper.key : "A3");
-}, { alias: ["PRINT", "CIKTI", "EXPORTPDF"] });
-register("EXPORTPNG", () => plot("PNG", "A3"), { alias: ["PNGOUT", "PNG"] });
+register("PLOT", () => setState({ dialog: "plot", mode: "2d" }), { alias: ["PRINT", "CIKTI", "PAGESETUP", "TITLEBLOCK", "ANTET"] });
+register("EXPORTPDF", () => plot("PDF"), {});
+register("EXPORTPNG", () => plot("PNG"), { alias: ["PNGOUT", "PNG"] });
 register("EXPORTSVG", () => exportSVG(), { alias: ["SVGOUT", "SVG"] });
 
 // grip editing (started from the canvas when a grip of a selected object is clicked)

@@ -1,29 +1,30 @@
 // Editing algorithms: trim, extend, offset, fillet, chamfer, break, join, explode, profile chaining.
-import {
+import { eff, polyArea, pointInPoly, bbox, polySegs, bulgeOf, distToSeg, distToArc,
   add, sub, mul, dot, cross, dist, norm, perp, ang, polar, normA, span, angleIn, TAU, EPS,
-  segs, segInter, entInter, uid, samplePts, dimGeom, isClosed, circleFrom3, expandInsert, tableLines,
+  segs, segInter, entInter, uid, samplePts, isClosed, circleFrom3, expandInsert, tableLines, tableTexts,
 } from "./geom";
+import { annoGeom, isAnno, arrowPoly } from "./symbols";
 
-const base = (e) => ({ layer: e.layer, color: e.color });
+const base = (e) => ({ layer: e.layer, color: e.color, ...(e.lw ? { lw: e.lw } : {}), ...(e.ltype ? { ltype: e.ltype } : {}) });
 const lineT = (e, p) => { const d = sub(e.p2, e.p1); return dot(sub(p, e.p1), d) / (dot(d, d) || 1); };
 const arcT = (e, p) => normA(ang(e.c, p) - e.a0);
 
-export function explodeEnt(e) {
-  if (e.type === "polyline" || e.type === "leader") {
-    const p = e.closed ? [...e.pts, e.pts[0]] : e.pts, out = [];
-    for (let i = 0; i < p.length - 1; i++) out.push({ ...base(e), id: uid(), type: "line", p1: p[i], p2: p[i + 1] });
-    if (e.type === "leader" && e.text) out.push({ ...base(e), id: uid(), type: "text", p: add(p[p.length - 1], [1, 0]), h: e.th || 2.5, text: e.text, rot: 0 });
-    return out;
+export function explodeEnt(ent) {
+  const e = eff(ent);
+  if (e.type === "polyline") {
+    return polySegs(e).map((s) => ({ ...base(e), id: uid(), ...(s.t === "line" ? { type: "line", p1: s.p1, p2: s.p2 } : { type: "arc", c: s.c, r: s.r, a0: s.a0, a1: s.a1 }) }));
   }
-  if (e.type === "dim") {
-    const g = dimGeom(e);
-    return [...g.lines.map(([a, b]) => ({ ...base(e), id: uid(), type: "line", p1: a, p2: b })),
-      ...g.arcs.map((a) => ({ ...base(e), id: uid(), type: "arc", ...a })),
-      { ...base(e), id: uid(), type: "text", p: g.text.p, h: e.th || 2.5, text: g.text.s, rot: g.text.rot }];
+  if (isAnno(e)) {
+    const g = annoGeom(e), mk = (o) => ({ ...base(e), id: uid(), ...o });
+    const seg = (l, o) => l.slice(1).map((q, i) => mk({ type: "line", p1: l[i], p2: q, ...o }));
+    return [...g.lines.flatMap((l) => seg(l)), ...g.center.flatMap((l) => seg(l, { ltype: "Center" })), ...g.wide.flatMap((l) => seg(l, { lw: 0.5 })),
+      ...g.arcs.map((a) => (a.a1 - a.a0 > TAU - 1e-9 ? mk({ type: "circle", c: a.c, r: a.r }) : mk({ type: "arc", ...a }))),
+      ...[...g.fills, ...g.arrows.map((a) => arrowPoly(a, g.T))].map((l) => mk({ type: "hatch", pattern: "SOLID", loops: [l] })),
+      ...g.texts.map((t) => mk({ type: "text", p: t.p, h: t.h, text: t.s, rot: t.rot }))];
   }
   if (e.type === "insert") return expandInsert(e).map((c) => ({ ...c, id: uid() }));
   if (e.type === "table") return [...tableLines(e).map(([a, b]) => ({ ...base(e), id: uid(), type: "line", p1: a, p2: b })),
-    ...(e.cells || []).flatMap((row, i) => row.map((t, j) => t && { ...base(e), id: uid(), type: "text", text: t, h: e.h, rot: 0, p: [e.p[0] + j * e.cw + e.h * 0.4, e.p[1] - (i + 0.5) * e.rh - e.h / 2] }).filter(Boolean))];
+    ...tableTexts(e).map((t) => ({ ...base(e), id: uid(), type: "text", text: t.s, h: e.h, rot: 0, align: "center", p: t.p }))];
   if (e.type === "spline" || e.type === "ellipse") return explodeEnt({ ...e, type: "polyline", pts: samplePts(e).slice(0, isClosed(e) ? -1 : undefined), closed: isClosed(e) });
   return null;
 }
@@ -38,7 +39,7 @@ export function trimEnt(e, pick, all) {
   if (e.type === "polyline") {
     const parts = explodeEnt(e);
     let best = 0, bd = Infinity;
-    parts.forEach((p, i) => { const d = Math.min(...segs(p).map((s) => distToLine(pick, s))); if (d < bd) { bd = d; best = i; } });
+    parts.forEach((p, i) => { const d = Math.min(...segs(p).map((s) => (s.t === "line" ? distToSeg(pick, s.a, s.b) : distToArc(pick, s)))); if (d < bd) { bd = d; best = i; } });
     const others = [...all.filter((o) => o.id !== e.id), ...parts.filter((_, i) => i !== best)];
     const res = trimEnt(parts[best], pick, others);
     return res && [...parts.filter((_, i) => i !== best), ...res];
@@ -73,7 +74,6 @@ export function trimEnt(e, pick, all) {
   }
   return null;
 }
-const distToLine = (p, s) => (s.t === "line" ? Math.abs(cross(sub(s.b, s.a), sub(p, s.a))) / (dist(s.a, s.b) || 1) + 0 : Infinity);
 
 export function extendEnt(e, pick, all) {
   const others = all.filter((o) => o.id !== e.id);
@@ -126,6 +126,29 @@ function offsetPoly(pts, closed, d) {
   return out;
 }
 
+// Offset of a polyline with arc pieces: every piece is shifted, then neighbours meet at their nearest intersection.
+function offsetArcPoly(e, d, side) {
+  const S = polySegs(e), near = (s) => (s.t === "line" ? distToSeg(side, s.a, s.b) : distToArc(side, s));
+  const k = S.reduce((b, s, i) => (near(s) < near(S[b]) ? i : b), 0), s0 = S[k];
+  const left = s0.t === "line" ? cross(sub(s0.p2, s0.p1), sub(side, s0.p1)) > 0 : dist(side, s0.c) < s0.r !== !!s0.cw, o = left ? d : -d;
+  const T = S.map((s) => {
+    if (s.t === "line") { const v = mul(perp(norm(sub(s.p2, s.p1))), o); return { ...s, p1: add(s.p1, v), p2: add(s.p2, v), a: add(s.a, v), b: add(s.b, v) }; }
+    const r = s.r + (s.cw ? o : -o);
+    return r > EPS ? { ...s, r, p1: polar(s.c, r, ang(s.c, s.p1)), p2: polar(s.c, r, ang(s.c, s.p2)) } : null;
+  });
+  if (T.some((t) => !t)) return null;
+  const whole = (s) => (s.t === "arc" ? { ...s, full: true } : s), n = T.length;
+  for (let i = 0; i < n; i++) {
+    const a = T[i], b = T[(i + 1) % n];
+    if ((!e.closed && i === n - 1) || dist(a.p2, b.p1) < 1e-7) continue;
+    const X = segInter(whole(a), whole(b), true, true), m = mul(add(a.p2, b.p1), 0.5);
+    if (!X.length) return null;
+    a.p2 = b.p1 = X.reduce((q, p) => (dist(p, m) < dist(q, m) ? p : q));
+  }
+  T.forEach((s) => { if (s.t === "arc") { s.a0 = ang(s.c, s.cw ? s.p2 : s.p1); s.a1 = ang(s.c, s.cw ? s.p1 : s.p2); } });
+  return { ...e, id: uid(), pts: [...T.map((s) => s.p1), ...(e.closed ? [] : [T[n - 1].p2])], bulges: T.map(bulgeOf) };
+}
+
 export function offsetEnt(e, d, side) {
   const n = { ...e, id: uid() };
   if (e.type === "line") {
@@ -140,6 +163,7 @@ export function offsetEnt(e, d, side) {
     const s = dist(side, e.c) > Math.max(e.rx, e.ry) * 0.9 ? 1 : -1;
     return e.rx + s * d > 0 && e.ry + s * d > 0 ? { ...n, rx: e.rx + s * d, ry: e.ry + s * d } : null;
   }
+  if (e.type === "polyline" && e.bulges?.some((b) => b)) return offsetArcPoly(e, d, side);
   if (e.type === "polyline" || e.type === "spline") {
     const pts = e.type === "spline" ? samplePts(e).slice(0, e.closed ? -1 : undefined) : e.pts;
     let bi = 0, bd = Infinity;
@@ -176,6 +200,68 @@ export function filletLines(e1, k1, e2, k2, r, ch) {
   return [{ ...e1, p1: far(e1, u1), p2: T1 }, { ...e2, p1: far(e2, u2), p2: T2 }, extra].filter(Boolean);
 }
 
+const inside = (s, p) => (s.t === "line" ? dot(sub(p, s.a), sub(s.b, s.a)) : 0);
+// Shortens (or lengthens) a line or arc to end at T, keeping the part that holds the picked point k. Circles stay whole.
+function trimTo(e, T, k) {
+  if (e.type === "circle") return e;
+  if (e.type === "line") { const s = { t: "line", a: e.p1, b: e.p2 }; return inside(s, k) > inside(s, T) ? { ...e, p1: T } : { ...e, p2: T }; }
+  const am = e.a0 + span(e.a0, e.a1) / 2, off = (p) => { const d = normA(ang(e.c, p) - am); return d > Math.PI ? d - TAU : d; };
+  return off(T) > off(k) ? { ...e, a1: ang(e.c, T) } : { ...e, a0: ang(e.c, T) };
+}
+// Fillet between any two of line, arc and circle; r = 0 brings them to a sharp corner.
+export function filletAny(e1, k1, e2, k2, r) {
+  if (e1.type === "line" && e2.type === "line") return filletLines(e1, k1, e2, k2, r);
+  const S = [e1, e2].map((e) => segs(e)[0]), whole = (s) => (s.t === "arc" ? { ...s, full: true } : s);
+  const best = (l, f) => (l.length ? l.reduce((a, b) => (f(b) < f(a) ? b : a)) : null);
+  if (!(r > 0)) {
+    const X = best(segInter(whole(S[0]), whole(S[1]), true, true), (p) => dist(p, k1) + dist(p, k2));
+    return X && [trimTo(e1, X, k1), trimTo(e2, X, k2)];
+  }
+  const foot = (s, c) => (s.t === "line" ? add(s.a, mul(sub(s.b, s.a), dot(sub(c, s.a), sub(s.b, s.a)) / dot(sub(s.b, s.a), sub(s.b, s.a)))) : null);
+  const offs = (s) => {
+    if (s.t === "line") { const n = mul(perp(norm(sub(s.b, s.a))), r); return [1, -1].map((g) => ({ t: "line", a: add(s.a, mul(n, g)), b: add(s.b, mul(n, g)) })); }
+    return [s.r + r, Math.abs(s.r - r)].filter((x) => x > EPS).map((x) => ({ t: "arc", c: s.c, r: x, a0: 0, a1: TAU, full: true }));
+  };
+  const touch = (s, c) => { if (s.t === "line") return foot(s, c); const d = norm(sub(c, s.c)); return add(s.c, mul(d, dist(c, s.c) < 1e-9 || (r > s.r && dist(c, s.c) < r) ? -s.r : s.r)); };
+  const cands = offs(S[0]).flatMap((a) => offs(S[1]).flatMap((b) => segInter(a, b, true, true))).map((c) => ({ c, T1: touch(S[0], c), T2: touch(S[1], c) }))
+    .filter((x) => Math.abs(dist(x.c, x.T1) - r) < 1e-6 && Math.abs(dist(x.c, x.T2) - r) < 1e-6 && dist(x.T1, x.T2) > 1e-9);
+  const f = best(cands, (x) => dist(x.T1, k1) + dist(x.T2, k2));
+  if (!f) return null;
+  let a0 = ang(f.c, f.T1), a1 = ang(f.c, f.T2);
+  if (span(a0, a1) > Math.PI) [a0, a1] = [a1, a0];
+  return [trimTo(e1, f.T1, k1), trimTo(e2, f.T2, k2), { ...base(e1), id: uid(), type: "arc", c: f.c, r, a0, a1 }];
+}
+
+// Rounds (r) or chamfers (ch) the given corners of a polyline; corners next to an arc or with too short sides stay as they are.
+export function filletPoly(e, corners, r, ch) {
+  const n = e.pts.length, S = polySegs(e), pts = [], bulges = [], used = S.map(() => 0);
+  let done = 0;
+  for (let i = 0; i < n; i++) {
+    const A = S[e.closed ? (i - 1 + n) % n : i - 1], B = S[i], P = e.pts[i];
+    let ok = corners.has(i) && A?.t === "line" && B?.t === "line", t = 0, th = 0;
+    const u1 = ok && norm(sub(A.p1, P)), u2 = ok && norm(sub(B.p2, P));
+    if (ok) {
+      th = Math.acos(Math.max(-1, Math.min(1, dot(u1, u2))));
+      ok = th > 1e-6 && Math.PI - th > 1e-6;
+      t = ch || r / Math.tan(th / 2);
+      const ia = S.indexOf(A);
+      ok = ok && t > 0 && used[ia] + t <= dist(A.p1, A.p2) + 1e-9 && used[i] + t <= dist(B.p1, B.p2) + 1e-9;
+      if (ok) { used[ia] += t; used[i] += t; }
+    }
+    if (!ok) { pts.push(P); bulges.push(B ? bulgeOf(B) : 0); continue; }
+    done++;
+    pts.push(add(P, mul(u1, t)), add(P, mul(u2, t)));
+    bulges.push(ch ? 0 : Math.tan((Math.PI - th) / 4) * Math.sign(cross(u2, u1)), 0);
+  }
+  return { ent: { ...e, pts, bulges }, done };
+}
+// Index of the corner shared by the picked pieces of one polyline, or null.
+export function sharedCorner(e, k1, k2) {
+  const S = polySegs(e), n = S.length, pick = (k) => S.reduce((b, s, i) => { const d = (q) => (q.t === "line" ? distToSeg(k, q.a, q.b) : distToArc(k, q)); return d(s) < d(S[b]) ? i : b; }, 0);
+  const [i, j] = [pick(k1), pick(k2)].sort((a, b) => a - b);
+  return j === i + 1 ? j : e.closed && i === 0 && j === n - 1 ? 0 : null;
+}
+
 export function breakEnt(e, p1, p2) {
   if (e.type === "line") {
     let [a, b] = [lineT(e, p1), lineT(e, p2)].sort((x, y) => x - y);
@@ -201,8 +287,9 @@ export function breakEnt(e, p1, p2) {
 const segOf = (e) => {
   if (e.type === "line") return [{ t: "line", p1: e.p1, p2: e.p2 }];
   if (e.type === "arc") return [{ t: "arc", c: e.c, r: e.r, a0: e.a0, a1: e.a1, p1: polar(e.c, e.r, e.a0), p2: polar(e.c, e.r, e.a1) }];
-  if (e.type === "polyline" || e.type === "spline") {
-    const p = e.type === "spline" ? samplePts(e) : e.closed ? [...e.pts, e.pts[0]] : e.pts, out = [];
+  if (e.type === "polyline") return polySegs(e).map((s) => (s.t === "line" ? { t: "line", p1: s.p1, p2: s.p2 } : { t: "arc", c: s.c, r: s.r, a0: s.a0, a1: s.a1, p1: s.p1, p2: s.p2 }));
+  if (e.type === "spline") {
+    const p = samplePts(e), out = [];
     for (let i = 0; i < p.length - 1; i++) out.push({ t: "line", p1: p[i], p2: p[i + 1] });
     return out;
   }
@@ -254,8 +341,8 @@ export function profilesFrom(ents) {
 export function closedLoops(ents) {
   const out = [], loose = [];
   for (const e of ents) {
-    if (isClosed(e)) out.push(samplePts(e));
-    else if (["line", "arc", "polyline", "spline"].includes(e.type)) loose.push(...segOf(e));
+    if (isClosed(e)) out.push(Object.assign(samplePts(e).slice(), { ids: [e.id] }));
+    else if (["line", "arc", "polyline", "spline"].includes(e.type)) loose.push(...segOf(e).map((s) => ({ ...s, id: e.id })));
   }
   for (const ch of chainSegments(loose)) {
     if (ch.length < 2 || dist(ch[0].p1, ch[ch.length - 1].p2) > 1e-4) continue;
@@ -270,18 +357,26 @@ export function closedLoops(ents) {
       }
     }
     pts.push(pts[0]);
-    out.push(pts);
+    out.push(Object.assign(pts, { ids: [...new Set(ch.map((s) => s.id))] }));
   }
   return out;
 }
 
+// Smallest closed area around a point: { loops, ids } with the islands inside it, or null.
+export function boundaryAt(pt, ents) {
+  const all = closedLoops(ents).map((pts) => ({ pts, ids: pts.ids, a: Math.abs(polyArea(pts)), b: bbox(pts) }));
+  const outer = all.filter((x) => pointInPoly(pt, x.pts)).sort((a, b) => a.a - b.a)[0];
+  if (!outer) return null;
+  const o = outer.b, holes = all.filter((x) => x !== outer && !pointInPoly(pt, x.pts) && x.b[0] >= o[0] && x.b[2] <= o[2] && x.b[1] >= o[1] && x.b[3] <= o[3] && pointInPoly(x.pts[0], outer.pts));
+  return { loops: [outer, ...holes].map((x) => x.pts.slice()), ids: [...new Set([outer, ...holes].flatMap((x) => x.ids))] };
+}
+
 export function joinEnts(ents) {
-  const lines = ents.filter((e) => e.type === "line" || e.type === "polyline");
-  const chains = chainSegments(lines.flatMap(segOf));
+  const chains = chainSegments(ents.filter((e) => ["line", "polyline", "arc"].includes(e.type)).flatMap(segOf));
   return chains.map((ch) => {
-    const pts = [ch[0].p1, ...ch.map((s) => s.p2)];
-    const closed = pts.length > 3 && dist(pts[0], pts[pts.length - 1]) < 1e-4;
-    return { ...base(ents[0]), id: uid(), type: "polyline", pts: closed ? pts.slice(0, -1) : pts, closed };
+    const pts = [ch[0].p1, ...ch.map((s) => s.p2)], closed = pts.length > 2 && dist(pts[0], pts[pts.length - 1]) < 1e-4;
+    const bulges = ch.map((s) => bulgeOf({ ...s, cw: s.t === "arc" && dist(polar(s.c, s.r, s.a0), s.p1) > 1e-3 }));
+    return { ...base(ents[0]), id: uid(), type: "polyline", pts: closed ? pts.slice(0, -1) : pts, closed, ...(bulges.some((b) => b) ? { bulges } : {}) };
   });
 }
 
