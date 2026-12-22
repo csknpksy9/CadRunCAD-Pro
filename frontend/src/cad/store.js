@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
-import { gctx } from "./geom";
+import { gctx, uid } from "./geom";
+import { idSet } from "./lookup";
 import { syncDims } from "./assoc";
 import { fieldValue } from "./fields";
 import { settle, paperDims, enter, activeLayout, activeVp, layoutsOf, autoViewport, layoutSheet } from "./spaces";
@@ -45,6 +46,7 @@ let state = {
   vports: 1, space: "model", lwDisplay: false,
   tabs: [{ id: "t1", name: "Çizim1" }], activeTab: "t1",
 };
+let look = [];
 const past = [], future = [];
 const subs = new Set();
 
@@ -52,6 +54,8 @@ export const getState = () => state;
 export function setState(patch) {
   state = { ...state, ...(typeof patch === "function" ? patch(state) : patch) };
   if (state.mode === "3d" && state.doc.space) state = { ...state, doc: enter(state.doc, null), selection: [] }; // solids are built from the model
+  const looks = [state.doc.styles, state.doc.dimstyles, state.doc.settings]; // sizes of texts and dimensions depend on these
+  if (looks.some((x, i) => x !== look[i])) { look = looks; gctx.look = (gctx.look || 0) + 1; }
   gctx.blocks = state.doc.blocks || {};
   gctx.styles = state.doc.styles || {}; gctx.dimstyles = state.doc.dimstyles || {}; gctx.stamp = state.doc; gctx.field = fieldValue;
   const sp = state.doc.space?.kind;
@@ -91,7 +95,7 @@ export function redo() {
 }
 export function resetDoc(doc) {
   past.length = 0; future.length = 0;
-  setState({ doc: { ...newDoc(), ...doc }, selection: [], selectedFeature: null, selectedBody: null, dirty: false });
+  setState({ doc: { ...newDoc(), ...doc }, selection: [], selectedFeature: null, selectedBody: null, dirty: false, opened: uid("d") });
 }
 
 export function log(t, k = "info") {
@@ -120,9 +124,11 @@ export const entColor = (doc, e) => (e.color && e.color !== "BYLAYER" ? e.color 
 export const selectable = () => state.doc.entities.filter((e) => { const l = layerOf(state.doc, e.layer); return !e.hid && layerShown(l) && !l.locked; });
 
 export function expandGroups(ids) {
-  const ents = state.doc.entities, set = new Set(ids);
-  const groups = new Set(ents.filter((e) => set.has(e.id) && e.group).map((e) => e.group));
-  if (groups.size) ents.forEach((e) => e.group && groups.has(e.group) && set.add(e.id));
+  const ents = state.doc.entities, own = idSet(ids);
+  const groups = new Set(ents.filter((e) => e.group && own.has(e.id)).map((e) => e.group));
+  if (!groups.size) return [...own];
+  const set = new Set(ids);
+  ents.forEach((e) => e.group && groups.has(e.group) && set.add(e.id));
   return [...set];
 }
 
@@ -133,7 +139,7 @@ export function switchTab(id) {
   parked[state.activeTab] = { doc: state.doc, past: [...past], future: [...future] };
   const p = parked[id] || { doc: newDoc(), past: [], future: [] };
   past.length = 0; future.length = 0; past.push(...p.past); future.push(...p.future);
-  setState({ doc: p.doc, activeTab: id, selection: [], tabs: state.tabs.map((t) => (t.id === state.activeTab ? { ...t, name: state.doc.name } : t)), zoomFit2d: Date.now() });
+  setState({ doc: p.doc, activeTab: id, selection: [], tabs: state.tabs.map((t) => (t.id === state.activeTab ? { ...t, name: state.doc.name } : t)), zoomFit2d: Date.now(), opened: id });
 }
 export function newTab() {
   const id = `t${Date.now().toString(36)}`, n = state.tabs.length + 1;

@@ -185,6 +185,7 @@ export const Viewport3D = () => {
     let raf;
     const loop = () => {
       raf = requestAnimationFrame(loop);
+      if (getState().mode !== "3d") return;
       controls.update();
       sun.position.copy(camera.position).add(new THREE.Vector3(50, 80, 120));
       renderer.render(scene, camera);
@@ -195,6 +196,7 @@ export const Viewport3D = () => {
     let last = {};
     const sync = () => {
       const s = getState();
+      if (s.mode !== "3d") return; // caught up with when the 3D view is opened
       if (s.bodies !== last.b || s.visual !== last.v || s.hlBodies !== last.h || s.selectedBody !== last.sb || s.selectedFeature !== last.sf || s.doc.features !== last.f) {
         const first = !last.b?.length && s.bodies.length;
         buildBodies();

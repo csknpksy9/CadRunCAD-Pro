@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { layerCounts } from "@/cad/lookup";
 import { useStore, setState, getState, resetDoc, log, runtime } from "@/cad/store";
 import { API, authHeaders, saveCloud } from "@/cad/io";
 import { commandNames } from "@/cad/engine";
@@ -64,7 +65,7 @@ const LayerDialog = () => {
                 <td className="px-2"><select value={l.ltype} data-testid={`layer-ltype-${l.name}`} onChange={(e) => upd(l.name, { ltype: e.target.value })} className="rounded border border-[#2F3746] bg-[#0F1217] text-[11px]">{ltypesOf(doc).map((t) => <option key={t}>{t}</option>)}</select></td>
                 <td className="px-2"><select value={l.lw || 0} data-testid={`layer-lw-${l.name}`} onChange={(e) => upd(l.name, { lw: +e.target.value })} className="rounded border border-[#2F3746] bg-[#0F1217] text-[11px]">{[0, 0.13, 0.18, 0.25, 0.35, 0.5, 0.7, 1, 1.4, 2].map((w) => <option key={w} value={w}>{w ? `${w} mm` : "Varsayılan"}</option>)}</select></td>
                 <td className="px-2"><input data-testid={`layer-tr-${l.name}`} defaultValue={l.tr || 0} onBlur={(e) => upd(l.name, { tr: Math.max(0, Math.min(90, +e.target.value || 0)) || undefined })} className="w-10 rounded border border-[#2F3746] bg-[#0F1217] px-1 text-[11px]" /></td>
-                <td className="px-2 font-mono text-[#8C97A7]">{doc.entities.filter((e) => e.layer === l.name).length}</td>
+                <td className="px-2 font-mono text-[#8C97A7]">{layerCounts(doc.entities).get(l.name) || 0}</td>
                 <td className="px-2"><button onClick={() => del(l.name)} data-testid={`layer-delete-${l.name}`} className="text-[#5E6877] hover:text-[#FF6B6B]"><Icon name="Trash2" size={13} /></button></td>
               </tr>
             ))}

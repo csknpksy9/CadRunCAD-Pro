@@ -1,4 +1,5 @@
 // Technical drawing commands: tolerances, datums, surface texture, welds, edges, threads, item numbers, section marks.
+import { idSet, entById } from "./lookup";
 import { register, run } from "./engine";
 import { getState, setState, setEntities, log, runtime } from "./store";
 import { uid, add, sub, mul, dot, dist, norm, perp, polar, segs, distToSeg, distToArc, gctx } from "./geom";
@@ -7,7 +8,7 @@ import { parseTol } from "./dims";
 import { fit } from "./iso286";
 
 const doc = () => getState().doc;
-const byId = (id) => doc().entities.find((e) => e.id === id);
+const byId = (id) => entById(doc().entities, id);
 const annoLayer = () => (doc().layers.find((l) => l.name === "Ölçü") ? "Ölçü" : doc().currentLayer);
 const opts = (s) => s.split(" ").map((x) => { const [key, label] = x.split(":"); return { key, label: label.replace(/_/g, " ") }; });
 const mk = (e) => ({ id: uid(), layer: doc().currentLayer, color: "BYLAYER", ...e });
@@ -81,7 +82,7 @@ register("DIMTOL", function* () {
     tol = parseTol(k === "S" ? `±${s.replace(/^±/, "")}` : k === "L" ? `lim ${s}` : s);
     if (!tol || (k === "G" && tol.t !== "fit")) return log(`Tolerans anlaşılamadı: "${s}"`, "err");
   }
-  setEntities((l) => l.map((e) => (ids.includes(e.id) ? { ...e, tol: tol || undefined } : e)));
+  setEntities((l) => l.map((e) => (idSet(ids).has(e.id) ? { ...e, tol: tol || undefined } : e)));
   setState({ selection: [] });
   log(`${ids.length} ölçüye tolerans ${tol ? "verildi" : "kaldırıldı"}`, "result");
 }, { alias: ["DTOL", "TOLERANS"] });

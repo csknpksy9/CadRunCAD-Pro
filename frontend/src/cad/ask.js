@@ -2,9 +2,10 @@
 import { getState, setEntities, commit } from "./store";
 import { uid, fmt, rad, ang, dist } from "./geom";
 import { ucs } from "./engine";
+import { entById } from "./lookup";
 
 export const doc = () => getState().doc;
-export const byId = (id) => doc().entities.find((e) => e.id === id);
+export const byId = (id) => entById(doc().entities, id);
 export const mk = (e) => {
   const d = doc(), o = { id: uid(), layer: d.currentLayer, color: d.curColor || "BYLAYER", ...e };
   if (d.curLtype && d.curLtype !== "BYLAYER" && !o.ltype) o.ltype = d.curLtype;

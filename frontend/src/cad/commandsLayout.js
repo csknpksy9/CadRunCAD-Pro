@@ -1,4 +1,5 @@
 // Layouts, viewports, views, zoom, user coordinate systems and object visibility.
+import { idSet } from "./lookup";
 import { register, ucs } from "./engine";
 import { getState, setState, log, runtime, goSpace, commit } from "./store";
 import { layoutsOf, layoutSheet, activeLayout, activeVp, modelEnts, patchVp, vpToPaper, vpToModel, autoViewport } from "./spaces";
@@ -207,7 +208,7 @@ register("UNITS", function* () {
 
 // ---------- hiding objects ----------
 const hide = (test) => setDoc((d) => ({ entities: d.entities.map((e) => (test(e) ? { ...e, hid: true } : e)) }));
-register("HIDEOBJECTS", function* () { const ids = yield* sel(); if (ids) { hide((e) => ids.includes(e.id)); setState({ selection: [] }); } }, { alias: ["GIZLE"] });
-register("ISOLATEOBJECTS", function* () { const ids = yield* sel(); if (ids) { hide((e) => !ids.includes(e.id)); setState({ selection: [] }); log("UNISOLATEOBJECTS ile geri alınır"); } }, { alias: ["ISOLATE", "YALIT"] });
+register("HIDEOBJECTS", function* () { const ids = yield* sel(); if (ids) { hide((e) => idSet(ids).has(e.id)); setState({ selection: [] }); } }, { alias: ["GIZLE"] });
+register("ISOLATEOBJECTS", function* () { const ids = yield* sel(); if (ids) { hide((e) => !idSet(ids).has(e.id)); setState({ selection: [] }); log("UNISOLATEOBJECTS ile geri alınır"); } }, { alias: ["ISOLATE", "YALIT"] });
 register("UNISOLATEOBJECTS", () => setDoc((d) => ({ entities: d.entities.map(({ hid, ...e }) => e) })), { alias: ["UNHIDE", "UNISOLATE", "GOSTER"] });
 

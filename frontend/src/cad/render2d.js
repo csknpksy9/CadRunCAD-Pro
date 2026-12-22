@@ -1,3 +1,4 @@
+import { around } from "./lookup";
 import { boxOf, styleOf, imageCorners, polar, perp, norm, sub, add, mul, gctx, samplePts, arcPts, TAU, expandInsert, tableLines, tableTexts, hatchLines, polySegs, eff } from "./geom";
 import { annoGeom, arrowPoly } from "./symbols";
 import { gripsOf } from "./grips";
@@ -130,6 +131,15 @@ function hatch(ctx, v, e, color) {
   ctx.stroke();
 }
 
+// On the screen an object smaller than a pixel is a dot; true when it was drawn that way
+export function drawSmall(ctx, v, doc, e) {
+  if (renderOpts.paper || ["xline", "ray", "point"].includes(e.type)) return false;
+  const q = boxOf(e);
+  if ((q[2] - q[0]) * v.scale >= 1 || (q[3] - q[1]) * v.scale >= 1) return false;
+  const [x, y] = v.toS([q[0], q[1]]);
+  ctx.fillStyle = "#8C97A7"; ctx.fillRect(x, y, 1, 1);
+  return true;
+}
 // The view of paper v as seen in the model through a viewport
 export const viewThrough = (v, vp) => ({ scale: v.scale * vp.scale, cx: vp.vc[0], cy: vp.vc[1], w: v.w, h: v.h, toS: (p) => v.toS(vpToPaper(vp, p)), toW: (x, y) => vpToModel(vp, v.toW(x, y)) });
 function viewport(ctx, v, doc, e, color, opt) {
@@ -138,7 +148,7 @@ function viewport(ctx, v, doc, e, color, opt) {
     ctx.save(); outline(); ctx.clip();
     gctx.anno = 1 / e.scale;
     const B = vpOutline(e).map((p) => vpToModel(e, p)), X = B.map((p) => p[0]), Y = B.map((p) => p[1]), win = [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)];
-    try { for (const m of modelEnts(doc)) { const l = layerOf(doc, m.layer); if (layerShown(l) && !hidden.has(l.name) && !(renderOpts.paper && l.plot === false) && inWindow(m, win)) drawEntity(ctx, vv, doc, m); } } finally { gctx.anno = keep; ctx.restore(); }
+    try { for (const m of around(modelEnts(doc), win)) { const l = layerOf(doc, m.layer); if (layerShown(l) && !hidden.has(l.name) && !(renderOpts.paper && l.plot === false) && inWindow(m, win)) drawSmall(ctx, vv, doc, m) || drawEntity(ctx, vv, doc, m); } } finally { gctx.anno = keep; ctx.restore(); }
   }
   if (renderOpts.paper) return;
   ctx.strokeStyle = opt.color || (opt.active ? "#0A84FF" : color === "#000000" ? "#8C97A7" : color); ctx.lineWidth = opt.active ? 3 : opt.width || 1; ctx.setLineDash(opt.dash || []);
