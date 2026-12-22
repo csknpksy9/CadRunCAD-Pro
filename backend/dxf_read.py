@@ -4,6 +4,7 @@ Files written by dxf_write carry our own data beside the objects; it is used aga
 """
 import json
 import math
+import re
 
 import ezdxf
 import ezdxf.path
@@ -21,6 +22,10 @@ LOST = {
     "3DSOLID": "3B katı", "BODY": "3B gövde", "REGION": "bölge", "SURFACE": "yüzey", "OLE2FRAME": "gömülü OLE nesnesi", "IMAGE": "resim", "PDFUNDERLAY": "PDF altlığı",
     "DWFUNDERLAY": "DWF altlığı", "DGNUNDERLAY": "DGN altlığı", "LIGHT": "ışık", "ACAD_PROXY_ENTITY": "başka bir programın özel nesnesi", "TOLERANCE": "geometrik tolerans",
 }
+
+
+# formatting inside an MTEXT that our text can hold as well (see frontend/src/cad/richtext.js)
+CODES = re.compile(r"(?<!\\)(?:\\\\)*\\[LOKHWQTCcfFS]")
 
 
 def S(s):
@@ -310,15 +315,17 @@ class Reader:
     def r_MTEXT(self, e, b, own):
         self.style(e.dxf.get("style", "Standard"), b)
         text = S(e.plain_text()).replace("\t", "    ")
+        raw = S(e.text).replace("\\P", "\n").replace("^I", "    ").replace("^J", "\n").replace("^M", "").replace("^ ", "^")
+        rich = bool(CODES.search(raw))
         h, at = e.dxf.get("char_height", 2.5), e.dxf.get("attachment_point", 1)
         rot = math.radians(e.get_rotation())
         rows = text.split("\n")
         width = e.dxf.get("width", 0) or 0
-        x = {**b, "type": "text", "p": [0, 0], "h": h, "rot": rot, "text": text}
+        x = {**b, "type": "text", "p": [0, 0], "h": h, "rot": rot, "text": raw if rich else text, **({"rich": True} if rich else {})}
         col = (at - 1) % 3
         if col:
             x["align"] = ("center", "right")[col - 1]
-        if width > h and any(len(r) * h * 0.6 > width for r in rows):
+        if width > h and (rich or any(len(r) * h * 0.6 > width for r in rows)):
             x["wrap"] = width
         # the client counts the wrapped rows, so the attachment row travels along
         c, s = math.cos(rot), math.sin(rot)

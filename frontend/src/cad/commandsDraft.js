@@ -13,6 +13,7 @@ import { reversePts } from "./commands2dx";
 import { textWidth } from "./font";
 import { ltypesOf } from "./render2d";
 import { calc } from "./calc";
+import { escapeRich } from "./richtext";
 import { pack } from "./spaces";
 import { doc, byId, mk, addEnts, replace, setDoc, setSettings, opts, pt, ptOr, sel, ent, num, gap, angle, txt, pick, yes } from "./ask";
 
@@ -423,7 +424,7 @@ register("IMAGEPLACE", function* () {
 register("TXT2MTXT", function* () {
   const ids = yield* sel("Tek satırlık metinleri seçin"), T = ids?.map(byId).filter((e) => e.type === "text").sort((a, b) => b.p[1] - a.p[1] || a.p[0] - b.p[0]);
   if (!T?.length) return;
-  setEntities((l) => [...l.filter((e) => !T.includes(e)), { ...T[0], id: uid(), text: T.map((t) => t.text).join("\n") }]); done();
+  setEntities((l) => [...l.filter((e) => !T.includes(e)), { ...T[0], id: uid(), ...(T.some((t) => t.rich) ? { rich: true } : {}), text: T.map((t) => (T.some((x) => x.rich) && !t.rich ? escapeRich(t.text) : t.text)).join("\n") }]); done();
 }, {});
 register("TCOUNT", function* () {
   const ids = yield* sel("Numaralandırılacak metinleri seçin"); if (!ids) return;
@@ -435,7 +436,7 @@ register("TCASE", function* () {
   const ids = yield* sel("Metinleri seçin"), o = ids && (yield* pick("Harfler", "U:BÜYÜK L:küçük T:Baş_Harfler S:Cümle_düzeni", "U"));
   if (!o) return;
   const up = (s) => s.toLocaleUpperCase("tr-TR"), lo = (s) => s.toLocaleLowerCase("tr-TR"), f = { U: up, L: lo, T: (s) => lo(s).replace(/(^|\s)(\S)/g, (_, a, b) => a + up(b)), S: (s) => lo(s).replace(/(^\s*|[.!?]\s+)(\S)/g, (_, a, b) => a + up(b)) }[o];
-  replace(Object.fromEntries(ids.map(byId).filter((e) => e.type === "text" || e.type === "leader").map((e) => [e.id, { ...e, text: f(String(e.text)) }]))); done();
+  replace(Object.fromEntries(ids.map(byId).filter((e) => e.type === "text" || e.type === "leader").map((e) => [e.id, { ...e, text: e.rich ? String(e.text).split(/(\\[HWQTACcfFSp][^;]*;|\\.)/).map((x, i) => (i % 2 ? x : f(x))).join("") : f(String(e.text)) }]))); done();
 }, {});
 register("ARCTEXT", function* () {
   const r = yield* ent("Yay veya daire seçin"), e = r?.e && pieceAt(r.e, r.p);

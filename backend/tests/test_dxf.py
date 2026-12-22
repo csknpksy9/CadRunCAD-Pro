@@ -100,7 +100,7 @@ def test_foreign_drawing(tmp_path):
     pat, solid = by["hatch"]
     assert pat["pattern"] == "ANSI37" and len(pat["pat"]) == 2 and len(pat["loops"][0]) > 10 and solid["loops"][0][2] == [1, 1]
     m, t = by["text"]
-    assert m["text"] == "Başlık\nikinci" and m["vat"] == 1 and m["align"] == "center"
+    assert m["text"] == "{\\H1.5x;Başlık}\nikinci" and m["rich"] and m["vat"] == 1 and m["align"] == "center"
     assert t["p"] == pytest.approx([7, 5.5])
     assert by["leader"][0]["pts"][2] == [8, 5]
     assert by["ellipse"][0]["t1"] == pytest.approx(math.pi)

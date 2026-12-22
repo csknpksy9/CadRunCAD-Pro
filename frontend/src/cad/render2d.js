@@ -1,5 +1,5 @@
 import { around } from "./lookup";
-import { boxOf, styleOf, imageCorners, polar, perp, norm, sub, add, mul, gctx, samplePts, arcPts, TAU, expandInsert, tableLines, tableTexts, hatchLines, polySegs, eff } from "./geom";
+import { richOf, boxOf, styleOf, imageCorners, polar, perp, norm, sub, add, mul, gctx, samplePts, arcPts, TAU, expandInsert, tableLines, tableTexts, hatchLines, polySegs, eff } from "./geom";
 import { annoGeom, arrowPoly } from "./symbols";
 import { gripsOf } from "./grips";
 import { entColor, layerOf, layerShown, runtime } from "./store";
@@ -47,6 +47,7 @@ function path(ctx, v, pts) {
 function text(ctx, v, p, s, h, rot, align = "left", { font = FONT, wf = 1, ob = 0 } = {}) {
   const px = h * v.scale;
   if (px < 2 && !renderOpts.paper) return;
+  need(font);
   const [x, y] = v.toS(p);
   ctx.save();
   ctx.translate(x, y);
@@ -56,6 +57,36 @@ function text(ctx, v, p, s, h, rot, align = "left", { font = FONT, wf = 1, ob = 
   ctx.textAlign = align;
   ctx.textBaseline = "alphabetic";
   String(s).split("\n").forEach((l, i) => ctx.fillText(l, 0, i * px * 1.4));
+  ctx.restore();
+}
+
+// A lettering font is fetched when it is first needed; texts are measured and drawn again once it is there
+const asked = new Set([FONT]);
+function need(font) {
+  if (asked.has(font) || typeof document === "undefined" || !document.fonts?.load) return;
+  asked.add(font);
+  document.fonts.load(`20px "${font}"`).then(() => { gctx.look = (gctx.look || 0) + 1; runtime.view2d?.refresh?.(); }).catch(() => {});
+}
+// A paragraph with formatting inside it
+function rich(ctx, v, e, color) {
+  if (e.h * v.scale < 2 && !renderOpts.paper) return;
+  const { runs, strokes } = richOf(e), k = v.scale, [x, y] = v.toS(e.p), tint = (c) => (!c || (renderOpts.paper && renderOpts.mono) ? color : (renderOpts.paper || renderOpts.sheet) && c === "#ffffff" ? "#000000" : c);
+  ctx.save();
+  ctx.translate(x, y); ctx.rotate(-(e.rot || 0));
+  ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+  for (const r of runs) {
+    need(r.font);
+    ctx.save();
+    ctx.translate(r.x * k, r.y * k);
+    if (r.wf !== 1 || r.ob) ctx.transform(r.wf, 0, -Math.tan(r.ob), 1, 0, 0);
+    ctx.font = `${(r.h * k) / (FONTS[r.font]?.cap || CAP)}px ${r.font === FONT ? FONT : `"${r.font}"`}, sans-serif`;
+    ctx.fillStyle = tint(r.color);
+    ctx.fillText(r.s, 0, 0);
+    if (r.bold) for (const d of [0.03, 0.06]) ctx.fillText(r.s, (d * r.h * k) / r.wf, 0); // the lettering has no bold cut, so it is struck again beside itself
+    ctx.restore();
+  }
+  ctx.setLineDash([]);
+  for (const s of strokes) { ctx.strokeStyle = tint(s.color); ctx.lineWidth = Math.max(renderOpts.paper ? 0 : 1, s.w * k); ctx.beginPath(); ctx.moveTo(s.x0 * k, s.y0 * k); ctx.lineTo(s.x1 * k, s.y1 * k); ctx.stroke(); }
   ctx.restore();
 }
 
@@ -196,7 +227,7 @@ export function drawEntity(ctx, v, doc, ent, opt = {}) {
       ctx.beginPath(); ctx.moveTo(x - 4 * u, y); ctx.lineTo(x + 4 * u, y); ctx.moveTo(x, y - 4 * u); ctx.lineTo(x, y + 4 * u); ctx.stroke();
       break;
     }
-    case "text": text(ctx, v, e.p, e.text, e.h, e.rot, e.align || "left", styleOf(e)); break;
+    case "text": if (e.rich) rich(ctx, v, e, color); else text(ctx, v, e.p, e.text, e.h, e.rot, e.align || "left", styleOf(e)); break;
     case "attdef": if (!renderOpts.paper) text(ctx, v, e.p, e.tag, e.h, e.rot, e.align || "left", styleOf(e)); break;
     case "image": image(ctx, v, e, opt); break;
     case "wipeout": {
