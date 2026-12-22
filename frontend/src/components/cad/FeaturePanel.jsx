@@ -109,6 +109,7 @@ const PartRows = ({ f }) => {
     <>
       <Row k="Parça"><NumIn testid="part-name" value={p.name} onChange={(v) => renamePart(f.params.part, v)} /></Row>
       <Row k="Adet">{n}</Row>
+      {p.conf?.rows.length > 1 && <Row k="Çeşit"><select data-testid="part-variant" value={f.params.cfg || ""} onChange={(e) => patch(f.id, (q) => { const { cfg, ...r } = q; return e.target.value ? { ...r, cfg: e.target.value } : r; })} className={inCls}><option value="">Parçada açık olan ({p.conf.rows.find((r) => r.id === p.conf.on)?.name})</option>{p.conf.rows.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></Row>}
       <Row k="Renk"><input type="color" data-testid="part-color" value={partColor(doc, f.params.part)} onChange={(e) => paintPart(f.params.part, e.target.value)} className="h-5 w-7 cursor-pointer border-0 bg-transparent" /></Row>
       <Row k=""><button data-testid="part-open" onClick={() => enterPart(f.params.part)} className="rounded border border-[#5AB0FF]/50 px-2 py-0.5 text-[11px] text-[#5AB0FF] hover:bg-[#5AB0FF]/15">Parçayı aç</button></Row>
       {free?.has(f.id) && <Row k="Hareket"><span data-testid="part-freedom">{f.params.fixed ? "Sabit" : free.get(f.id) ? `${free.get(f.id)} yönde serbest` : "Tam yerleşmiş"}</span></Row>}

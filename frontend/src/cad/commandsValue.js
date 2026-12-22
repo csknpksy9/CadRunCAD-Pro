@@ -1,4 +1,5 @@
 // Editing the value of a dimension, or a size of a selected shape, right on the drawing: the geometry takes the new size.
+import { renameInConfs } from "./configs";
 import { mapFeatures } from "./parts";
 import { getState, setState, log, commit, layerOf, runtime } from "./store";
 import { register, submitText, resolveName, isActive } from "./engine";
@@ -34,7 +35,7 @@ export function setPar(d, raw) {
   const next = { ...mapFeatures(cur, (F) => rewrite(here ? F : F.map((f) => (f.params.ents?.some((e) => e.id === d.id) ? { ...f, params: { ...f.params, ents: f.params.ents.map(own) } } : f)), re)), params: cur.params?.map((p) => ({ ...p, expr: re(p.expr) })), entities: cur.entities.map((e) => (e.id === d.id ? own(e) : e.par ? { ...e, par: { ...e.par, expr: re(e.par.expr) } } : e)) };
   const v = valuesOf(next)[name.toLowerCase()];
   if (v == null) return bad(`"${expr}" hesaplanamıyor`);
-  const err = commit(() => next);
+  const err = commit(() => (old ? renameInConfs(next, old, name) : next));
   if (!err) log(`${name} = ${expr}${String(+v.toFixed(6)) === String(expr).replace(",", ".") ? "" : ` = ${num(v, 4)}`}`, "result");
   return err;
 }

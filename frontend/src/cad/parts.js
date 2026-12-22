@@ -45,12 +45,12 @@ export function usedParts(features, parts, seen = new Set()) {
 // Whether placing part `id` in what is open would put something inside itself
 export const wouldLoop = (doc, id) => { const open = []; for (let u = doc; u?.part; u = u.up) open.push(u.part); return open.includes(id) || [...usedParts(doc.parts[id].features, doc.parts)].some((x) => open.includes(x)); };
 
-// How often each part is in the assembly, counting what is inside assemblies: [{ id, n }] of parts that are no assembly themselves
+// How often each part is in the assembly, counting what is inside assemblies: [{ id, n, cfg? }] of parts that are no assembly themselves
 export function countParts(doc) {
   const d = closeParts(doc), n = new Map();
-  const walk = (features) => { for (const f of features) { const p = isComponent(f) && !f.suppressed && d.parts[f.params.part]; if (!p) continue; if (p.features.some(isComponent)) walk(p.features); else n.set(f.params.part, (n.get(f.params.part) || 0) + 1); } };
+  const walk = (features) => { for (const f of features) { const p = isComponent(f) && !f.suppressed && d.parts[f.params.part]; if (!p) continue; if (p.features.some(isComponent)) walk(p.features); else { const k = `${f.params.part}@${f.params.cfg && f.params.cfg !== p.conf?.on ? f.params.cfg : ""}`; n.set(k, (n.get(k) || 0) + 1); } } };
   walk(d.features);
-  return [...n].map(([id, k]) => ({ id, n: k }));
+  return [...n].map(([k, count]) => { const [id, cfg] = k.split("@"); return { id, n: count, ...(cfg ? { cfg } : {}) }; });
 }
 const TINT = ["#9aa9bd", "#c9a46a", "#7fb0a0", "#b08cb8", "#8aa7d8", "#c98a7a", "#a3b56f", "#8f9aa8"];
 export const partColor = (doc, id) => doc.parts?.[id]?.color || TINT[Math.max(0, Object.keys(doc.parts || {}).indexOf(id)) % TINT.length];
@@ -64,10 +64,10 @@ function swapIds(v, map, key) {
   return v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [map.get(k) || k, swapIds(x, map, k)])) : v;
 }
 // The same feature lists, constraints and materials under ids of their own, so that a file can be brought in twice.
-export function freshIds({ features, parts = {}, cons = [], mats = {} }, uid) {
+export function freshIds({ features, parts = {}, cons = [], mats = {}, conf }, uid) {
   const map = new Map(), all = [...features, ...Object.values(parts).flatMap((p) => p.features)];
   for (const id of Object.keys(parts)) map.set(id, uid("p"));
   for (const f of all) { map.set(f.id, uid("f")); (f.params.ents || []).forEach((e) => map.set(e.id, uid())); }
   const ents = new Set(all.flatMap((f) => (f.params.ents || []).map((e) => e.id)));
-  return { features: swapIds(features, map), parts: swapIds(parts, map), mats: swapIds(mats, map), cons: cons.filter((c) => c.a.every((r) => ents.has(r[0]))).map((c) => ({ ...swapIds(c, map), id: uid("k") })) };
+  return { features: swapIds(features, map), parts: swapIds(parts, map), mats: swapIds(mats, map), ...(conf ? { conf: swapIds(conf, map) } : {}), cons: cons.filter((c) => c.a.every((r) => ents.has(r[0]))).map((c) => ({ ...swapIds(c, map), id: uid("k") })) };
 }

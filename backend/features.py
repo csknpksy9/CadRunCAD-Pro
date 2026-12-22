@@ -20,6 +20,8 @@ from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Vec
 import assembly
 import drawing2d
 import shaping
+import sheet
+import surfaces
 from kernel import (
     STD, Body, Frame, Lost, axis_of, boolean, carry, edges_of_face, face_frame, find_edge, find_face, listed, middle,
     mirroring, rotation, solid, transformed, translation, vec,
@@ -89,7 +91,7 @@ class State:
             if targets[0] not in self.bodies:
                 raise ValueError("Hedef gövde bulunamadı")
         else:
-            targets = [b for b, x in self.bodies.items() if any(touching(x, t, op == "add") for t in tools)]
+            targets = [b for b, x in self.bodies.items() if x.cq().Solids() and any(touching(x, t, op == "add") for t in tools)]
         if op == "add":
             if not targets:
                 self.bodies[fid] = tools[0] if len(tools) == 1 else boolean("add", tools[0], tools[1:], fid)
@@ -507,6 +509,8 @@ def make_extrude(st, fid, p):
     taper = num(p, "taper")
     start = lo if s > 0 else hi
     v = fr.n * ((hi - lo) * (1 if s > 0 else -1))
+    if op == "surf":
+        return surfaces.extruded(st, fid, sk, start, v)
     if num(p, "thin") > 0:
         return st.apply(fid, thin_walls(sk, start, v, num(p, "thin"), p.get("side", "mid"), fid), op, p.get("target"))
     only = p.get("areas")
@@ -555,6 +559,8 @@ def sketch_axis(st, sk, sid, ref):
 def make_revolve(st, fid, p):
     sk, ang = st.sketch(p["sketch"]), num(p, "angle", 360)
     o, d = sketch_axis(st, sk, p["sketch"], p.get("axis"))
+    if p.get("op") == "surf":
+        return surfaces.revolved(st, fid, sk, gp_Ax1(o.toPnt(), d.toDir()), -ang if p.get("flip") else ang)
     regs = regions(sk, 0.0, p.get("areas"))
     fr = sk["frame"]
     if abs(d.dot(fr.n)) > 1e-6 or abs((o - fr.o).dot(fr.n)) > 1e-4:
@@ -603,12 +609,18 @@ def make_sweep(st, fid, p):
         sk = st.sketch(p["sketch"])
     fr, parts = sk["frame"], []
 
-    def pipe(w):
-        b = BRepOffsetAPI_MakePipeShell(path.wrapped)
+    def mode(b):
         if coil:
             b.SetMode(coil["axis"].toDir())
         else:
             b.SetMode(bool(p.get("frenet")))
+
+    if p.get("op") == "surf":
+        return surfaces.piped(st, fid, sk, path, mode)
+
+    def pipe(w):
+        b = BRepOffsetAPI_MakePipeShell(path.wrapped)
+        mode(b)
         b.SetTransitionMode(BRepBuilderAPI_RightCorner)
         b.Add(w.wrapped, False, False)
         b.Build()
@@ -625,6 +637,8 @@ def make_sweep(st, fid, p):
 
 
 def make_loft(st, fid, p):
+    if p.get("op") == "surf" or p.get("guides"):
+        return surfaces.loft(st, fid, p, p.get("op", "add"))
     ids = p.get("sketches") or []
     if len(ids) < 2:
         raise ValueError("Loft için en az iki taslak gerekir")
@@ -1010,6 +1024,8 @@ MAKERS = {
     "linear": make_linear, "circular": make_circular, "mirror": make_mirror,
     "moveface": make_moveface, "delface": make_delface, "rib": make_rib, "helix": make_helix, "split": make_split, "scale": make_scale,
     "curvepat": make_curvepat, "pointpat": make_pointpat,
+    "patch": surfaces.make_patch, "offsurf": surfaces.make_offsurf, "knit": surfaces.make_knit, "trim": surfaces.make_trim, "thicken": surfaces.make_thicken,
+    "smbase": sheet.make_base, "smflange": sheet.make_flange, "smflat": sheet.make_flat,
     "component": assembly.make_component, "mate": assembly.make_mate,
 }
 

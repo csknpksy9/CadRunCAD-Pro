@@ -7,6 +7,7 @@ import { addFeature } from "./commands3d";
 import { MATERIALS } from "./featuredefs";
 import { closePart, countParts, everyFeature, freshIds, isAssembly, isComponent, mapFeatures, openPart, usedParts, wouldLoop } from "./parts";
 import { namesOf, payload, rewrite } from "./solid";
+import { renameInConfs } from "./configs";
 import { isPar, swapName, usedNames } from "./constrain";
 import { outOfSpace, pack } from "./spaces";
 import { MATES, ONE, inverse, kindsFor, motion, moveBy, mul, placesOf, proposal, turnBy } from "./mates";
@@ -23,7 +24,8 @@ const shown = (more = {}) => setState({ selectedFeature: null, selectedBody: nul
 // Everything that was modelled so far becomes the first part, fixed where it is.
 function toAssembly(d, name) {
   const pid = uid("p"), cid = uid("f");
-  return { ...d, parts: { ...d.parts, [pid]: { name: fresh(d, name), features: d.features } }, rollback: null, features: [{ id: cid, type: "component", name: fresh(d, name), params: { part: pid, m: ONE, fixed: 1 }, suppressed: false }] };
+  const { conf, ...rest } = d;
+  return { ...rest, parts: { ...d.parts, [pid]: { name: fresh(d, name), features: d.features, ...(conf ? { conf } : {}) } }, rollback: null, features: [{ id: cid, type: "component", name: fresh(d, name), params: { part: pid, m: ONE, fixed: 1 }, suppressed: false }] };
 }
 const loosePart = (d) => !isAssembly(d) && d.features.length > 0;
 register("ASSEMBLY", function* () {
@@ -123,10 +125,11 @@ export function asPart(d, data, name) {
   const mine = new Set(own.map((n) => n.toLowerCase())), out = Object.keys(vals).filter((n) => !mine.has(n)); // sizes of its 2D drawing stay behind as numbers
   const re = (x) => [...swaps].reduce((s, [a, b]) => swapName(s, a, `${b}`), out.reduce((s, n) => (vals[n] == null ? s : swapName(s, n, String(+vals[n].toFixed(6)))), x));
   const fix = (F) => rewrite(F, re).map((f) => { const { link, ...p } = f.params; return { ...f, params: p.ents ? { ...p, ents: p.ents.map((e) => (isPar(e) && swaps.has(e.par.name.toLowerCase()) ? { ...e, par: { ...e.par, name: swaps.get(e.par.name.toLowerCase()) } } : e)) } : p }; });
-  const got = freshIds({ features: fix(src.features || []), parts: Object.fromEntries(Object.entries(src.parts || {}).map(([k, p]) => [k, { ...p, features: fix(p.features) }])), cons: src.cons, mats: src.mats }, uid);
+  const table = (q) => [...swaps].reduce((x, [a, b]) => renameInConfs({ conf: x }, a, b).conf, q);
+  const got = freshIds({ features: fix(src.features || []), parts: Object.fromEntries(Object.entries(src.parts || {}).map(([k, p]) => [k, { ...p, features: fix(p.features), ...(p.conf ? { conf: table(p.conf) } : {}) }])), ...(src.conf ? { conf: table(src.conf) } : {}), cons: src.cons, mats: src.mats }, uid);
   const id = uid("p"), parts = { ...d.parts };
   for (const [k, p] of Object.entries(got.parts)) parts[k] = { ...p, name: fresh({ parts }, p.name) };
-  parts[id] = { name: fresh({ parts }, name), features: got.features };
+  parts[id] = { name: fresh({ parts }, name), features: got.features, ...(got.conf ? { conf: got.conf } : {}) };
   return { id, doc: { ...d, parts, cons: [...(d.cons || []), ...got.cons], mats: { ...d.mats, ...got.mats }, params: [...(d.params || []), ...(src.params || []).map((p) => ({ ...p, name: swaps.get(p.name.toLowerCase()) || p.name, expr: re(p.expr) }))] } };
 }
 // An assembly read from a file: { parts: { id: { name, color, features } }, components: [feature] }
@@ -258,10 +261,11 @@ register("EXPLODEVIEW", function* () {
 
 // Rows for the parts list: name, count, material and mass (g) of one piece
 export function billOf(d, bodies) {
-  const src = new Map(bodies.map((b) => [b.src, b]));
-  return countParts(d).map(({ id, n }) => {
-    const p = d.parts[id], own = p.features.filter((f) => src.has(f.id)), mats = [...new Set(own.map((f) => d.mats?.[f.id]).filter(Boolean))], known = own.length && own.every((f) => MATERIALS[d.mats?.[f.id]]);
-    return { id, name: p.name, n, material: mats.join(", "), mass: known ? own.reduce((s, f) => s + (src.get(f.id).volume * MATERIALS[d.mats[f.id]]) / 1000, 0) : null };
+  const all = new Map(bodies.map((b) => [b.src, b]));
+  return countParts(d).map(({ id, n, cfg }) => {
+    const p = d.parts[id], c = d.features.find((f) => isComponent(f) && f.params.part === id && (f.params.cfg || p.conf?.on) === (cfg || p.conf?.on)), mine = c && bodies.filter((b) => b.id.split("/")[0] === c.id), src = mine?.length ? new Map(mine.map((b) => [b.src, b])) : all, row = p.conf?.rows.find((r) => r.id === (cfg || p.conf.on));
+    const own = p.features.filter((f) => src.has(f.id)), mats = [...new Set(own.map((f) => d.mats?.[f.id]).filter(Boolean))], known = own.length && own.every((f) => MATERIALS[d.mats?.[f.id]]);
+    return { id, name: row && p.conf.rows.length > 1 ? `${p.name} (${row.name})` : p.name, n, material: mats.join(", "), mass: known ? own.reduce((s, f) => s + (src.get(f.id).volume * MATERIALS[d.mats[f.id]]) / 1000, 0) : null };
   });
 }
 register("ASMLIST", () => {

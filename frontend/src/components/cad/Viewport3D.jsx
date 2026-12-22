@@ -128,7 +128,8 @@ export const Viewport3D = () => {
         const k = q.flip ? -1 : 1, n = new THREE.Vector3(...q.F.n).multiplyScalar(k), at = new THREE.Vector3(...fromFrame(q.F, 0, 0, q.d));
         cut = new THREE.Plane(n.clone().negate(), n.dot(at));
         const planes = [cut], pass = (side, op) => new THREE.MeshBasicMaterial({ side, clippingPlanes: planes, colorWrite: false, depthWrite: false, depthTest: false, stencilWrite: true, stencilFunc: THREE.AlwaysStencilFunc, stencilFail: op, stencilZFail: op, stencilZPass: op });
-        for (const m of bodiesG.children) if (m.isMesh) for (const [side, op] of [[THREE.BackSide, THREE.IncrementWrapStencilOp], [THREE.FrontSide, THREE.DecrementWrapStencilOp]]) { const x = new THREE.Mesh(m.geometry.clone(), pass(side, op)); x.renderOrder = 1; capG.add(moveTo(x, m.userData.body)); }
+        const sheets = new Set(s.bodies.filter((b) => !b.solid).map((b) => b.id)); // nothing to fill inside a sheet
+        for (const m of bodiesG.children) if (m.isMesh && !sheets.has(m.userData.body)) for (const [side, op] of [[THREE.BackSide, THREE.IncrementWrapStencilOp], [THREE.FrontSide, THREE.DecrementWrapStencilOp]]) { const x = new THREE.Mesh(m.geometry.clone(), pass(side, op)); x.renderOrder = 1; capG.add(moveTo(x, m.userData.body)); }
         const b = modelBox(), R = b.getSize(new THREE.Vector3()).length() + 10, c = b.getCenter(new THREE.Vector3()), foot = cut.projectPoint(c, new THREE.Vector3());
         const g = new THREE.PlaneGeometry(2 * R, 2 * R), cap = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xd08a4a, metalness: 0, roughness: 0.9, side: THREE.DoubleSide, stencilWrite: true, stencilRef: 0, stencilFunc: THREE.NotEqualStencilFunc, stencilFail: THREE.ReplaceStencilOp, stencilZFail: THREE.ReplaceStencilOp, stencilZPass: THREE.ReplaceStencilOp }));
         cap.position.copy(foot); cap.lookAt(foot.clone().add(n)); cap.renderOrder = 2;

@@ -9,7 +9,7 @@ import { num } from "@/cad/dims";
 import { DLG, Head, MAIN, inputCls } from "./DraftDialogs";
 import { Icon } from "./Icon";
 
-const Cell = ({ id, value, onChange }) => (
+export const Cell = ({ id, value, onChange }) => (
   <input data-testid={id} key={value} defaultValue={value} className={`${inputCls} font-mono`}
     onBlur={(e) => { const v = e.target.value.trim(); if (v !== value && (!v || onChange(v))) e.target.value = value; }}
     onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
