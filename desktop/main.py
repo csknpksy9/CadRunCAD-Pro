@@ -88,8 +88,12 @@ def main():
     debug_port = os.environ.get("OPENCAD_DEBUG_PORT")
     if debug_port:
         webview.settings["REMOTE_DEBUGGING_PORT"] = int(debug_port)
-    webview.create_window("OpenCAD Pro", url, js_api=Api(), width=1440, height=900, min_size=(1000, 640), maximized=not debug_port, background_color="#0B0D10")
+    window = webview.create_window("OpenCAD Pro", url, js_api=Api(), width=1440, height=900, min_size=(1000, 640), maximized=not debug_port, background_color="#0B0D10")
+    for name in ("closing", "closed"):  # closing has been slow on Windows; the times show where it waits
+        event = getattr(window.events, name)
+        event += lambda name=name: print(f"window {name} {time.strftime('%X')}", flush=True)
     webview.start(private_mode=False, storage_path=str(data / "web"))
+    print(f"window loop ended {time.strftime('%X')}", flush=True)
     # The window is gone. Leave at once: a slow shutdown would keep the port, and a quick restart would then
     # open on another address where the autosaved drawing is not found.
     logging.shutdown()
