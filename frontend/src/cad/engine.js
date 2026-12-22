@@ -25,7 +25,7 @@ export function resolveName(raw) {
 // Whether a thing picked in the 3D view is of a kind that a prompt asks for
 export function fits(q, accept) {
   const r = q.ref || {};
-  return accept.some((k) => (k === "edge" ? !!r.e : k === "face" ? !!r.f : k === "plane" ? !!(r.std || r.plane) || (!!r.f && !!q.flat) : k === "sketch" ? !!r.sketch && !r.line && !r.path : k === "path" ? !!r.sketch && !r.line : k === "area" ? !!r.area : k === "axis" ? !!(r.axis || r.line || r.std || r.plane) || (!!r.e && q.shape !== "curve") || (!!r.f && (!!q.flat || !!q.round)) : k === "feature" ? !!r.feature : false));
+  return accept.some((k) => (k === "edge" ? !!r.e : k === "face" ? !!r.f : k === "plane" ? !!(r.std || r.plane) || (!!r.f && !!q.flat) : k === "sketch" ? !!r.sketch && !r.line && !r.path : k === "path" ? !!r.sketch && !r.line : k === "area" ? !!r.area : k === "axis" ? !!(r.axis || r.ax || r.line || r.std || r.plane) || (!!r.e && q.shape !== "curve") || (!!r.f && (!!q.flat || !!q.round)) : k === "feature" ? !!r.feature : false));
 }
 export function run(raw) {
   const name = resolveName(raw);
@@ -171,6 +171,10 @@ export function submitText(raw) {
   if (["number", "dist", "point"].includes(pr.kind) && /^=/.test(t)) { const v = calc(t.slice(1)); if (v == null) return log("Hesap anlaşılamadı", "err"); t = String(+v.toFixed(10)); }
   // where an angle or radius may be typed, a plain number is that value and not a distance towards the cursor
   if (pr.acceptNumber && reNum.test(t)) return respond({ type: "number", v: +t });
+  if (pr.kind === "point3d" && pr.base3) { // along an axis, or from the last point
+    const m = t.match(/^([XYZ])\s*([-+]?\d*\.?\d+)$/i), d = t.match(/^@\s*([-+]?\d*\.?\d+)\s*,\s*([-+]?\d*\.?\d+)\s*,\s*([-+]?\d*\.?\d+)$/), v = m ? ["X", "Y", "Z"].map((k) => (k === m[1].toUpperCase() ? +m[2] : 0)) : d && [+d[1], +d[2], +d[3]];
+    if (v) return respond({ type: "point3d", p: pr.base3.map((q, i) => q + v[i]) });
+  }
   if (pr.kind === "point" || pr.kind === "point3d") {
     const pt = parsePointText(t, pr.base);
     if (pt) return respond(pr.kind === "point3d" ? { type: "point3d", p: [...pt.p, pt.z ?? 0] } : { type: "point", p: pt.p });

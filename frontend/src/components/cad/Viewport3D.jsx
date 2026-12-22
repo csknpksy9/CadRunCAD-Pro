@@ -258,6 +258,14 @@ export const Viewport3D = () => {
         const t = label(name, on ? "#00E5FF" : hot ? "#FFB300" : "#8CC0F0", R * 0.42); t.position.set(...fromFrame(F, u - R + R * 0.23, v + R - R * 0.05));
         planeG.add(m, l, t);
       }
+      for (const f of s.doc.features) { // reference axes
+        const A = f.type === "axis" && !f.suppressed && s.axes[f.id], ref = { ax: f.id }, on = s.selectedFeature === f.id || s.pick3d.some((q) => sameRef(q.ref, ref)), hot = s.hover3d && sameRef(s.hover3d.ref, ref);
+        if (!A || (!on && !s.showPlanes && !(s.prompt?.kind === "pick" && s.prompt.accept.includes("axis")))) continue;
+        const o = new THREE.Vector3(...A.o), n = new THREE.Vector3(...A.n), mid = b.getCenter(new THREE.Vector3()), k = n.dot(mid.sub(o)), col = on ? 0x00e5ff : hot ? 0xffb300 : 0xff9f0a, at = (d) => o.clone().addScaledVector(n, k + d);
+        const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([at(-R), at(R)]), new THREE.LineDashedMaterial({ color: col, dashSize: R / 12, gapSize: R / 30 })), t = label(f.name, on ? "#00E5FF" : "#FF9F0A", R * 0.42);
+        l.computeLineDistances(); l.userData = { ref }; t.position.copy(at(R * 1.03));
+        planeG.add(l, t);
+      }
     };
     const label = (text, color, w) => {
       const c = document.createElement("canvas"); c.width = 256; c.height = 40;
@@ -290,11 +298,16 @@ export const Viewport3D = () => {
         }
       }
       for (const f of F) {
-        const P = f.type === "helix" && !f.suppressed && s.paths[f.id], on = s.selectedFeature === f.id || s.pick3d.some((q) => q.ref.sketch === f.id);
+        const P = ["helix", "path3d"].includes(f.type) && !f.suppressed && s.paths[f.id], on = s.selectedFeature === f.id || s.pick3d.some((q) => q.ref.sketch === f.id);
         if (!P || (used.has(f.id) && !on && !(s.prompt?.kind === "pick" && s.prompt.accept.includes("path")))) continue;
         const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(P.map((p) => new THREE.Vector3(...p))), new THREE.LineBasicMaterial({ color: s.hover3d?.ref.sketch === f.id ? 0xffb300 : on ? 0x00e5ff : 0x5ab0ff }));
         l.userData = { sketch: f.id, path: 1 };
         sketchG.add(l);
+      }
+      const T = s.prompt?.trail;
+      if (T?.length) { // points of a line in space given so far
+        sketchG.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(T.map((p) => new THREE.Vector3(...p))), new THREE.LineBasicMaterial({ color: 0x00e5ff, depthTest: false })));
+        sketchG.add(new THREE.Points(new THREE.BufferGeometry().setFromPoints(T.map((p) => new THREE.Vector3(...p))), new THREE.PointsMaterial({ color: 0xffb300, size: 7, sizeAttenuation: false, depthTest: false })));
       }
       for (const e of modelEnts(s.doc)) {
         if (!SKETCH.has(e.type) || layerOf(s.doc, e.layer).on === false) continue;
@@ -350,6 +363,8 @@ export const Viewport3D = () => {
       }
       const sk = list.filter((h) => h.object.userData.sketch && h.distance < near + tol * 3), line = sk.find((h) => h.object.isLine);
       if (line && accept.includes("axis") && line.object.userData.straight) out.push({ ref: { sketch: line.object.userData.sketch, line: line.object.userData.line } });
+      const axl = accept.includes("axis") && list.find((h) => h.object.isLine && h.object.userData.ref?.ax);
+      if (axl) out.push({ ref: axl.object.userData.ref });
       if (sk[0] && (accept.includes("sketch") || accept.includes("path"))) { const u = (line || sk[0]).object.userData; out.push({ ref: { sketch: u.sketch, ...(u.path ? { path: 1 } : {}) } }); }
       const face = solid?.object.userData.b.faces?.find((f) => solid.faceIndex * 3 >= f.s && solid.faceIndex * 3 < f.s + f.c);
       if (face) {
@@ -363,6 +378,16 @@ export const Viewport3D = () => {
     // The side of the surface that was hit, from the normals the server gave
     const outward = (h) => { const N = h.object.geometry.attributes.normal, n = new THREE.Vector3(); [h.face.a, h.face.b, h.face.c].forEach((i) => n.add(new THREE.Vector3().fromBufferAttribute(N, i))); return n.normalize().toArray(); };
     const hitGap = (h) => ray.ray.distanceToPoint(h.point);
+    // A corner of the model close to the cursor
+    const cornerAt = (ev) => {
+      const r = renderer.domElement.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+      let best = null, off = 10;
+      for (const b of getState().bodies) for (const g of b.edgeGroups || []) for (const p of [b.edges.slice(g.s * 6, g.s * 6 + 3), b.edges.slice((g.s + g.c) * 6 - 3, (g.s + g.c) * 6)]) {
+        const q = new THREE.Vector3(...p).project(camera), d = Math.hypot(((q.x + 1) / 2) * r.width - x, ((1 - q.y) / 2) * r.height - y);
+        if (q.z < 1 && d < off) { off = d; best = p; }
+      }
+      return best && [...best];
+    };
     const IDLE = ["edge", "face", "plane", "sketch"];
     const toggle = (L, q) => (L.some((x) => sameRef(x.ref, q.ref) && x.ref.feature === q.ref.feature) ? L.filter((x) => !(sameRef(x.ref, q.ref) && x.ref.feature === q.ref.feature)) : [...L, q]);
 
@@ -416,14 +441,17 @@ export const Viewport3D = () => {
         return;
       }
       if (pr?.kind === "point3d" || pr?.kind === "point" || pr?.kind === "dist") {
+        const near = pr.trail && cornerAt(ev);
+        if (near) return respond({ type: "point3d", p: near });
         const { list, ray: rr } = hits(ev, [bodiesG, meshG]);
         const h = list.find((x) => x.object.isMesh);
         if (h && pr.kind === "point3d") {
           const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
           return respond({ type: "point3d", p: h.point.toArray().map((v) => +v.toFixed(4)), n: n.toArray().map((v) => +v.toFixed(6)), body: h.object.userData.body });
         }
-        const g = rr.intersectPlane(ground, new THREE.Vector3());
+        const g = rr.intersectPlane(pr.base3 ? new THREE.Plane(new THREE.Vector3(0, 0, 1), -pr.base3[2]) : ground, new THREE.Vector3());
         if (!g) return;
+        if (pr.base3) return respond({ type: "point3d", p: [+g.x.toFixed(2), +g.y.toFixed(2), pr.base3[2]] });
         const p = [+g.x.toFixed(4), +g.y.toFixed(4)];
         return respond(pr.kind === "point3d" ? { type: "point3d", p: [...p, 0] } : { type: "point", p });
       }
@@ -477,13 +505,13 @@ export const Viewport3D = () => {
     const sync = () => {
       const s = getState();
       if (s.mode !== "3d") return; // caught up with when the 3D view is opened
-      const now = { b: s.bodies, v: s.visual, h: s.hlBodies, sb: s.selectedBody, sf: s.selectedFeature, f: s.doc.features, e: modelEnts(s.doc), s: s.selection, l: s.doc.layers, vr: s.viewReq, zf: s.zoomFit3d, p: s.pick3d, o: s.hover3d, pr: s.prompt, fr: s.frames, sp: s.showPlanes, pa: s.paths, c: s.cells, d: s.drag3d, lv: s.live, ex: s.explode, pt: s.doc.parts, sec: s.section, an: s.analysis };
+      const now = { b: s.bodies, v: s.visual, h: s.hlBodies, sb: s.selectedBody, sf: s.selectedFeature, f: s.doc.features, e: modelEnts(s.doc), s: s.selection, l: s.doc.layers, vr: s.viewReq, zf: s.zoomFit3d, p: s.pick3d, o: s.hover3d, pr: s.prompt, fr: s.frames, sp: s.showPlanes, pa: s.paths, ax: s.axes, c: s.cells, d: s.drag3d, lv: s.live, ex: s.explode, pt: s.doc.parts, sec: s.section, an: s.analysis };
       const changed = (...k) => k.some((x) => now[x] !== last[x]), first = !last.b?.length && s.bodies.length;
       if (changed("b", "v", "h", "sb", "f", "pt")) buildBodies();
       if (changed("b", "v", "h", "sb", "f", "pt", "lv", "ex")) placeBodies();
       if (changed("b", "p", "sf", "lv", "ex")) buildMarks();
       if (changed("b", "p", "o", "lv", "ex")) buildHover();
-      if (changed("b", "f", "p", "o", "pr", "fr", "sf", "sp")) buildPlanes();
+      if (changed("b", "f", "p", "o", "pr", "fr", "sf", "sp", "ax")) buildPlanes();
       if (changed("e", "s", "l", "f", "fr", "sf", "p", "o", "pr", "pa")) buildSketch();
       if (changed("c", "p", "o", "fr")) buildCells();
       if (changed("d", "pr")) buildDrag();

@@ -37,7 +37,7 @@ const ANNO_KEYS = ["h", "th", "cw", "rh", "scale", "exo", "exe"];
 export const wrapText = (e) => (e.wrap ? wrapped(e.text, e.h, e.wrap, styleOf(e)) : e.text);
 const effCache = new WeakMap();
 const live = (e) => (e.type === "text" ? e.wrap || e.rich || String(e.text).includes("%<") : e.ds && gctx.dimstyles[e.ds]);
-export const styleOf = (e) => gctx.styles[e.st] || {};
+export const styleOf = (e) => (e.font ? { ...gctx.styles[e.st], font: e.font } : gctx.styles[e.st] || {});
 // Breaks the lines of a paragraph text at its width.
 function wrapped(s, h, w, st) {
   return s.split("\n").map((l) => l.split(" ").reduce((o, word) => { const t = o.length ? `${o[o.length - 1]} ${word}` : word; if (o.length && styledWidth(t, h, st) > w) o.push(word); else if (o.length) o[o.length - 1] = t; else o.push(t); return o; }, []).join("\n")).join("\n");

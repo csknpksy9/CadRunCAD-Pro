@@ -12,6 +12,7 @@ import "./commandsAsm";
 import "./commandsSurf";
 import "./commandsProf";
 import "./commandsEval";
+import "./commandsShape";
 import { freedoms, placesOf, solveMates, withPlaces } from "./mates";
 import "./commands2dx";
 import "./commandsAnno";
@@ -96,13 +97,13 @@ subscribe(() => {
 let told = "", unmet = "";
 export async function rebuild() {
   const { before3d } = getState(), built = placesOf(getState().doc), features = payload(getState().doc, before3d ? { upTo: before3d } : {}), my = ++seq;
-  if (!features.length) return setState({ bodies: [], buildErrors: [], frames: {}, owners: {}, paths: {}, freedom: null, building: false });
+  if (!features.length) return setState({ bodies: [], buildErrors: [], frames: {}, owners: {}, paths: {}, axes: {}, freedom: null, building: false });
   setState({ building: true });
   try {
     const { data } = await axios.post(`${API}/cad/build`, { features });
     if (my !== seq) return;
-    if (before3d) return setState({ bodies: data.bodies, built, live: null, frames: data.frames || {}, paths: data.paths || {}, building: false });
-    setState({ bodies: data.bodies, built, live: null, buildErrors: data.errors, mates: data.mates || {}, frames: data.frames || {}, owners: data.owners || {}, paths: data.paths || {}, building: false });
+    if (before3d) return setState({ bodies: data.bodies, built, live: null, frames: data.frames || {}, paths: data.paths || {}, axes: data.axes || {}, building: false });
+    setState({ bodies: data.bodies, built, live: null, buildErrors: data.errors, mates: data.mates || {}, frames: data.frames || {}, owners: data.owners || {}, paths: data.paths || {}, axes: data.axes || {}, building: false });
     const say = JSON.stringify(data.errors);
     if (say !== told) data.errors.forEach((e) => {
       const f = getState().doc.features.find((x) => x.id === e.id);

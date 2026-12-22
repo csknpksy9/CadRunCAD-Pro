@@ -176,3 +176,14 @@ def test_line_in_space():
     r = made([F("l", "path3d", pts=P, r=0), F("m", "member", prof={}, sec=sec, paths=["l"], corner="miter")])
     assert len(r["bodies"]) == 3 and vol(r) == pytest.approx(100 * 120, rel=1e-6)
     assert cad_engine.build([F("l", "path3d", pts=P, r=30)])["errors"]
+
+
+def test_wrap_from_every_side():
+    text = [{"id": "t", "p": [0, 15], "h": 10, "rot": 0, "s": "A5", "align": "center"}]
+    got = []
+    for plane in ({"std": "XZ"}, {"std": "XZ", "d": 40}, {"std": "XZ", "d": -40}, {"std": "YZ"}, {"std": "YZ", "d": -40}):
+        r = cad_engine.build([{"id": "c", "type": "cylinder", "params": {"r": 20, "h": 40}}, {"id": "s", "type": "sketch", "params": {"plane": plane, "curves": [], "texts": text, "points": [], "axes": [], "ext": []}},
+                              *({"id": f"w{k}", "type": "wrap", "params": {"sketch": "s", "face": {"f": "c/x1", "i": 0, "n": 1, "p": [0, 0, 20]}, "kind": k, "d": 1}} for k in ("add",))])
+        assert r["errors"] == []
+        got.append(r["bodies"][0]["volume"])
+    assert min(got) > 50265.5 + 20 and max(got) - min(got) < 0.05

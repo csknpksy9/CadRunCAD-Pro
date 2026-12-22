@@ -52,6 +52,12 @@ export const MENUS = [
     { l: "Doğrusal Desen", c: "LINEARPATTERN" }, { l: "Dairesel Desen", c: "CIRCULARPATTERN" }, { l: "Eğri Boyunca Desen", c: "CURVEPATTERN" }, { l: "Noktalara Desen", c: "POINTPATTERN" }, { l: "Özellik Aynala", c: "MIRRORFEATURE" }, "-",
     { l: "Yardımcı Düzlem", c: "PLANE" }, { l: "Düzlemleri Göster / Gizle", c: "SHOWPLANES" }, { l: "Parametreler ve Formüller...", c: "PARAMETERS" }, { l: "Çeşitler (Konfigürasyon)...", c: "CONFIGS" }, { l: "Ölç", c: "MEASURE3D" }, { l: "3B Kesit Görünüşü", c: "SECTION3D" },
   ] },
+  { id: "unsurlar", label: "Unsurlar", items: [
+    { l: "3B Çizgi (3B Taslak)", c: "PATH3D", strong: true }, { l: "Referans Ekseni", c: "REFAXIS" }, "-",
+    { l: "Kubbe", c: "DOME" }, { l: "Sarma (kabartma, oyma)", c: "WRAP" }, { l: "Esnetme (bük, burk, sivrilt, uzat)", c: "FLEX" }, { l: "Diş (gerçek vida dişi)", c: "THREAD3D" }, "-",
+    { l: "Vida Göbeği", c: "MOUNTBOSS" }, { l: "Ağız Dudağı / Oluğu", c: "LIP" }, { l: "Doldurma Deseni", c: "FILLPATTERN" }, "-",
+    { l: "Ayırma Çizgisi (yüzü böl)", c: "SPLITLINE" }, { l: "Gövde Sil / Tut", c: "DELETEBODY" },
+  ] },
   { id: "yuzeysac", label: "Yüzey ve Sac", items: [
     { l: "Yüzey Uzat", c: "SURFEXTRUDE", strong: true }, { l: "Yüzey Döndür", c: "SURFREVOLVE" }, { l: "Yüzey Süpür", c: "SURFSWEEP" }, { l: "Yüzey Loft", c: "SURFLOFT" }, { l: "Yama (kenarları kapat)", c: "SURFPATCH" }, { l: "Yüzey Ötele / Kopyala", c: "SURFOFFSET" }, "-",
     { l: "Yüzey Kırp", c: "SURFTRIM" }, { l: "Yüzeyleri Dik", c: "SURFKNIT" }, { l: "Kalınlaştır", c: "THICKEN" }, "-",
@@ -151,7 +157,7 @@ export const RIBBON = {
   ] },
   taslak: { label: "Taslak", panels: [
     { title: "Taslak", tools: [["SKETCHCLOSE", "Taslağı Bitir", "Check", 1], ["CONVERTEDGES", "Kenar Al", "SquareDashedMousePointer", 1], ["CONSTRUCTION", "Konstrüksiyon", "SeparatorVertical", 1]] },
-    { title: "Çizim", tools: [["LINE", "Line", "Slash", 1], ["CIRCLE", "Circle", "Circle", 1], ["RECTANG", "Rectang", "Square", 1], ["ARC", "Arc", "Rainbow"], ["PLINE", "Polyline", "Waypoints"], ["POLYGON", "Polygon", "Hexagon"], ["ELLIPSE", "Ellipse", "Egg"], ["SPLINE", "Spline", "Spline"], ["POINT", "Point", "Dot"], ["TRIM", "Trim", "Scissors"], ["EXTEND", "Extend", "ArrowRightToLine"], ["FILLET", "Fillet", "CornerDownRight"], ["OFFSET", "Offset", "Layers2"], ["MIRROR", "Mirror", "FlipHorizontal2"], ["ARRAY", "Array", "LayoutGrid"]] },
+    { title: "Çizim", tools: [["LINE", "Line", "Slash", 1], ["CIRCLE", "Circle", "Circle", 1], ["RECTANG", "Rectang", "Square", 1], ["ARC", "Arc", "Rainbow"], ["PLINE", "Polyline", "Waypoints"], ["POLYGON", "Polygon", "Hexagon"], ["ELLIPSE", "Ellipse", "Egg"], ["SPLINE", "Spline", "Spline"], ["POINT", "Point", "Dot"], ["SLOT", "Kanal", "Pill"], ["SKETCHTEXT", "Yazı", "Type"], ["TRIM", "Trim", "Scissors"], ["EXTEND", "Extend", "ArrowRightToLine"], ["FILLET", "Fillet", "CornerDownRight"], ["OFFSET", "Offset", "Layers2"], ["MIRROR", "Mirror", "FlipHorizontal2"], ["ARRAY", "Array", "LayoutGrid"]] },
     { title: "Ölçü", tools: [["DIM", "Ölçü Ver", "Ruler", 1], ["DIMRADIUS", "Yarıçap", "Radius"], ["DIMDIAMETER", "Çap", "Diameter"], ["DIMANGULAR", "Açı", "Triangle"], ["PARAMETERS", "Parametreler", "Variable", 1]] },
     { title: "Kısıtlar", tools: [["AUTOCONSTRAIN", "Kendiliğinden Bul", "Wand2", 1], ["GCCOINCIDENT", "Çakışık", "Dot"], ["GCHORIZONTAL", "Yatay", "Minus"], ["GCVERTICAL", "Düşey", "SeparatorVertical"], ["GCPARALLEL", "Paralel", "Pause"], ["GCPERPENDICULAR", "Dik", "CornerDownLeft"], ["GCTANGENT", "Teğet", "Rainbow"], ["GCEQUAL", "Eşit", "Equal"], ["GCCONCENTRIC", "Eş Merkezli", "CircleDot"], ["GCSYMMETRIC", "Simetrik", "FlipHorizontal2"], ["GCFIX", "Sabit", "Anchor"], ["CONSTRAINTINFER", "Çizerken Ekle", "Magnet"], ["DELCONSTRAINT", "Kısıtları Sil", "Trash2"]] },
     { title: "Katıya Geç", tools: [["EXTRUDE", "Extrude", "ArrowUpFromLine", 1], ["EXTRUDECUT", "Kes", "SquaresSubtract", 1], ["REVOLVE", "Revolve", "Rotate3d", 1]] },
@@ -167,6 +173,13 @@ export const RIBBON = {
     { title: "Çıktı", tools: [["EXPORTSTEP", "STEP (.stp)", "PackageCheck", 1], ["VIEWBASE", "Teknik Resim", "FileText"], ["EXPORTSTL", "STL", "Printer"]] },
     { title: "Hazır Katılar", tools: [["BOX", "Kutu", "Box"], ["CYLINDER", "Silindir", "Cylinder"], ["SPHERE", "Küre", "Globe"], ["CONE", "Koni", "Cone"], ["TORUS", "Torus", "Donut"], ["WEDGE", "Kama", "Triangle"]] },
     { title: "Gövde", tools: [["UNION", "Birleştir", "SquaresUnite"], ["SUBTRACT", "Çıkar", "SquaresSubtract"], ["INTERSECT", "Kesiştir", "SquaresIntersect"], ["MOVE3D", "Taşı", "Move3d"], ["ROTATE3D", "Döndür", "Rotate3d"], ["MIRROR3D", "Aynala", "FlipHorizontal2"], ["SPLITBODY", "Böl", "Scissors"], ["SCALEBODY", "Ölçekle", "Scaling"]] },
+  ] },
+  unsur: { label: "Unsurlar", d3: 1, panels: [
+    { title: "Referans", tools: [["SKETCH3D", "Taslak", "PencilRuler", 1], ["PATH3D", "3B Çizgi", "Waypoints", 1], ["PLANE", "Düzlem", "SquareDashed"], ["REFAXIS", "Eksen", "MoveVertical"], ["HELIX", "Helis", "Tornado"]] },
+    { title: "Biçim", tools: [["DOME", "Kubbe", "Egg", 1], ["WRAP", "Sarma", "ScrollText", 1], ["FLEX", "Esnet", "Tornado", 1], ["THREAD3D", "Diş", "Bolt", 1], ["RIB", "Nervür", "TriangleRight"], ["SHELL", "Kabuk", "PackageOpen"], ["DRAFT", "Eğim", "Triangle"]] },
+    { title: "Plastik Parça", tools: [["MOUNTBOSS", "Vida Göbeği", "CircleDot", 1], ["LIP", "Dudak / Oluk", "PanelTop", 1]] },
+    { title: "Çoğalt", tools: [["FILLPATTERN", "Doldur", "Hexagon", 1], ["LINEARPATTERN", "Doğrusal", "Grid2x2"], ["CIRCULARPATTERN", "Dairesel", "RotateCw"], ["MIRRORFEATURE", "Ayna", "FlipHorizontal2"], ["CURVEPATTERN", "Eğri Boyunca", "Waypoints"], ["POINTPATTERN", "Noktalara", "Grip"]] },
+    { title: "Yüz ve Gövde", tools: [["SPLITLINE", "Ayırma Çizgisi", "SplitSquareHorizontal", 1], ["DELETEBODY", "Gövde Sil / Tut", "Trash2", 1], ["SPLITBODY", "Böl", "Scissors"], ["SCALEBODY", "Ölçekle", "Scaling"], ["DELETEFACE", "Yüzü Sil", "Eraser"], ["MOVEFACE", "İt / Çek", "MoveUp"]] },
   ] },
   yuzey: { label: "Yüzey ve Sac", d3: 1, panels: [
     { title: "Taslak", tools: [["SKETCH3D", "Taslak", "PencilRuler", 1], ["PLANE", "Düzlem", "SquareDashed"], ["HELIX", "Helis", "Tornado"]] },

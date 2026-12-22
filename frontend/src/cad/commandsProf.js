@@ -29,7 +29,7 @@ function put(params) {
 register("PLACEPROFILE", function* () {
   closeSketch();
   const { prof } = getState().profSet, sum = profName(prof, withProf(doc(), prof));
-  const L = yield* pick(`${sum}: iskeletin taslaklarını veya model kenarlarını seçin, sonra Enter`, ["edge", "sketch"], { multi: true, options: [{ key: "T", label: "Tek parça (düzlem ve boy)" }] });
+  const L = yield* pick(`${sum}: iskeletin taslaklarını veya model kenarlarını seçin, sonra Enter`, ["edge", "path"], { multi: true, options: [{ key: "T", label: "Tek parça (düzlem ve boy)" }] });
   if (!L) return;
   if (L === "T") {
     const q = yield* pick("Profilin başladığı düzlemi veya düz yüzü seçin", ["plane"], { fresh: true });

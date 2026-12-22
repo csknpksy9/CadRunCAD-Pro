@@ -10,6 +10,7 @@ from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace,
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepFeat import BRepFeat_SplitShape
 from OCP.BRepFill import BRepFill
+from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepLib import BRepLib
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeFilling
 from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism
@@ -191,12 +192,16 @@ def wrapped(sk, face, r0, r1, fid):
 
 def capped(surf, wire):
     """The part of a surface inside a closed line."""
-    f = BRepBuilderAPI_MakeFace(surf, wire, True).Face()
-    if not 0 < cq.Face(f).Area() < 1e9:
-        f = BRepBuilderAPI_MakeFace(surf, TopoDS.Wire_s(wire.Reversed()), True).Face()
-    fix = ShapeFix_Face(f)
-    fix.Perform()
-    return fix.Face()
+    for w in (wire, TopoDS.Wire_s(wire.Reversed())):
+        for repair in (True, False):
+            f = BRepBuilderAPI_MakeFace(surf, w, True).Face()
+            if repair:
+                fix = ShapeFix_Face(f)
+                fix.Perform()
+                f = fix.Face()
+            if 0 < cq.Face(f).Area() < 1e9 and BRepCheck_Analyzer(f).IsValid():
+                return f
+    raise ValueError("Taslağın bir şekli silindire sarılamadı")
 
 
 def make_wrap(st, fid, p):

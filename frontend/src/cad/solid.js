@@ -39,6 +39,7 @@ export function sketchData(ents) {
     const own = ents.filter((e) => !isGuide(e) && DRAWN.has(e.type)), guides = ents.filter(isGuide);
     d = {
       curves: own.flatMap(curvesOf),
+      texts: ents.filter((e) => e.type === "text" && e.cut && String(e.text).trim() && !isGuide(e)).map((e) => ({ id: e.id, p: e.p, h: e.h, rot: e.rot || 0, s: e.text, ...(e.font ? { font: e.font } : {}), ...(e.align ? { align: e.align } : {}), ...(e.wf ? { wf: e.wf } : {}) })),
       points: ents.filter((e) => e.type === "point" && !e.org).map((e) => ({ id: e.id, p: e.p })),
       axes: guides.filter((e) => e.type === "line" || e.dir).map((e) => ({ id: e.id, p1: e.p1 || e.p, p2: e.p2 || add(e.p, e.dir) })),
       ext: ents.filter((e) => e.xr).map((e) => ({ id: e.id, ref: e.xr })),
@@ -218,7 +219,8 @@ export const STD_FRAMES = {
 };
 export const toFrame = (F, p) => { const d = p.map((v, i) => v - F.o[i]), k = (a) => d[0] * a[0] + d[1] * a[1] + d[2] * a[2]; return [k(F.x), k(F.y), k(F.n)]; };
 export const fromFrame = (F, u, v, w = 0) => [0, 1, 2].map((i) => F.o[i] + F.x[i] * u + F.y[i] * v + F.n[i] * w);
-export const sketchLines = (ents) => ents.filter((e) => DRAWN.has(e.type)).map((e) => ({ id: e.id, guide: isGuide(e), pts: samplePts(e) }));
+const drawn = (e) => DRAWN.has(e.type) || (e.type === "text" && e.cut);
+export const sketchLines = (ents) => ents.filter(drawn).map((e) => ({ id: e.id, guide: isGuide(e), pts: samplePts(e) }));
 
 // What a picked thing is called in the property panel
 export function refName(ref, doc) {
@@ -226,6 +228,7 @@ export function refName(ref, doc) {
   const F = doc.features, by = (id) => F.find((f) => f.id === id)?.name || "?", from = (n) => by(n.split("/")[0]);
   if (ref.std) return PLANES[ref.std] + (ref.d ? ` + ${ref.d}` : "");
   if (ref.area) return "Bölge";
+  if (ref.ax) return by(ref.ax);
   if (ref.axis) return `${ref.axis} ekseni`;
   if (ref.plane) return by(ref.plane);
   if (ref.line) return `${by(ref.sketch)} çizgisi`;
@@ -234,4 +237,4 @@ export function refName(ref, doc) {
   if (ref.f) return `Yüz (${from(ref.f)})`;
   return "?";
 }
-export const sameRef = (a, b) => JSON.stringify([a.std, a.axis, a.plane, a.sketch, a.line, a.area, a.e, a.f, a.i]) === JSON.stringify([b.std, b.axis, b.plane, b.sketch, b.line, b.area, b.e, b.f, b.i]);
+export const sameRef = (a, b) => JSON.stringify([a.std, a.axis, a.ax, a.plane, a.sketch, a.line, a.area, a.e, a.f, a.i]) === JSON.stringify([b.std, b.axis, b.ax, b.plane, b.sketch, b.line, b.area, b.e, b.f, b.i]);
