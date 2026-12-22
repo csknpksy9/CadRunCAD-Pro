@@ -8,7 +8,7 @@ import { API } from "./io";
 import { addRow, confOf, applyRow } from "./configs";
 import { areasOf, extEntity, payload } from "./solid";
 import { sketchOf } from "./spaces";
-import { choose, chooseSketch, closeSketch, curvesIn, freeName, number, pick, pickAxis } from "./commandsSketch";
+import { choose, chooseSketch, closeSketch, curvesIn, freeName, number, oneBody, pick, pickAxis } from "./commandsSketch";
 
 const doc = () => getState().doc;
 const isSheet = (id) => { const b = getState().bodies.find((q) => q.id === id); return !!b && !b.solid; };
@@ -69,6 +69,52 @@ register("THICKEN", function* () {
   const t = yield* number("Kalınlık (eksi: öbür yön)", 2);
   if (t) addFeature("thicken", { target: q.body, t: Math.abs(t), side: t < 0 ? "in" : "out", op: "new" }, freeName("Kalınlaştırma"));
 }, { alias: ["KALINLASTIR"], mode: "3d" });
+
+const ruled = (join) => function* () {
+  const L = yield* pick(join ? "Uzatılacak yüzeyin kenarlarını seçin, sonra Enter" : "Yüzeyin başlayacağı kenarları seçin, sonra Enter", ["edge"], { multi: true });
+  if (!L) return;
+  if (join && L.some((q) => !isSheet(q.body))) return log("Uzatma yalnızca yüzey gövdelerinin kenarlarında çalışır", "err");
+  const kind = join ? "on" : yield* choose("Yön", [["D", "Yüzün devamı", "on"], ["K", "Yüze dik", "up"], ["Y", "Bir yönde", "dir"]]);
+  if (!kind) return;
+  const way = kind === "dir" ? yield* pick("Yönü seçin: kenar, düz yüz veya eksen", ["axis"], { fresh: true }) : null;
+  if (kind === "dir" && !way) return;
+  const d = yield* number("Mesafe", 10);
+  if (d) addFeature("ruled", { refs: L.map((q) => q.ref), kind, d, angle: 0, ...(way ? { dir: way.ref } : {}), ...(join ? { join: 1 } : {}) }, freeName(join ? "Uzatma" : "CetvelYüzey"));
+};
+register("SURFRULED", ruled(false), { alias: ["CETVELYUZEY", "RULEDSURFACE"], mode: "3d" });
+register("SURFEXTEND", ruled(true), { alias: ["YUZEYBUYUT", "EXTENDSURFACE"], mode: "3d" });
+register("MIDSURFACE", function* () {
+  const L = yield* pick("İnce parçanın bir yanındaki yüzleri seçin, sonra Enter", ["face"], { multi: true });
+  if (L) addFeature("midsurf", { refs: L.map((q) => q.ref), t: 0, hide: 1 }, freeName("OrtaYüzey"));
+}, { alias: ["ORTAYUZEY"], mode: "3d" });
+register("REPLACEFACE", function* () {
+  const f = yield* pick("Katının değişecek düz yüzünü seçin", ["face"], { fresh: true });
+  if (!f) return;
+  if (!f.flat) return log("Yalnızca düz yüzler değiştirilebilir", "err");
+  const to = yield* pick("Yerine geçecek yüzeyi, düz yüzü veya düzlemi seçin", ["plane", "face"], { fresh: true });
+  if (to) addFeature("replace", { face: f.ref, to: to.ref, hide: 1 }, freeName("YüzDeğiştirme"));
+}, { alias: ["YUZDEGISTIR"], mode: "3d" });
+
+// ---------- moulds ----------
+register("MOLDSPLIT", function* () {
+  const target = yield* oneBody("Kalıbı yapılacak parçayı seçin");
+  if (!target) return;
+  const w = yield* pick("Kalıbın açılma yönü: kenar, düz yüz veya eksen seçin", ["axis"], { fresh: true, options: [{ key: "Z", label: "Yukarı (Z)" }] });
+  if (!w) return;
+  const shrink = yield* number("Çekme payı % (ABS için yaklaşık 0,5; yoksa 0)", 0);
+  if (shrink == null) return;
+  const m = yield* number("Parçanın çevresinde bırakılacak pay", 25);
+  if (!(m > 0)) return;
+  addFeature("mold", { target, dir: w === "Z" ? { axis: "Z" } : w.ref, shrink, m, over: m, under: m, hide: 0 }, freeName("Kalıp"));
+  log("Üst ve alt kalıp ayrı gövdeler oldu. Aralarını açmak için MOVE3D kullanın", "result");
+}, { alias: ["KALIP", "TOOLINGSPLIT", "KALIPBOL"], mode: "3d" });
+register("MOLDCORE", function* () {
+  const s = yield* chooseSketch("Maçanın taslağını seçin");
+  if (!s || !curvesIn(s).length) return s && log("Bu taslakta kapalı şekil yok", "err");
+  const target = yield* oneBody("Maçanın çıkarılacağı kalıp gövdesini seçin");
+  const h = target && (yield* number("Boy (0: boydan boya, eksi: ters yön)", 0));
+  if (target && h != null) addFeature("core", { target, sketch: s, a: Math.max(0, h), b: Math.max(0, -h) }, freeName("Maça"));
+}, { alias: ["MACA", "SIDECORE"], mode: "3d" });
 
 // ---------- sheet metal ----------
 const lastBase = () => [...doc().features].reverse().find((f) => f.type === "smbase")?.params;

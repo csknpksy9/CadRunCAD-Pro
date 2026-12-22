@@ -58,12 +58,13 @@ export const MENUS = [
     { l: "Vida Göbeği", c: "MOUNTBOSS" }, { l: "Ağız Dudağı / Oluğu", c: "LIP" }, { l: "Doldurma Deseni", c: "FILLPATTERN" }, "-",
     { l: "Ayırma Çizgisi (yüzü böl)", c: "SPLITLINE" }, { l: "Gövde Sil / Tut", c: "DELETEBODY" },
   ] },
-  { id: "yuzeysac", label: "Yüzey ve Sac Levha", items: [
+  { id: "yuzeysac", label: "Yüzey / Sac", items: [
     { l: "Yüzey Uzat", c: "SURFEXTRUDE", strong: true }, { l: "Yüzey Döndür", c: "SURFREVOLVE" }, { l: "Yüzey Süpür", c: "SURFSWEEP" }, { l: "Yüzey Loft", c: "SURFLOFT" }, { l: "Yama (kenarları kapat)", c: "SURFPATCH" }, { l: "Yüzey Ötele / Kopyala", c: "SURFOFFSET" }, "-",
-    { l: "Yüzey Kırp", c: "SURFTRIM" }, { l: "Yüzeyleri Dik", c: "SURFKNIT" }, { l: "Kalınlaştır", c: "THICKEN" }, "-",
+    { l: "Yüzey Kırp", c: "SURFTRIM" }, { l: "Yüzeyleri Dik", c: "SURFKNIT" }, { l: "Yüzeyi Uzat", c: "SURFEXTEND" }, { l: "Cetvel Yüzey", c: "SURFRULED" }, { l: "Orta Yüzey", c: "MIDSURFACE" }, { l: "Kalınlaştır", c: "THICKEN" }, { l: "Yüzü Değiştir", c: "REPLACEFACE" }, "-",
+    { l: "Kalıbı Böl (dişi ve erkek)", c: "MOLDSPLIT", strong: true }, { l: "Maça", c: "MOLDCORE" }, "-",
     { l: "Sac Taban", c: "SHEETBASE", strong: true }, { l: "Katıyı Saca Çevir", c: "SHEETCONVERT" }, { l: "Kenar Bük", c: "SHEETFLANGE" }, { l: "Kıvır", c: "SHEETHEM" }, { l: "Taslaktan Bük", c: "SHEETBEND" }, { l: "Basamak", c: "SHEETJOG" }, { l: "Köşeyi Kapat", c: "SHEETCORNER" }, { l: "Açınım", c: "SHEETFLAT" },
   ] },
-  { id: "profil", label: "Yapı ve Profil", items: [
+  { id: "profil", label: "Yapı", items: [
     { l: "Hazır Profil Yerleştir...", c: "PROFILE", strong: true }, { l: "Kendi Profilini Oluştur", c: "PROFILENEW", strong: true }, { l: "Profil Kesitini Çizime veya Taslağa Koy", c: "PROFILESECTION" }, "-",
     { l: "Ara Eleman (profiller arasına)", c: "SECONDARYMEMBER" }, { l: "Bağlantı Levhası (taban, cıvatalı)", c: "BASEPLATE" }, { l: "Profil Kırp", c: "SURFTRIM" }, { l: "Uç Kapağı", c: "ENDCAP" }, { l: "Berkitme Levhası", c: "GUSSET" }, { l: "Delik", c: "HOLE" }, "-",
     { l: "Kesim Listesi", c: "CUTLIST" },
@@ -183,9 +184,17 @@ export const RIBBON = {
   ] },
   yuzey: { label: "Yüzeyler", d3: 1, panels: [
     { title: "Taslak", tools: [["SKETCH3D", "Taslak", "PencilRuler", 1], ["PLANE", "Düzlem", "SquareDashed"], ["HELIX", "Helis", "Tornado"]] },
-    { title: "Yüzey", tools: [["SURFEXTRUDE", "Uzat", "ArrowUpFromLine", 1], ["SURFREVOLVE", "Döndür", "Rotate3d", 1], ["SURFSWEEP", "Süpür", "Spline"], ["SURFLOFT", "Loft", "Combine"], ["SURFPATCH", "Yama", "Bandage"], ["SURFOFFSET", "Ötele", "Layers2"]] },
-    { title: "Yüzeyi İşle", tools: [["SURFTRIM", "Kırp", "Scissors", 1], ["SURFKNIT", "Dik", "Link", 1], ["THICKEN", "Kalınlaştır", "Layers", 1]] },
+    { title: "Yüzey", tools: [["SURFEXTRUDE", "Uzat", "ArrowUpFromLine", 1], ["SURFREVOLVE", "Döndür", "Rotate3d", 1], ["SURFSWEEP", "Süpür", "Spline"], ["SURFLOFT", "Loft", "Combine"], ["SURFPATCH", "Yama", "Bandage"], ["SURFOFFSET", "Ötele", "Layers2"], ["SURFRULED", "Cetvel", "FoldVertical"], ["MIDSURFACE", "Orta Yüzey", "AlignCenterHorizontal"]] },
+    { title: "Yüzeyi İşle", tools: [["SURFTRIM", "Kırp", "Scissors", 1], ["SURFEXTEND", "Büyüt", "MoveHorizontal", 1], ["SURFKNIT", "Dik", "Link", 1], ["THICKEN", "Kalınlaştır", "Layers", 1]] },
+    { title: "Yüz", tools: [["REPLACEFACE", "Yüzü Değiştir", "Replace", 1], ["DELETEFACE", "Yüzü Sil", "Eraser"], ["MOVEFACE", "İt / Çek", "MoveUp"], ["SPLITLINE", "Ayırma Çizgisi", "SplitSquareHorizontal"]] },
     { title: "Parça", tools: [["CONFIGS", "Çeşitler", "TableProperties", 1], ["PARAMETERS", "Parametreler", "Variable"], ["MEASURE3D", "Ölç", "Ruler"], ["SECTION3D", "Kesit", "SquareSplitHorizontal"]] },
+  ] },
+  kalip: { label: "Kalıp Araçları", d3: 1, panels: [
+    { title: "Denetle", tools: [["DRAFTANALYSIS", "Eğim", "TriangleRight", 1], ["UNDERCUTANALYSIS", "Ters Açı", "CornerDownLeft", 1], ["THICKNESSANALYSIS", "Et Kalınlığı", "Layers", 1]] },
+    { title: "Parçayı Hazırla", tools: [["DRAFT", "Eğim Ver", "Triangle", 1], ["SCALEBODY", "Çekme Payı", "Scaling"], ["SPLITLINE", "Ayırma Çizgisi", "SplitSquareHorizontal"], ["FILLETEDGE", "Fillet", "CornerDownRight"]] },
+    { title: "Kalıp", tools: [["MOLDSPLIT", "Kalıbı Böl", "Container", 1], ["MOLDCORE", "Maça", "BoxSelect", 1]] },
+    { title: "Yüzey", tools: [["SURFRULED", "Cetvel Yüzey", "FoldVertical"], ["SURFPATCH", "Yama", "Bandage"], ["SURFOFFSET", "Ötele", "Layers2"], ["SURFTRIM", "Kırp", "Scissors"], ["SURFKNIT", "Dik", "Link"], ["PLANE", "Düzlem", "SquareDashed"]] },
+    { title: "Göster", tools: [["MOVE3D", "Taşı", "Move3d", 1], ["SECTION3D", "Kesit", "SquareSplitHorizontal"], ["MEASURE3D", "Ölç", "Ruler"]] },
   ] },
   sac: { label: "Sac Levha", d3: 1, panels: [
     { title: "Taslak", tools: [["SKETCH3D", "Taslak", "PencilRuler", 1], ["SKETCHEDIT", "Taslağı Düzenle", "PencilLine"], ["PLANE", "Düzlem", "SquareDashed"]] },
@@ -222,4 +231,4 @@ export const PALETTE_MODIFY = [["ERASE", "Erase (E)", "Eraser"], ["COPY", "Copy 
 export const PALETTE_3D = [["SKETCH3D", "Taslak", "PencilRuler"], ["EXTRUDE", "Extrude", "ArrowUpFromLine"], ["EXTRUDECUT", "Kes", "SquaresSubtract"], ["REVOLVE", "Revolve", "Rotate3d"], ["HOLE", "Delik", "CircleDot"], ["FILLETEDGE", "Fillet", "CornerDownRight"], ["MEASURE3D", "Ölç", "Ruler"], "-", ["BOX", "Kutu", "Box"], ["CYLINDER", "Silindir", "Cylinder"], ["SPHERE", "Küre", "Globe"], "-", ["UNION", "Union", "SquaresUnite"], ["SUBTRACT", "Subtract", "SquaresSubtract"], "-", ["EXPORTSTEP", "STEP Dışa Aktar", "PackageCheck"]];
 
 // Tabs that are not shown until they are switched on or one of their commands is used
-export const TABS_OFF = new Set([]);
+export const TABS_OFF = new Set(["kalip"]);

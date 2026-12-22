@@ -163,6 +163,23 @@ def exact(body, O, D, t, hit, play):
     return out
 
 
+def behind(body, face):
+    """How thick the part is behind a face, measured in its largest facet."""
+    import cadquery as cq
+    f = cq.Face(face)
+    V, T = f.tessellate(max(0.01, f.BoundingBox().DiagonalLength / 100), 0.2)
+    V = np.array([v.toTuple() for v in V])
+    T = V[np.array(T)]
+    size = np.linalg.norm(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]), axis=1)
+    m = T[int(np.argmax(size))].mean(0)
+    n = np.array(f.normalAt(cq.Vector(*m)).toTuple())
+    diag = body.cq().BoundingBox().DiagonalLength
+    t, hit = first_hit(np.array([m]), np.array([-n]), triangles(body), diag * 1e-6, True)
+    if not np.isfinite(t[0]):
+        raise ValueError("Yüzün arkasında malzeme bulunamadı")
+    return float(exact(body, np.array([m]), np.array([-n]), t, hit, diag / 300)[0])
+
+
 def affordable(body, points=POINTS):
     return Places(body, int(max(500, min(points, RAYS / max(1, len(triangles(body)))))))
 

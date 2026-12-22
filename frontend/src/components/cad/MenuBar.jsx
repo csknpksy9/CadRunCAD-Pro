@@ -25,7 +25,7 @@ export const MenuBar = ({ right }) => {
             data-testid={`menu-${m.id}`}
             onMouseDown={(e) => { e.preventDefault(); setOpen(open === m.id ? null : m.id); }}
             onMouseEnter={() => open && setOpen(m.id)}
-            className={`rounded px-2 py-0.5 transition-colors ${open === m.id ? "bg-[#2E3646] text-white" : "hover:bg-[#2A313E]"}`}
+            className={`whitespace-nowrap rounded px-1.5 py-0.5 transition-colors ${open === m.id ? "bg-[#2E3646] text-white" : "hover:bg-[#2A313E]"}`}
           >
             {m.label}
           </button>
