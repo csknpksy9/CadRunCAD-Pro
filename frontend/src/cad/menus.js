@@ -57,6 +57,11 @@ export const MENUS = [
     { l: "Yüzey Kırp", c: "SURFTRIM" }, { l: "Yüzeyleri Dik", c: "SURFKNIT" }, { l: "Kalınlaştır", c: "THICKEN" }, "-",
     { l: "Sac Taban", c: "SHEETBASE", strong: true }, { l: "Kenar Bük", c: "SHEETFLANGE" }, { l: "Açınım", c: "SHEETFLAT" },
   ] },
+  { id: "profil", label: "Profil", items: [
+    { l: "Hazır Profil Yerleştir...", c: "PROFILE", strong: true }, { l: "Kendi Profilini Oluştur", c: "PROFILENEW", strong: true }, { l: "Profil Kesitini Çizime veya Taslağa Koy", c: "PROFILESECTION" }, "-",
+    { l: "Profil Kırp", c: "SURFTRIM" }, { l: "Uç Kapağı", c: "ENDCAP" }, { l: "Berkitme Levhası", c: "GUSSET" }, { l: "Delik", c: "HOLE" }, "-",
+    { l: "Kesim Listesi", c: "CUTLIST" },
+  ] },
   { id: "montaj", label: "Montaj", items: [
     { l: "Bu Modeli Montaja Çevir", c: "ASSEMBLY" }, { l: "Yeni Parça", c: "NEWPART" }, { l: "Parça Ekle (kopya veya dosya)", c: "INSERTPART", strong: true }, { l: "Parçayı Aç", c: "EDITPART" }, { l: "Montaja Dön", c: "CLOSEPART" }, "-",
     { l: "İlişki Kur", c: "MATE", strong: true }, { l: "Bileşeni Sürükle", c: "DRAGPART" }, { l: "Bileşeni Taşı", c: "MOVE3D" }, { l: "Bileşeni Döndür", c: "ROTATE3D" }, { l: "Sabitle / Serbest Bırak", c: "FIXCOMPONENT" }, { l: "Bileşen Deseni", c: "COMPONENTPATTERN" }, "-",
@@ -163,6 +168,12 @@ export const RIBBON = {
     { title: "Yüzeyi İşle", tools: [["SURFTRIM", "Kırp", "Scissors", 1], ["SURFKNIT", "Dik", "Link", 1], ["THICKEN", "Kalınlaştır", "Layers", 1]] },
     { title: "Sac Metal", tools: [["SHEETBASE", "Sac Taban", "Square", 1], ["SHEETFLANGE", "Kenar Bük", "CornerDownRight", 1], ["SHEETFLAT", "Açınım", "Maximize", 1]] },
     { title: "Parça", tools: [["CONFIGS", "Çeşitler", "TableProperties", 1], ["PARAMETERS", "Parametreler", "Variable"], ["MEASURE3D", "Ölç", "Ruler"], ["SECTION3D", "Kesit", "SquareSplitHorizontal"]] },
+  ] },
+  profil: { label: "Profil", panels: [
+    { title: "İskelet", tools: [["SKETCH3D", "Taslak", "PencilRuler", 1], ["PLANE", "Düzlem", "SquareDashed"], ["SKETCHEDIT", "Taslağı Düzenle", "PencilLine"]] },
+    { title: "Profil", tools: [["PROFILE", "Hazır Profil", "Construction", 1], ["PROFILENEW", "Profil Oluştur", "PenTool", 1], ["PROFILESECTION", "Kesiti Çiz", "Shapes", 1]] },
+    { title: "Birleştir", tools: [["SURFTRIM", "Kırp", "Scissors", 1], ["ENDCAP", "Uç Kapağı", "PanelTop", 1], ["GUSSET", "Berkitme", "Triangle", 1], ["HOLE", "Delik", "CircleDot"], ["LINEARPATTERN", "Desen", "Grid2x2"], ["MIRRORFEATURE", "Ayna", "FlipHorizontal2"]] },
+    { title: "Liste", tools: [["CUTLIST", "Kesim Listesi", "List", 1], ["VIEWBASE", "Teknik Resim", "FileText"], ["MEASURE3D", "Ölç", "Ruler"], ["CONFIGS", "Çeşitler", "TableProperties"]] },
   ] },
   montaj: { label: "Montaj", panels: [
     { title: "Parça", tools: [["INSERTPART", "Parça Ekle", "PackagePlus", 1], ["NEWPART", "Yeni Parça", "Package", 1], ["EDITPART", "Parçayı Aç", "PackageOpen"], ["CLOSEPART", "Montaja Dön", "Undo2"], ["ASSEMBLY", "Montaja Çevir", "Boxes"]] },

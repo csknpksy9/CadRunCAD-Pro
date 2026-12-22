@@ -8,6 +8,7 @@ import { modelEnts, outOfSpace } from "./spaces";
 import { everyFeature, isComponent, mapFeatures } from "./parts";
 import { calc } from "./calc";
 import { variant } from "./configs";
+import { sectionFor } from "./profiles";
 
 // ---------- sketches ----------
 export const CONSTRUCTION = "Konstrüksiyon";
@@ -106,6 +107,7 @@ function listed(doc, features, names, o) {
     if (f.type === "mate") return { id: f.id, type: f.type, name: f.name, params: { a: f.params.a, b: f.params.b } };
     const { src, link, ents, ...p } = f.params;
     if (f.type === "sketch") return { id: f.id, type: f.type, name: f.name, params: { plane: deep(p.plane, names), ...sketchData(ents || []) } };
+    if (f.type === "member") return { id: f.id, type: f.type, name: f.name, params: { ...deep(p, names), sec: sectionFor(p, doc) } };
     if (p.profiles) p.profiles = liveProfiles(doc, f.params);
     if (["mesh", "imported"].includes(f.type)) return { id: f.id, type: f.type, name: f.name, params: p };
     return { id: f.id, type: f.type, name: f.name, params: deep(p, names) };

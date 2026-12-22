@@ -18,6 +18,7 @@ from OCP.IFSelect import IFSelect_RetDone
 import assembly
 import features
 import kernel
+import members
 import sheet
 from kernel import Body, Frame, boolean, mirroring, rotation, transformed, translation
 
@@ -216,6 +217,7 @@ def make_feature(f, st, include_mesh=False):
 LEGACY = ("fillet", "chamfer", "hole", "shell", "boolean", "move", "mirror", "pattern")
 
 # States of the model after each feature, so that a change is computed from the changed feature on.
+_rows = {}  # id of a shape: (shape, row of the cut list)
 _states, _lock, KEEP = OrderedDict(), threading.RLock(), 300
 
 
@@ -265,13 +267,27 @@ def tessellate(shape):
     return kernel.mesh(Body(shape.wrapped))
 
 
+def cut_row(st, bid, b):
+    """What the cut list says of a member: its section, length and end angles."""
+    bar = st.bars.get(bid)
+    if not bar:
+        return {}
+    whole = bar.get("of") or b
+    row = _rows.get(id(whole.shape))
+    if row is None or row[0] is not whole.shape:
+        while len(_rows) > 2000:
+            _rows.pop(next(iter(_rows)))
+        row = _rows[id(whole.shape)] = (whole.shape, members.cut_row(whole, bar))
+    return {"cut": row[1]}
+
+
 def build(feats):
     with _lock:
         st, names, out = build_state(feats), {f["id"]: f.get("name", f["id"]) for f in feats}, []
         errors = list(st.errors)
         for bid, b in st.bodies.items():
             try:
-                out.append({"id": bid, "src": st.src.get(bid, bid), "name": names.get(bid.split("/")[0], bid), **kernel.mesh(b)})
+                out.append({"id": bid, "src": st.src.get(bid, bid), "name": names.get(bid.split("/")[0], bid), **kernel.mesh(b), **cut_row(st, bid, b)})
             except Exception as e:
                 errors.append({"id": bid, "message": f"Tessellation: {e}"})
         owners = {f["id"]: st.owner(f["id"]) for f in feats if st.owner(f["id"])}

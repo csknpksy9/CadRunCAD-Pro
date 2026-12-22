@@ -130,7 +130,7 @@ export function asPart(d, data, name) {
   const id = uid("p"), parts = { ...d.parts };
   for (const [k, p] of Object.entries(got.parts)) parts[k] = { ...p, name: fresh({ parts }, p.name) };
   parts[id] = { name: fresh({ parts }, name), features: got.features, ...(got.conf ? { conf: got.conf } : {}) };
-  return { id, doc: { ...d, parts, cons: [...(d.cons || []), ...got.cons], mats: { ...d.mats, ...got.mats }, params: [...(d.params || []), ...(src.params || []).map((p) => ({ ...p, name: swaps.get(p.name.toLowerCase()) || p.name, expr: re(p.expr) }))] } };
+  return { id, doc: { ...d, parts, cons: [...(d.cons || []), ...got.cons], mats: { ...d.mats, ...got.mats }, ...(src.profs ? { profs: { ...src.profs, ...d.profs } } : {}), params: [...(d.params || []), ...(src.params || []).map((p) => ({ ...p, name: swaps.get(p.name.toLowerCase()) || p.name, expr: re(p.expr) }))] } };
 }
 // An assembly read from a file: { parts: { id: { name, color, features } }, components: [feature] }
 export function addAssembly(data, name) {

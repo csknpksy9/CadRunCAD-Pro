@@ -10,6 +10,7 @@ import { dropPart, enterPart, insertPart, leavePart, paintPart, renamePart } fro
 import { everyFeature, isComponent, partColor } from "@/cad/parts";
 import { ONE } from "@/cad/mates";
 import { fmt } from "@/cad/geom";
+import { profName } from "@/cad/profiles";
 import { Icon } from "./Icon";
 import { NumIn, Row, inCls } from "./PanelBits";
 
@@ -21,6 +22,7 @@ const Value = ({ f, def }) => {
     return f.type === "hole" && (def.k === "size" || (def.k === "kind" && next.size)) ? screwed(next) : next;
   });
   const id = `feature-param-${def.k}`, prompt = useStore((s) => s.prompt), picking = useStore((s) => s.repickFor);
+  if (def.t === "prof") return <button data-testid={id} onClick={() => setState({ profFor: f.id, dialog: "profiles" })} className="w-full truncate rounded border border-[#5AB0FF]/50 px-2 py-0.5 text-left text-[11px] text-[#5AB0FF] hover:bg-[#5AB0FF]/15">{profName(v, doc)}</button>;
   if (def.t === "sel") return <select data-testid={id} value={v} onChange={(e) => set(e.target.value)} className={inCls}>{def.o.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>;
   if (def.t === "bool") return <input type="checkbox" data-testid={id} checked={!!v} onChange={(e) => set(e.target.checked ? 1 : 0)} />;
   if (def.t === "at") return <NumIn testid={id} value={+(f.params.m || ONE)[def.k].toFixed(4)} onChange={(raw) => { const x = +String(raw).replace(",", "."); if (raw === "" || isNaN(x)) return false; return void patch(f.id, (p) => ({ ...p, m: (p.m || ONE).map((q, i) => (i === def.k ? x : q)) })); }} />;
@@ -87,6 +89,7 @@ export const FeatureProps = ({ f }) => {
         {f.params.format && <Row k="Biçim">{f.params.format}{f.params.triangles ? ` · ${f.params.triangles} üçgen` : ""}</Row>}
         {paramsOf(f.type).map(([k, label, def]) => <Row key={k} k={label}><NumIn testid={`feature-param-${k}`} value={f.params[k] ?? def} onChange={(v) => upd(k, v)} /></Row>)}
       </>}
+      {f.type === "member" && <Row k="Parçalar"><span data-testid="member-sum">{(() => { const L = bodies.filter((b) => b.cut && (b.id === f.id || b.id.startsWith(`${f.id}.`))); return `${L.length} adet, toplam ${fmt(L.reduce((s, b) => s + b.cut.l, 0) / 1000, 3)} m`; })()}</span></Row>}
       {body && !["sketch", "plane", "helix"].includes(f.type) && (
         <div className="mt-1 border-t border-[#2B3240] pt-1" data-testid="body-info">
           <Row k="Hacim">{fmt(body.volume, 2)} mm³</Row>
