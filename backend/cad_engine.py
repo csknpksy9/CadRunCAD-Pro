@@ -11,7 +11,7 @@ import time
 from collections import OrderedDict
 
 import cadquery as cq
-from OCP.BRepBuilderAPI import BRepBuilderAPI_Sewing, BRepBuilderAPI_MakePolygon, BRepBuilderAPI_MakeFace
+from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy, BRepBuilderAPI_Sewing, BRepBuilderAPI_MakePolygon, BRepBuilderAPI_MakeFace
 from OCP.gp import gp_Ax1, gp_Pnt, gp_Dir
 from OCP.IGESControl import IGESControl_Reader
 from OCP.IFSelect import IFSelect_RetDone
@@ -21,6 +21,7 @@ import evaluate
 import features
 import kernel
 import members
+import meshwork
 import sheet
 from kernel import Body, Frame, boolean, mirroring, rotation, transformed, translation
 
@@ -127,6 +128,12 @@ def _mesh_shape(positions):
     return cq.Shape.cast(sew.SewedShape())
 
 
+def _brep_text(shape):
+    buf = io.BytesIO()
+    shape.exportBrep(buf)
+    return buf.getvalue().decode()
+
+
 def _brep_from_text(text):
     return cq.Shape.importBrep(io.BytesIO(text.encode()))
 
@@ -200,6 +207,8 @@ def make_feature(f, st, include_mesh=False):
         for q in tools:
             st.absorb(q, tgt)
     elif t == "move":
+        if p.get("copy"):
+            return st.put(fid, Body(_transform(s, p).wrapped, {i: tuple(f"{fid}/{n}" for n in q) for i, q in enumerate(b.names, 1)}, fid))
         b = Body(_transform(s, p).wrapped, dict(enumerate(b.names, 1)), fid)
     elif t == "mirror":
         n = {"XY": (0, 0, 1), "YZ": (1, 0, 0), "XZ": (0, 1, 0)}[p.get("plane", "YZ")]
@@ -322,6 +331,24 @@ def evaluated(feats, kind, p):
         return evaluate.evaluate(st, kind, p)
 
 
+def meshed(op, b):
+    """Mesh tools. "make" turns a body into a mesh with the wanted accuracy."""
+    if op != "make":
+        r = meshwork.work(op, b.positions, b.params)
+        s = r.pop("shape", None)
+        return {**r, "brep": _brep_text(s), "faces": len(s.Faces())} if s is not None else r
+    with _lock:
+        st = build_state(b.features)
+        if b.target not in st.bodies:
+            raise ValueError("Gövde bulunamadı")
+        s = st.bodies[b.target].cq().copy()
+    s.wrapped = BRepBuilderAPI_Copy(s.wrapped, True, False).Shape()  # without the mesh that is there for the screen
+    P, T = s.tessellate(max(1e-3, float(b.params.get("tol") or 0.1)), math.radians(float(b.params.get("angle") or 15)))
+    P = [q.toTuple() for q in P]
+    flat = [round(c, 5) for t in T for i in t for c in P[i]]
+    return {"positions": flat, "info": meshwork.info(*meshwork.welded(flat))}
+
+
 def _speeds(feats):
     """How long each feature took when it was last computed, in seconds."""
     key, rows = hashlib.sha1(), []
@@ -408,6 +435,4 @@ def import_cad(data: bytes, ext: str):
             shape = cq.Shape.importBrep(path)
         else:
             raise ValueError("Desteklenmeyen biçim")
-    buf = io.BytesIO()
-    shape.exportBrep(buf)
-    return buf.getvalue().decode()
+    return _brep_text(shape)

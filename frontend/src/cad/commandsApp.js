@@ -13,6 +13,8 @@ import "./commandsSurf";
 import "./commandsProf";
 import "./commandsEval";
 import "./commandsShape";
+import "./commandsMesh";
+import "./commandsDirect";
 import { freedoms, placesOf, solveMates, withPlaces } from "./mates";
 import "./commands2dx";
 import "./commandsAnno";

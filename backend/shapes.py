@@ -641,8 +641,6 @@ def make_delbody(st, fid, p):
     if not want or not want <= set(st.bodies):
         raise Lost("Seçilen gövde artık modelde yok")
     gone = set(st.bodies) - want if p.get("keep") else want
-    if gone == set(st.bodies):
-        raise ValueError("Geriye gövde kalmıyor")
     for b in gone:
         st.bodies.pop(b)
 

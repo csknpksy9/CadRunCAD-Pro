@@ -56,13 +56,20 @@ export const MENUS = [
     { l: "3B Çizgi (3B Taslak)", c: "PATH3D", strong: true }, { l: "Referans Ekseni", c: "REFAXIS" }, "-",
     { l: "Kubbe", c: "DOME" }, { l: "Sarma (kabartma, oyma)", c: "WRAP" }, { l: "Esnetme (bük, burk, sivrilt, uzat)", c: "FLEX" }, { l: "Diş (gerçek vida dişi)", c: "THREAD3D" }, "-",
     { l: "Vida Göbeği", c: "MOUNTBOSS" }, { l: "Ağız Dudağı / Oluğu", c: "LIP" }, { l: "Doldurma Deseni", c: "FILLPATTERN" }, "-",
-    { l: "Ayırma Çizgisi (yüzü böl)", c: "SPLITLINE" }, { l: "Gövde Sil / Tut", c: "DELETEBODY" },
+    { l: "Ayırma Çizgisi (yüzü böl)", c: "SPLITLINE" }, { l: "Gövde Sil / Tut", c: "DELETEBODY" }, "-",
+    { l: "Delik veya Mil Çapını Değiştir", c: "ROUNDSIZE" }, { l: "Delik Sil", c: "DELETEHOLE" }, { l: "Gövde Kopyala", c: "COPYBODY" },
   ] },
   { id: "yuzeysac", label: "Yüzey / Sac", items: [
     { l: "Yüzey Uzat", c: "SURFEXTRUDE", strong: true }, { l: "Yüzey Döndür", c: "SURFREVOLVE" }, { l: "Yüzey Süpür", c: "SURFSWEEP" }, { l: "Yüzey Loft", c: "SURFLOFT" }, { l: "Yama (kenarları kapat)", c: "SURFPATCH" }, { l: "Yüzey Ötele / Kopyala", c: "SURFOFFSET" }, "-",
     { l: "Yüzey Kırp", c: "SURFTRIM" }, { l: "Yüzeyleri Dik", c: "SURFKNIT" }, { l: "Yüzeyi Uzat", c: "SURFEXTEND" }, { l: "Cetvel Yüzey", c: "SURFRULED" }, { l: "Orta Yüzey", c: "MIDSURFACE" }, { l: "Kalınlaştır", c: "THICKEN" }, { l: "Yüzü Değiştir", c: "REPLACEFACE" }, "-",
     { l: "Kalıbı Böl (dişi ve erkek)", c: "MOLDSPLIT", strong: true }, { l: "Maça", c: "MOLDCORE" }, "-",
     { l: "Sac Taban", c: "SHEETBASE", strong: true }, { l: "Katıyı Saca Çevir", c: "SHEETCONVERT" }, { l: "Kenar Bük", c: "SHEETFLANGE" }, { l: "Kıvır", c: "SHEETHEM" }, { l: "Taslaktan Bük", c: "SHEETBEND" }, { l: "Basamak", c: "SHEETJOG" }, { l: "Köşeyi Kapat", c: "SHEETCORNER" }, { l: "Açınım", c: "SHEETFLAT" },
+  ] },
+  { id: "mesh", label: "Mesh", items: [
+    { l: "Mesh Dosyası Aç (STL, OBJ, 3MF, PLY)", c: "IMPORT", strong: true }, { l: "Gövdeyi Mesh'e Çevir", c: "MESHMAKE" }, "-",
+    { l: "Denetle", c: "MESHINFO" }, { l: "Onar", c: "MESHREPAIR", strong: true }, { l: "Sadeleştir", c: "MESHREDUCE" }, { l: "Sıklaştır", c: "MESHREFINE" }, { l: "Yumuşat", c: "MESHSMOOTH" }, { l: "Ölçekle (inç, metre)", c: "MESHSCALE" }, "-",
+    { l: "Düzlemle Kes", c: "MESHCUT" }, { l: "Yüzeye Doku Ver", c: "MESHTEXTURE" }, { l: "Mesh'leri Birleştir", c: "MESHMERGE" }, { l: "Ayrı Parçalara Böl", c: "MESHPARTS" }, "-",
+    { l: "Kesitini Taslak Yap", c: "MESHSECTION" }, { l: "Katıya Çevir", c: "MESHSOLID", strong: true },
   ] },
   { id: "profil", label: "Yapı", items: [
     { l: "Hazır Profil Yerleştir...", c: "PROFILE", strong: true }, { l: "Kendi Profilini Oluştur", c: "PROFILENEW", strong: true }, { l: "Profil Kesitini Çizime veya Taslağa Koy", c: "PROFILESECTION" }, "-",
@@ -196,6 +203,19 @@ export const RIBBON = {
     { title: "Yüzey", tools: [["SURFRULED", "Cetvel Yüzey", "FoldVertical"], ["SURFPATCH", "Yama", "Bandage"], ["SURFOFFSET", "Ötele", "Layers2"], ["SURFTRIM", "Kırp", "Scissors"], ["SURFKNIT", "Dik", "Link"], ["PLANE", "Düzlem", "SquareDashed"]] },
     { title: "Göster", tools: [["MOVE3D", "Taşı", "Move3d", 1], ["SECTION3D", "Kesit", "SquareSplitHorizontal"], ["MEASURE3D", "Ölç", "Ruler"]] },
   ] },
+  mesh: { label: "Mesh Modelleme", d3: 1, panels: [
+    { title: "Oluştur", tools: [["IMPORT", "Dosya Aç", "FileInput", 1], ["MESHMAKE", "Gövdeden Mesh", "Boxes", 1]] },
+    { title: "Hazırla", tools: [["MESHINFO", "Denetle", "ShieldCheck", 1], ["MESHREPAIR", "Onar", "Bandage", 1], ["MESHREDUCE", "Sadeleştir", "ChevronsDownUp"], ["MESHREFINE", "Sıklaştır", "Grid3x3"], ["MESHSMOOTH", "Yumuşat", "Waves"], ["MESHSCALE", "Ölçekle", "Scaling"]] },
+    { title: "Biçimlendir", tools: [["MESHCUT", "Kes", "Scissors", 1], ["MESHTEXTURE", "Doku", "Grip", 1], ["MESHMERGE", "Birleştir", "Combine"], ["MESHPARTS", "Parçala", "Ungroup"], ["MOVE3D", "Taşı", "Move3d"], ["ROTATE3D", "Döndür", "Rotate3d"]] },
+    { title: "Katıya Çevir", tools: [["MESHSECTION", "Kesit Taslağı", "PencilRuler", 1], ["MESHSOLID", "Katıya Çevir", "Box", 1]] },
+    { title: "Çıktı", tools: [["EXPORTSTL", "STL", "FileOutput", 1]] },
+  ] },
+  dogrudan: { label: "Doğrudan Düzenleme", d3: 1, panels: [
+    { title: "Yüz", tools: [["MOVEFACE", "İt / Çek", "MoveUp", 1], ["ROUNDSIZE", "Çap Değiştir", "Radius", 1], ["REPLACEFACE", "Yüz Değiştir", "Replace"], ["DELETEFACE", "Yüz Sil", "Eraser"], ["DELETEHOLE", "Delik Sil", "CircleOff", 1]] },
+    { title: "Gövde", tools: [["MOVE3D", "Taşı", "Move3d", 1], ["COPYBODY", "Kopyala", "Copy", 1], ["ROTATE3D", "Döndür", "Rotate3d"], ["SCALEBODY", "Ölçekle", "Scaling"], ["MIRROR3D", "Ayna", "FlipHorizontal2"], ["DELETEBODY", "Gövde Sil", "Trash2"]] },
+    { title: "Birleştir ve Böl", tools: [["UNION", "Birleştir", "Combine", 1], ["SUBTRACT", "Çıkar", "SquaresSubtract"], ["INTERSECT", "Kesişim", "SquaresIntersect"], ["SPLITBODY", "Böl", "SquareSplitHorizontal"], ["SPLITLINE", "Yüzü Böl", "SplitSquareHorizontal"]] },
+    { title: "Kenar", tools: [["FILLETEDGE", "Fillet", "CornerDownRight", 1], ["CHAMFEREDGE", "Pah", "TriangleRight", 1]] },
+  ] },
   sac: { label: "Sac Levha", d3: 1, panels: [
     { title: "Taslak", tools: [["SKETCH3D", "Taslak", "PencilRuler", 1], ["SKETCHEDIT", "Taslağı Düzenle", "PencilLine"], ["PLANE", "Düzlem", "SquareDashed"]] },
     { title: "Sac", tools: [["SHEETBASE", "Sac Taban", "Square", 1], ["SHEETCONVERT", "Saca Çevir", "PackageOpen", 1]] },
@@ -231,4 +251,4 @@ export const PALETTE_MODIFY = [["ERASE", "Erase (E)", "Eraser"], ["COPY", "Copy 
 export const PALETTE_3D = [["SKETCH3D", "Taslak", "PencilRuler"], ["EXTRUDE", "Extrude", "ArrowUpFromLine"], ["EXTRUDECUT", "Kes", "SquaresSubtract"], ["REVOLVE", "Revolve", "Rotate3d"], ["HOLE", "Delik", "CircleDot"], ["FILLETEDGE", "Fillet", "CornerDownRight"], ["MEASURE3D", "Ölç", "Ruler"], "-", ["BOX", "Kutu", "Box"], ["CYLINDER", "Silindir", "Cylinder"], ["SPHERE", "Küre", "Globe"], "-", ["UNION", "Union", "SquaresUnite"], ["SUBTRACT", "Subtract", "SquaresSubtract"], "-", ["EXPORTSTEP", "STEP Dışa Aktar", "PackageCheck"]];
 
 // Tabs that are not shown until they are switched on or one of their commands is used
-export const TABS_OFF = new Set(["kalip"]);
+export const TABS_OFF = new Set(["kalip", "mesh", "dogrudan"]);
