@@ -7,6 +7,7 @@ known by the two faces it lies between. So a fillet finds its edge again after a
 import math
 
 import cadquery as cq
+import numpy as np
 from OCP.BRep import BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
@@ -17,7 +18,7 @@ from OCP.BRepGProp import BRepGProp
 from OCP.BRepLib import BRepLib, BRepLib_ToolTriangulatedShape
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.GCPnts import GCPnts_AbscissaPoint
-from OCP.GeomAbs import GeomAbs_Circle, GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Line, GeomAbs_Plane
+from OCP.GeomAbs import GeomAbs_Circle, GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Line, GeomAbs_Plane, GeomAbs_Sphere
 from OCP.GProp import GProp_GProps
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_REVERSED
 from OCP.TopExp import TopExp
@@ -120,7 +121,7 @@ class Body:
         self.map = face_map(shape)
         names = names or {}
         self.names = [tuple(names.get(i) or (f"{fid}/{tag}{i}",)) for i in range(1, self.map.Extent() + 1)]
-        self._edges = self._mesh = None
+        self._edges = self._mesh = self.base = None  # base: (body, location, prefix) of a placed copy
 
     def faces(self):
         for i, n in enumerate(self.names, 1):
@@ -219,8 +220,26 @@ def ranked(items, where):
     return [(items[k], i, len(items)) for i, k in enumerate(order)]
 
 
+def in_part(bodies, ref, find):
+    """The same search in the parts of placed copies: how they are turned does not matter there."""
+    words = [ref["f"]] if "f" in ref else [e for e in ref["e"] if e]
+    for bid, b in bodies.items():
+        if b.base and words and all(w.startswith(b.base[2] + "/") for w in words):
+            cut = len(b.base[2]) + 1
+            local = {**ref, "f": ref["f"][cut:]} if "f" in ref else {**ref, "e": [e[cut:] for e in ref["e"]]}
+            try:
+                found = find({0: b.base[0]}, local)[1]
+            except Lost:
+                continue
+            return bid, (TopoDS.Face_s if "f" in ref else TopoDS.Edge_s)(found.Moved(b.base[1]))
+    return None
+
+
 def find_face(bodies, ref):
     """→ (body id, face)"""
+    here = in_part(bodies, ref, find_face)
+    if here:
+        return here
     owner, hits = {}, []
     for bid, b in bodies.items():
         for f, names in b.faces():
@@ -235,6 +254,9 @@ def find_face(bodies, ref):
 
 def find_edge(bodies, ref):
     """→ (body id, edge)"""
+    here = in_part(bodies, ref, find_edge)
+    if here:
+        return here
     p, q = ref["e"]
     owner, hits = {}, []
     for bid, b in bodies.items():
@@ -322,7 +344,12 @@ def solid(shape):
 
 # ---------- picture for the screen ----------
 
-KIND = {GeomAbs_Plane: "plane", GeomAbs_Cylinder: "cylinder", GeomAbs_Cone: "cone"}
+KIND = {GeomAbs_Plane: "plane", GeomAbs_Cylinder: "cylinder", GeomAbs_Cone: "cone", GeomAbs_Sphere: "sphere"}
+
+
+def _ax(a):
+    p, d = a.Location(), a.Direction()
+    return {"o": [p.X(), p.Y(), p.Z()], "n": [d.X(), d.Y(), d.Z()]}
 
 
 def _r(v, n=4):
@@ -335,9 +362,29 @@ def _box(shape):
     return cq.BoundBox(b)
 
 
+def moved_mesh(body):
+    """The picture of a placed copy, from that of its part. Places by which faces are told apart stay those of the part."""
+    part, t, prefix = body.base[0], body.base[1].Transformation(), body.base[2]
+    m, T = mesh(part), np.array([[t.Value(i, j) for j in range(1, 5)] for i in range(1, 4)])
+    R, o = T[:, :3], T[:, 3]
+    turn = lambda v, d, n=4: ((np.reshape(v, (-1, 3)) @ R.T + (o if d else 0)).round(n) + 0.0).ravel().tolist()
+    name = lambda n: n and f"{prefix}/{n}"
+    frame = lambda f: {k: turn(v, k == "o", 9) for k, v in f.items()}
+    P = np.reshape(m["positions"], (-1, 3)) @ R.T + o
+    return {
+        **m, "positions": (P.round(4) + 0.0).ravel().tolist(), "normals": turn(m["normals"], False, 3), "edges": turn(m["edges"], True), "cog": turn(m["cog"], True),
+        "bbox": [*P.min(0).tolist(), *P.max(0).tolist()] if len(P) else m["bbox"],
+        "faces": [{**f, "f": name(f["f"]), **{k: frame(f[k]) for k in ("fr", "ax") if k in f}} for f in m["faces"]],
+        "edgeGroups": [{**g, "e": [name(e) for e in g["e"]], **({"ax": frame(g["ax"])} if "ax" in g else {})} for g in m["edgeGroups"]],
+    }
+
+
 def mesh(body):
     """Triangles by face and lines by edge, each with the name it is picked by."""
     if body._mesh:
+        return body._mesh
+    if body.base:
+        body._mesh = moved_mesh(body)
         return body._mesh
     shape, bb = body.shape, _box(body.shape)
     BRepMesh_IncrementalMesh(shape, max(bb.DiagonalLength / 1500, 0.01), False, 0.3, True)
@@ -365,7 +412,11 @@ def mesh(body):
         if row["t"] == "plane":
             row["fr"] = face_frame(f).json()
         elif row["t"] == "cylinder":
-            row["r"] = _r(s.Cylinder().Radius(), 6)
+            row.update(r=_r(s.Cylinder().Radius(), 6), ax=_ax(s.Cylinder().Axis()))
+        elif row["t"] == "cone":
+            row["ax"] = _ax(s.Cone().Axis())
+        elif row["t"] == "sphere":
+            row.update(r=_r(s.Sphere().Radius(), 6), ax=_ax(s.Sphere().Position().Axis()))
         faces.append(row)
         same.setdefault(names[0], []).append((tuple(round(q, 3) for q in c), len(faces) - 1))
     for g in same.values():
@@ -382,7 +433,9 @@ def mesh(body):
             lines += (_r(p.X()), _r(p.Y()), _r(p.Z()), _r(q.X()), _r(q.Y()), _r(q.Z()))
         g = {"e": [a[0], b[0]], "i": i, "n": n, "p": [_r(q) for q in middle(e)], "s": start, "c": steps, "t": "line" if straight else "circle" if c.GetType() == GeomAbs_Circle else "curve", "l": _r(GCPnts_AbscissaPoint.Length_s(c))}
         if g["t"] == "circle":
-            g["r"] = _r(c.Circle().Radius(), 6)
+            g.update(r=_r(c.Circle().Radius(), 6), ax=_ax(c.Circle().Axis()))
+        elif straight:
+            g["ax"] = _ax(c.Line().Position())
         groups.append(g)
     v, a = GProp_GProps(), GProp_GProps()
     BRepGProp.VolumeProperties_s(shape, v)

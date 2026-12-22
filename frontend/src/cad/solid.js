@@ -4,7 +4,8 @@ import { polySegs, isClosed, dist, samplePts, add, polyArea, pointInPoly } from 
 import { splineNurbs, nurbsSub } from "./nurbs";
 import { profilesFrom, closedLoops } from "./modify";
 import { applyValues, isPar, makeCon, parsOf, swapName, syncCons, usedNames, valuesOf } from "./constrain";
-import { modelEnts, pack } from "./spaces";
+import { modelEnts, outOfSpace } from "./spaces";
+import { everyFeature, isComponent, mapFeatures } from "./parts";
 import { calc } from "./calc";
 
 // ---------- sketches ----------
@@ -88,15 +89,24 @@ export const activeFeatures = (doc) => { const i = doc.rollback ? doc.features.f
 
 // o.upTo: only what comes before this feature; o.mesh: mesh bodies too (for files)
 export function payload(open, o = {}) {
-  const doc = pack(open), names = namesOf(doc), all = activeFeatures(doc), i = o.upTo ? doc.features.findIndex((f) => f.id === o.upTo) : -1;
-  return (i < 0 ? all : doc.features.slice(0, i)).filter((f) => !f.suppressed && (o.mesh || f.type !== "mesh")).map((f) => {
+  const doc = outOfSpace(open), names = namesOf(doc), all = activeFeatures(doc), i = o.upTo ? doc.features.findIndex((f) => f.id === o.upTo) : -1;
+  return listed(doc, i < 0 ? all : doc.features.slice(0, i), names, o);
+}
+// Each part that is placed comes first, once, however often it is placed.
+function listed(doc, features, names, o) {
+  const L = features.filter((f) => !f.suppressed && (o.mesh || f.type !== "mesh")), used = [...new Set(L.filter(isComponent).map((f) => f.params.part))].filter((id) => doc.parts?.[id]);
+  return [...used.map((id) => ({ id, type: "part", name: doc.parts[id].name, params: { features: listed(doc, doc.parts[id].features, names, o) } })), ...L.map((f) => {
+    if (isComponent(f)) return { id: f.id, type: f.type, name: f.name, params: { part: f.params.part, m: f.params.m } };
+    if (f.type === "mate") return { id: f.id, type: f.type, name: f.name, params: { a: f.params.a, b: f.params.b } };
     const { src, link, ents, ...p } = f.params;
     if (f.type === "sketch") return { id: f.id, type: f.type, name: f.name, params: { plane: deep(p.plane, names), ...sketchData(ents || []) } };
     if (p.profiles) p.profiles = liveProfiles(doc, f.params);
     if (["mesh", "imported"].includes(f.type)) return { id: f.id, type: f.type, name: f.name, params: p };
     return { id: f.id, type: f.type, name: f.name, params: deep(p, names) };
-  });
+  })];
 }
+// Whether the model follows shapes of the 2D drawing
+export const linked = (doc) => everyFeature(doc).some((f) => f.params.link);
 
 // ---------- what depends on what ----------
 const strings = (v, out) => { if (typeof v === "string") out.push(v); else if (Array.isArray(v)) v.forEach((x) => strings(x, out)); else if (v && typeof v === "object") Object.values(v).forEach((x) => strings(x, out)); return out; };
@@ -140,30 +150,35 @@ export const rewrite = (feats, re) => feats.map((f) => {
 // Whether a change of the document can move sketches that are not open
 export const valuesMoved = (a, b) => {
   if (a.params !== b.params) return true;
-  if (!b.features.some((f) => f.type === "sketch")) return false;
+  if (!everyFeature(b).some((f) => f.type === "sketch")) return false;
   const p = namesOf(a), q = namesOf(b), k = Object.keys(q);
   return k.length !== Object.keys(p).length || k.some((n) => p[n] !== q[n]);
 };
 // A formula of a feature or of another sketch keeps the last value of a size that is erased.
 export function keepValues(prev, doc) {
-  if (!doc.features.length || (prev.entities === doc.entities && prev.features === doc.features)) return doc;
+  if ((!doc.features.length && !doc.parts) || (prev.entities === doc.entities && prev.features === doc.features)) return doc;
   const left = usedNames(doc), gone = [...usedNames(prev)].filter((n) => !left.has(n));
   if (!gone.length) return doc;
-  const v = namesOf(prev), features = rewrite(doc.features, (x) => gone.reduce((s, n) => (v[n] == null ? s : swapName(s, n, String(+v[n].toFixed(6)))), x));
-  return JSON.stringify(features.map((f) => f.params.ents || f.params)) === JSON.stringify(doc.features.map((f) => f.params.ents || f.params)) ? doc : { ...doc, features };
+  const v = namesOf(prev), text = (F) => JSON.stringify(F.map((f) => f.params.ents || (["mesh", "imported"].includes(f.type) ? 0 : f.params)));
+  return mapFeatures(doc, (F) => { const n = rewrite(F, (x) => gone.reduce((s, k) => (v[k] == null ? s : swapName(s, k, String(+v[k].toFixed(6)))), x)); return text(n) === text(F) ? F : n; });
 }
 // Brings the sketches that are not open to the named values. Returns { doc } or { error }.
 export function solveSketches(doc, locked) {
-  const whole = pack(doc);
-  let changed = false;
-  const features = [];
-  for (const f of doc.features) {
-    if (f.type !== "sketch" || f.id === doc.space?.id || !f.params.ents?.some(isPar)) { features.push(f); continue; }
-    const r = applyValues({ ...whole, entities: f.params.ents }, f.params.ents, locked);
-    if (r.error) return { error: `${f.name}: ${r.error}` };
-    if (r.ents !== f.params.ents) { changed = true; features.push({ ...f, params: { ...f.params, ents: r.ents } }); } else features.push(f);
-  }
-  return { doc: changed ? { ...doc, features } : doc };
+  const whole = outOfSpace(doc);
+  let error = null;
+  const next = mapFeatures(doc, (F) => {
+    let changed = false;
+    const features = F.map((f) => {
+      if (error || f.type !== "sketch" || f.id === doc.space?.id || !f.params.ents?.some(isPar)) return f;
+      const r = applyValues({ ...whole, entities: f.params.ents }, f.params.ents, locked);
+      if (r.error) error = `${f.name}: ${r.error}`;
+      if (r.error || r.ents === f.params.ents) return f;
+      changed = true;
+      return { ...f, params: { ...f.params, ents: r.ents } };
+    });
+    return changed ? features : F;
+  });
+  return error ? { error } : { doc: next };
 }
 // A copied model edge as an object of the sketch
 export const extEntity = (c, base) => (c.t === "poly" ? { ...base, type: "spline", pts: c.pts } : { ...base, type: c.t, ...(c.t === "line" ? { p1: c.p1, p2: c.p2 } : { c: c.c, r: c.r, ...(c.t === "arc" ? { a0: c.a0, a1: c.a1 } : {}) }) });
@@ -171,19 +186,19 @@ const place = (e) => (e.type === "line" ? [...e.p1, ...e.p2] : e.type === "splin
 const alike = (a, b) => a.type === b.type && place(a).length === place(b).length && place(a).every((v, i) => Math.abs(v - place(b)[i]) < 1e-5);
 // ext: { sketch id: { object id: curve } } as the model has them now. Returns a changed doc, or null when all is as it was.
 export function followModel(doc, ext, locked) {
-  let out = null;
-  const features = doc.features.map((f) => {
+  let cons = doc.cons, any = false;
+  const next = mapFeatures(doc, (F) => { let own = false; const features = F.map((f) => {
     const new_ = ext[f.id], ents = f.params.ents;
     if (!new_ || !ents || doc.space?.id === f.id) return f;
     const moved = new Map();
     for (const e of ents) if (e.xr && new_[e.id]) { const { p1, p2, c, r, a0, a1, pts, type, ...base } = e, n = extEntity(new_[e.id], base); if (!alike(e, n)) moved.set(e.id, n); }
     if (!moved.size) return f;
-    const next = ents.map((e) => moved.get(e.id) || e), cons = ((out || doc).cons || []).map((o) => (o.k === "fix" && moved.has(o.a[0][0]) ? { ...makeCon("fix", o.a, next), id: o.id } : o));
-    const was = { ...doc, entities: ents, space: null }, r = syncCons({ ...was, cons }, { ...was, cons, entities: next }, null, locked);
-    out = { ...(out || doc), cons };
+    const next = ents.map((e) => moved.get(e.id) || e), held = (cons || []).map((o) => (o.k === "fix" && moved.has(o.a[0][0]) ? { ...makeCon("fix", o.a, next), id: o.id } : o));
+    const was = { ...doc, entities: ents, space: null }, r = syncCons({ ...was, cons: held }, { ...was, cons: held, entities: next }, null, locked);
+    cons = held; own = any = true;
     return { ...f, params: { ...f.params, ents: r.doc ? r.doc.entities : next } };
-  });
-  return out && { ...out, features };
+  }); return own ? features : F; });
+  return any ? { ...next, cons } : null;
 }
 
 // ---------- planes ----------

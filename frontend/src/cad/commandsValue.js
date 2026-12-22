@@ -1,4 +1,5 @@
 // Editing the value of a dimension, or a size of a selected shape, right on the drawing: the geometry takes the new size.
+import { mapFeatures } from "./parts";
 import { getState, setState, log, commit, layerOf, runtime } from "./store";
 import { register, submitText, resolveName, isActive } from "./engine";
 import { dimGeom, num } from "./dims";
@@ -30,7 +31,7 @@ export function setPar(d, raw) {
   if (old?.toLowerCase() !== name.toLowerCase() && usedNames(cur).has(name.toLowerCase())) return bad(`"${name}" adı kullanılıyor`);
   const re = (x) => (old && old.toLowerCase() !== name.toLowerCase() ? swapName(x, old, name) : x);
   const own = (e) => (e.id === d.id ? { ...e, text: e.text && !e.text.includes("<>") ? undefined : e.text, par: { name, expr: re(expr) } } : e);
-  const next = { ...cur, features: rewrite(here ? cur.features : cur.features.map((f) => (f.params.ents?.some((e) => e.id === d.id) ? { ...f, params: { ...f.params, ents: f.params.ents.map(own) } } : f)), re), params: cur.params?.map((p) => ({ ...p, expr: re(p.expr) })), entities: cur.entities.map((e) => (e.id === d.id ? own(e) : e.par ? { ...e, par: { ...e.par, expr: re(e.par.expr) } } : e)) };
+  const next = { ...mapFeatures(cur, (F) => rewrite(here ? F : F.map((f) => (f.params.ents?.some((e) => e.id === d.id) ? { ...f, params: { ...f.params, ents: f.params.ents.map(own) } } : f)), re)), params: cur.params?.map((p) => ({ ...p, expr: re(p.expr) })), entities: cur.entities.map((e) => (e.id === d.id ? own(e) : e.par ? { ...e, par: { ...e.par, expr: re(e.par.expr) } } : e)) };
   const v = valuesOf(next)[name.toLowerCase()];
   if (v == null) return bad(`"${expr}" hesaplanamıyor`);
   const err = commit(() => next);

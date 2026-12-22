@@ -1,9 +1,11 @@
 // 3D solid modeling commands: produce parametric features rebuilt by the OpenCASCADE backend.
 import { register } from "./engine";
-import { getState, setState, setFeatures, commit, log } from "./store";
+import { getState, setState, setFeatures, commit, log, tab3d } from "./store";
 import { uid, dist, fmt } from "./geom";
 import { profilesFrom } from "./modify";
 import { SOLID, isSolid } from "./featuredefs";
+import { isComp, moveComp } from "./placing";
+import { motion } from "./mates";
 
 const POS = [["x", "X", 0], ["y", "Y", 0], ["z", "Z", 0], ["rx", "Döndür X°", 0], ["ry", "Döndür Y°", 0], ["rz", "Döndür Z°", 0]];
 export const FEATURES = {
@@ -41,7 +43,7 @@ export function addFeature(type, params, name) {
   const at = getState().doc.rollback, i = at ? feats.findIndex((q) => q.id === at) : -1;
   if (i < 0) setFeatures((l) => [...l, f]);
   else commit((d) => ({ ...d, rollback: f.id, features: [...d.features.slice(0, i + 1), f, ...d.features.slice(i + 1)] }));
-  setState({ selectedFeature: f.id, selectedBody: null, pick3d: [], mode: "3d", ribbon: "3b" });
+  setState({ selectedFeature: f.id, selectedBody: null, pick3d: [], mode: "3d", ribbon: tab3d() });
   log(`${f.name} oluşturuldu`, "result");
   return f;
 }
@@ -157,6 +159,7 @@ register("MOVE3D", function* () {
   const b = yield { kind: "point3d", msg: "İkinci nokta (x,y,z yazabilirsiniz)" };
   clearHl();
   if (b.type !== "point3d") return;
+  if (isComp(target)) return moveComp(target, motion([0, 0, 0], [0, 0, 0], [0, 1, 2].map((i) => b.p[i] - pa[i])));
   addFeature("move", { target, x: b.p[0] - pa[0], y: b.p[1] - pa[1], z: b.p[2] - pa[2], rx: 0, ry: 0, rz: 0 });
 }, { alias: ["3DMOVE", "TASI3B"], mode: "3d" });
 
@@ -168,6 +171,7 @@ register("ROTATE3D", function* () {
   const k = ax.type === "keyword" ? ax.key.toLowerCase() : "z";
   const a = yield* num("Açı°", 90);
   if (a == null) return;
+  if (isComp(target)) { const q = getState().bodies.find((x) => x.id === target).bbox, w = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }[k].map((v) => (v * a * Math.PI) / 180); return moveComp(target, motion(w, [0, 1, 2].map((i) => (q[i] + q[i + 3]) / 2))); }
   addFeature("move", { target, x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, ["r" + k]: a });
 }, { alias: ["3DROTATE", "DONDUR3B"], mode: "3d" });
 

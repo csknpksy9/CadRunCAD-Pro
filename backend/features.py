@@ -17,6 +17,7 @@ from OCP.TColgp import TColgp_Array1OfPnt
 from OCP.TopoDS import TopoDS
 from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Vec
 
+import assembly
 import drawing2d
 import shaping
 from kernel import (
@@ -47,11 +48,12 @@ def positive(p, k, d, what):
 
 class State:
     def __init__(self):
-        self.bodies, self.frames, self.sketches, self.tools, self.gone, self.ext, self.paths, self.errors = {}, {}, {}, {}, {}, {}, {}, []
+        self.bodies, self.frames, self.sketches, self.tools, self.gone, self.ext, self.paths = {}, {}, {}, {}, {}, {}, {}
+        self.parts, self.comps, self.mates, self.src, self.errors = {}, {}, {}, {}, []
 
     def copy(self):
         s = State()
-        for k in ("bodies", "frames", "sketches", "tools", "gone", "ext", "paths"):
+        for k in ("bodies", "frames", "sketches", "tools", "gone", "ext", "paths", "parts", "comps", "mates", "src"):
             setattr(s, k, dict(getattr(self, k)))
         s.errors = list(self.errors)
         return s
@@ -1008,6 +1010,7 @@ MAKERS = {
     "linear": make_linear, "circular": make_circular, "mirror": make_mirror,
     "moveface": make_moveface, "delface": make_delface, "rib": make_rib, "helix": make_helix, "split": make_split, "scale": make_scale,
     "curvepat": make_curvepat, "pointpat": make_pointpat,
+    "component": assembly.make_component, "mate": assembly.make_mate,
 }
 
 

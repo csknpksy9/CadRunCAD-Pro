@@ -119,6 +119,11 @@ def test_patterns_along_a_path_and_at_points():
     assert vol(block() + [HOLE, back, F("q", "curvepat", feats=["h"], path="p", count=4)]) == pytest.approx(80000 - 4 * PI * 500, rel=1e-6)
     assert vol(block() + [HOLE, back, F("q", "curvepat", feats=["h"], path="p", count=3, even=0, step=20)]) == pytest.approx(80000 - 3 * PI * 500, rel=1e-6)
     one(block() + [HOLE, path, F("q", "curvepat", feats=["h"], path="p", count=4, even=0, step=20)], ["q"])
+    # an edge of the part: the copies start beside the hole and keep its distance from the end
+    edge = F("q", "curvepat", feats=["h"], refs=[{"e": ["e1/end", "e1/s/l0"]}], count=4)
+    b = one(block() + [HOLE, edge])
+    assert b["volume"] == pytest.approx(80000 - 4 * PI * 500, rel=1e-6)
+    assert sorted(round(f["ax"]["o"][0], 3) for f in b["faces"] if f["t"] == "cylinder") == pytest.approx([20, 33.333, 46.667, 60])
     pts = F("p", "sketch", plane=TOP, curves=[], points=[{"id": str(i), "p": q} for i, q in enumerate([(20, 25), (40, 10), (70, 40)])])
     assert vol(block() + [HOLE, pts, F("q", "pointpat", feats=["h"], sketch="p")]) == pytest.approx(80000 - 3 * PI * 500, rel=1e-6)
 

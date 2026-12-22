@@ -1,0 +1,274 @@
+// Assemblies: parts, their placed copies, mates between them, clashes, exploded view and the list of parts.
+import axios from "axios";
+import { register, run } from "./engine";
+import { getState, setState, commit, log } from "./store";
+import { fmt, uid } from "./geom";
+import { addFeature } from "./commands3d";
+import { MATERIALS } from "./featuredefs";
+import { closePart, countParts, everyFeature, freshIds, isAssembly, isComponent, mapFeatures, openPart, usedParts, wouldLoop } from "./parts";
+import { namesOf, payload, rewrite } from "./solid";
+import { isPar, swapName, usedNames } from "./constrain";
+import { outOfSpace, pack } from "./spaces";
+import { MATES, ONE, inverse, kindsFor, motion, moveBy, mul, placesOf, proposal, turnBy } from "./mates";
+import { API } from "./io";
+import { pick } from "./commandsSketch";
+import { isComp, patchComp } from "./placing";
+
+const doc = () => getState().doc;
+const byId = (id) => doc().features.find((f) => f.id === id);
+const fresh = (d, base) => { const N = new Set(Object.values(d.parts || {}).map((p) => p.name)); if (!N.has(base)) return base; let i = 2; while (N.has(`${base} ${i}`)) i++; return `${base} ${i}`; };
+const shown = (more = {}) => setState({ selectedFeature: null, selectedBody: null, pick3d: [], hover3d: null, live: null, mode: "3d", ribbon: doc().part ? "3b" : "montaj", ...more });
+
+// ---------- parts ----------
+// Everything that was modelled so far becomes the first part, fixed where it is.
+function toAssembly(d, name) {
+  const pid = uid("p"), cid = uid("f");
+  return { ...d, parts: { ...d.parts, [pid]: { name: fresh(d, name), features: d.features } }, rollback: null, features: [{ id: cid, type: "component", name: fresh(d, name), params: { part: pid, m: ONE, fixed: 1 }, suppressed: false }] };
+}
+const loosePart = (d) => !isAssembly(d) && d.features.length > 0;
+register("ASSEMBLY", function* () {
+  const d = outOfSpace(doc());
+  if (isAssembly(d)) return log("Bu belge zaten bir montaj", "warn");
+  if (!d.features.length) return log("Boş belgeye PARCAEKLE ile parça ekleyin veya YENIPARCA ile yeni parça başlatın", "warn");
+  const r = yield { kind: "text", msg: "Bu modelin parça adı <Parça1>" };
+  if (r.type === "cancel") return;
+  commit(() => toAssembly(d, r.s?.trim() || "Parça1"));
+  shown();
+  log("Model artık bir montajın ilk parçası ve yerinde sabit. Yeni parça: YENIPARCA, dosyadan parça: PARCAEKLE, ilişki: ILISKI", "result");
+}, { alias: ["MONTAJ"], mode: "3d" });
+
+export function enterPart(id) {
+  const d = doc();
+  if (!d.parts?.[id]) return log("Parça bulunamadı", "err");
+  setState({ doc: openPart(outOfSpace(d), id), dirty: true });
+  shown({ zoomFit3d: Date.now(), explode: 0, section: null });
+  log(`${d.parts[id].name} parçası açıldı. Bitince "Montaja dön".`);
+}
+export function leavePart() {
+  if (!doc().part) return log("Açık bir parça yok", "warn");
+  setState({ doc: closePart(outOfSpace(doc())) });
+  shown({ zoomFit3d: Date.now() });
+}
+register("NEWPART", function* () {
+  const r = yield { kind: "text", msg: "Yeni parçanın adı <Parça>" };
+  if (r.type === "cancel") return;
+  let d = outOfSpace(doc());
+  if (loosePart(d)) d = toAssembly(d, "Parça1");
+  const pid = uid("p"), name = fresh(d, r.s?.trim() || "Parça");
+  commit(() => ({ ...d, parts: { ...d.parts, [pid]: { name, features: [] } }, features: [...d.features, { id: uid("f"), type: "component", name, params: { part: pid, m: ONE, ...(d.features.length ? {} : { fixed: 1 }) }, suppressed: false }] }));
+  enterPart(pid);
+}, { alias: ["YENIPARCA"], mode: "3d" });
+register("EDITPART", function* () {
+  const f = byId(getState().selectedFeature), q = f && isComponent(f) ? { ref: { feature: f.id } } : yield* pick("Açılacak bileşeni seçin", ["feature"]), c = q && byId(q.ref.feature);
+  if (!c) return;
+  if (!isComponent(c)) return log("Bu bir bileşen değil", "err");
+  enterPart(c.params.part);
+}, { alias: ["PARCADUZENLE"], mode: "3d" });
+register("CLOSEPART", () => leavePart(), { alias: ["MONTAJADON"], mode: "3d" });
+
+export function renamePart(id, name) {
+  const d = doc(), old = d.parts[id].name;
+  if (!name.trim() || name === old) return;
+  const n = fresh(d, name.trim());
+  commit((q) => mapFeatures({ ...q, parts: { ...q.parts, [id]: { ...q.parts[id], name: n } } }, (F) => (F.some((f) => isComponent(f) && f.params.part === id && f.name.startsWith(old)) ? F.map((f) => (isComponent(f) && f.params.part === id && f.name.startsWith(old) ? { ...f, name: n + f.name.slice(old.length) } : f)) : F)));
+}
+export const paintPart = (id, color) => commit((d) => ({ ...d, parts: { ...d.parts, [id]: { ...d.parts[id], color } } }));
+export function dropPart(id) {
+  const d = doc();
+  if (everyFeature(d).some((f) => isComponent(f) && f.params.part === id) || d.part === id) return log("Bu parça montajda kullanılıyor", "warn");
+  const { [id]: gone, ...parts } = d.parts;
+  commit(() => ({ ...d, parts }));
+  log(`${gone.name} belgeden çıkarıldı`, "result");
+}
+
+// ---------- placing ----------
+const shift = (v) => motion([0, 0, 0], [0, 0, 0], v);
+const boxOf = (list) => list.reduce((b, q) => q.bbox.map((v, i) => (i < 3 ? Math.min : Math.max)(v, b[i])), [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]);
+// Beside what is there, standing free
+function besides(id) {
+  const all = getState().bodies, own = doc().features.find((f) => isComponent(f) && f.params.part === id), B = own && all.filter((b) => b.id.split("/")[0] === own.id);
+  if (!all.length) return ONE;
+  const a = boxOf(all), b = B?.length ? boxOf(B) : [0, 0, 0, 0, 0, 0], m = B?.length ? own.params.m : ONE;
+  return mul(shift([a[3] + Math.max(5, (a[3] - a[0]) * 0.1) - b[0], 0, 0]), m);
+}
+function place(id, m) {
+  const d = doc();
+  if (wouldLoop(d, id)) return void log("Bir montaj kendi içine konamaz", "err");
+  return addFeature("component", { part: id, m, ...(d.features.some(isComponent) ? {} : { fixed: 1 }) }, d.parts[id].name);
+}
+export function insertPart(id) { setState({ inserting: id }); run("INSERTPART"); }
+register("INSERTPART", function* () {
+  let id = getState().inserting;
+  setState({ inserting: null });
+  if (!doc().parts?.[id]) {
+    const r = yield* pick("Kopyası eklenecek bileşeni seçin", ["feature"], { options: [{ key: "D", label: "Dosyadan" }] });
+    if (!r) return;
+    if (r === "D") return void import("./io").then(async (io) => { for (const f of await io.pickFiles(".ocad,.json,.step,.stp,.iges,.igs,.brep")) await addPartFile(f); });
+    const f = byId(r.ref.feature);
+    if (!f || !isComponent(f)) return log("Bu bir bileşen değil", "err");
+    id = f.params.part;
+  }
+  const p = yield { kind: "point3d", msg: "Yerleştirilecek nokta <montajın yanına>" };
+  if (p.type === "cancel") return;
+  const m = p.type === "point3d" ? shift(p.p) : besides(id);
+  if (loosePart(doc())) commit((d) => toAssembly(d, "Parça1"));
+  place(id, m);
+}, { alias: ["PARCAEKLE", "BILESENEKLE"], mode: "3d" });
+
+// Another document as a part of this one: its own sketches, values and parts come along under names of their own.
+export function asPart(d, data, name) {
+  const src = pack({ entities: [], blocks: {}, ...data }), vals = namesOf(src), all = everyFeature(src), used = usedNames(d), swaps = new Map();
+  const own = [...all.flatMap((f) => (f.params.ents || []).filter(isPar).map((e) => e.par.name)), ...(src.params || []).map((p) => p.name)], taken = new Set([...used, ...own.map((n) => n.toLowerCase())]);
+  for (const n of own) if (used.has(n.toLowerCase())) { let i = 2; while (taken.has(`${n}_${i}`.toLowerCase())) i++; taken.add(`${n}_${i}`.toLowerCase()); swaps.set(n.toLowerCase(), `${n}_${i}`); }
+  const mine = new Set(own.map((n) => n.toLowerCase())), out = Object.keys(vals).filter((n) => !mine.has(n)); // sizes of its 2D drawing stay behind as numbers
+  const re = (x) => [...swaps].reduce((s, [a, b]) => swapName(s, a, `${b}`), out.reduce((s, n) => (vals[n] == null ? s : swapName(s, n, String(+vals[n].toFixed(6)))), x));
+  const fix = (F) => rewrite(F, re).map((f) => { const { link, ...p } = f.params; return { ...f, params: p.ents ? { ...p, ents: p.ents.map((e) => (isPar(e) && swaps.has(e.par.name.toLowerCase()) ? { ...e, par: { ...e.par, name: swaps.get(e.par.name.toLowerCase()) } } : e)) } : p }; });
+  const got = freshIds({ features: fix(src.features || []), parts: Object.fromEntries(Object.entries(src.parts || {}).map(([k, p]) => [k, { ...p, features: fix(p.features) }])), cons: src.cons, mats: src.mats }, uid);
+  const id = uid("p"), parts = { ...d.parts };
+  for (const [k, p] of Object.entries(got.parts)) parts[k] = { ...p, name: fresh({ parts }, p.name) };
+  parts[id] = { name: fresh({ parts }, name), features: got.features };
+  return { id, doc: { ...d, parts, cons: [...(d.cons || []), ...got.cons], mats: { ...d.mats, ...got.mats }, params: [...(d.params || []), ...(src.params || []).map((p) => ({ ...p, name: swaps.get(p.name.toLowerCase()) || p.name, expr: re(p.expr) }))] } };
+}
+// An assembly read from a file: { parts: { id: { name, color, features } }, components: [feature] }
+export function addAssembly(data, name) {
+  const got = freshIds({ features: data.components, parts: data.parts }, uid), base = outOfSpace(doc()), d0 = loosePart(base) ? toAssembly(base, "Parça1") : base, parts = { ...d0.parts };
+  for (const [k, p] of Object.entries(got.parts)) parts[k] = { ...p, name: fresh({ parts }, p.name) };
+  if (!d0.features.length) commit(() => ({ ...d0, parts, features: got.features }));
+  else { const id = uid("p"); parts[id] = { name: fresh({ parts }, name), features: got.features }; commit(() => ({ ...d0, parts })); place(id, besides(id)); }
+  shown({ zoomFit3d: Date.now() });
+  log(`${name}: ${got.features.length} bileşen, ${usedParts(got.features, got.parts).size} parça`, "result");
+}
+async function addPartFile(file) {
+  const ext = file.name.split(".").pop().toLowerCase(), base = file.name.replace(/\.[^.]+$/, "");
+  setState({ building: true });
+  try {
+    let data;
+    if (["ocad", "json"].includes(ext)) data = JSON.parse(await file.text());
+    else {
+      const fd = new FormData(); fd.append("file", file);
+      const r = await axios.post(`${API}/cad/import`, fd);
+      data = { features: [{ id: "i", type: "imported", name: base, params: { brep: r.data.brep, format: ext.toUpperCase() } }] };
+    }
+    if (!data.features?.length) throw new Error("dosyada 3B model yok");
+    const d = outOfSpace(doc()), start = loosePart(d) ? toAssembly(d, "Parça1") : d, r = asPart(start, data, data.name || base);
+    commit(() => r.doc);
+    place(r.id, besides(r.id));
+    setState({ zoomFit3d: Date.now() });
+  } catch (e) { log(`${file.name} eklenemedi: ${e.response?.data?.detail || e.message}`, "err"); } finally { setState({ building: false }); }
+}
+
+// ---------- moving ----------
+register("FIXCOMPONENT", function* () {
+  const sel = byId(getState().selectedFeature), q = sel && isComponent(sel) ? { ref: { feature: sel.id } } : yield* pick("Sabitlenecek veya serbest bırakılacak bileşeni seçin", ["feature"]), f = q && byId(q.ref.feature);
+  if (!f) return;
+  if (!isComponent(f)) return log("Bu bir bileşen değil", "err");
+  patchComp(f.id, (p) => ({ ...p, fixed: p.fixed ? 0 : 1 }));
+  log(`${f.name} ${f.params.fixed ? "serbest" : "yerinde sabit"}`, "result");
+}, { alias: ["SABITLE"], mode: "3d" });
+register("DRAGPART", function* () {
+  for (;;) { const r = yield { kind: "move3d", msg: "Bileşeni fareyle sürükleyin; Shift ile sürüklerseniz döner (bitirmek için Enter)" }; if (r.type !== "moved") break; }
+}, { alias: ["PARCATASI"], mode: "3d" });
+
+// Where a picked straight or round thing points, and through which point
+function axisOf(q) {
+  if (q.ref.axis) return { o: [0, 0, 0], n: { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] }[q.ref.axis] };
+  return q.ax || q.frame || null;
+}
+register("COMPONENTPATTERN", function* () {
+  const q = yield* pick("Çoğaltılacak bileşeni seçin", ["feature"]), f = q && byId(q.ref.feature);
+  if (!f) return;
+  if (!isComponent(f)) return log("Bu bir bileşen değil", "err");
+  const r = yield* pick("Yönü verecek kenarı, yüzü veya ekseni seçin", ["axis"], { fresh: true, options: [{ key: "X", label: "X" }, { key: "Y", label: "Y" }, { key: "Z", label: "Z" }] });
+  const a = r && axisOf(typeof r === "string" ? { ref: { axis: r } } : r);
+  if (!a) return log("Yön anlaşılamadı", "err");
+  const w = yield { kind: "number", msg: "Çoğaltma [Doğrusal / Çevresinde] <Doğrusal>", options: [{ key: "D", label: "Doğrusal" }, { key: "C", label: "Çevresinde" }] };
+  if (w.type === "cancel") return;
+  const round = w.type === "keyword" && w.key === "C", ask = function* (msg, def) { const n = yield { kind: "number", msg: `${msg} <${def}>` }; return n.type === "number" ? n.v : n.type === "enter" ? def : null; };
+  const n = yield* ask("Toplam adet", round ? 6 : 3); if (n == null) return;
+  const s = yield* ask(round ? "Toplam açı°" : "Aralık", round ? 360 : 20); if (s == null) return;
+  if (!(n >= 2 && n <= 500)) return log("Adet 2 ile 500 arasında olmalı", "err");
+  const step = round ? ((s * Math.PI) / 180) / (Math.abs(s) >= 360 ? n : n - 1) : s, names = new Set(doc().features.map((x) => x.name)), next = () => { let k = 2; while (names.has(`${f.name}_${k}`)) k++; names.add(`${f.name}_${k}`); return `${f.name}_${k}`; };
+  const born = Array.from({ length: Math.round(n) - 1 }, (_, i) => ({ id: uid("f"), type: "component", name: next(), suppressed: false, params: { part: f.params.part, fixed: f.params.fixed, m: mul(round ? motion(a.n.map((v) => v * step * (i + 1)), a.o) : shift(a.n.map((v) => v * step * (i + 1))), f.params.m || ONE) } }));
+  commit((d) => ({ ...d, features: [...d.features, ...born] }));
+  shown();
+  log(`${born.length} bileşen eklendi`, "result");
+}, { alias: ["BILESENDESENI"], mode: "3d" });
+
+// ---------- mates ----------
+const KEY = { coincident: "C", concentric: "E", distance: "M", angle: "A", parallel: "P", perpendicular: "D", tangent: "T", lock: "K" };
+// What a pick is for a mate, in the space of its component; null when nothing can hold on to it
+export function sideOf(q, P) {
+  const r = q.ref, c = isComp((r.f || r.e?.find(Boolean) || "").split("/")[0])?.id || r.c || null, i = c ? inverse(P.get(c).m) : ONE;
+  const F = q.shape ? q.ax : q.frame || q.ax;
+  if (!F) return null;
+  const t = q.kind === "sphere" ? "point" : q.shape || q.round ? "axis" : "plane", n = turnBy(i, F.n);
+  return { c, t, p: moveBy(i, F.o), ...(t === "plane" ? { n } : t === "axis" ? { d: n } : {}), ...(q.r && !q.shape ? { r: q.r } : {}) };
+}
+register("MATE", function* () {
+  if (!doc().features.some(isComponent)) return log("Önce montajı başlatın: MONTAJ veya PARCAEKLE", "warn");
+  const acc = ["face", "edge", "plane"], had = getState().pick3d, P = placesOf(doc());
+  let q = had.length === 2 ? [...had] : null;
+  if (!q) {
+    const a = yield* pick("Bir bileşenin yüzünü veya kenarını seçin (ilişkiye bu bileşen gelir)", acc);
+    if (!a) return;
+    const b = yield* pick("Öbür bileşenin yüzünü, kenarını veya bir düzlemi seçin", acc, { fresh: true, start: [a] });
+    if (!b) return;
+    q = [a, b];
+  }
+  const g = q.map((x) => sideOf(x, P));
+  if (g.some((x) => !x)) return log("Düz, silindirik, konik veya küresel yüz, düz ya da daire kenar veya düzlem seçin", "err");
+  if (g[0].c === g[1].c) return log("İki ayrı bileşen seçin", "err");
+  const kinds = kindsFor(...g);
+  if (!kinds.length) return log("Bu iki seçim arasında ilişki kurulamaz", "err");
+  setState({ pick3d: q });
+  const r = yield { kind: "number", msg: `İlişki <${MATES[kinds[0]]}>`, options: kinds.map((k) => ({ key: KEY[k], label: MATES[k] })) };
+  if (r.type === "cancel") return setState({ pick3d: [] });
+  let k = r.type === "keyword" ? kinds.find((x) => KEY[x] === r.key) : r.type === "number" && kinds.includes("distance") ? "distance" : kinds[0];
+  const more = proposal(k, g, P);
+  if (r.type === "number" && k === "distance") more.d = r.v;
+  else if (k === "distance" || k === "angle") {
+    const f = k === "angle" ? "angle" : "d", v = yield { kind: "number", msg: `${MATES[k]} <${more[f]}>` };
+    if (v.type === "cancel") return setState({ pick3d: [] });
+    if (v.type === "number") more[f] = v.v;
+  }
+  if (g.every((x) => !x.c || P.get(x.c).fixed)) log("İki bileşen de sabit; ilişki onları yerinden oynatamaz", "warn");
+  let n = 1; while (doc().features.some((f) => f.name === `${MATES[k]}${n}`)) n++;
+  addFeature("mate", { k, a: q[0].ref, b: q[1].ref, ...more }, `${MATES[k]}${n}`);
+}, { alias: ["ILISKI", "MATES"], mode: "3d" });
+
+// ---------- checks and lists ----------
+const compName = (id) => byId(id.split("/")[0])?.name || id;
+register("INTERFERE", function* () {
+  const r = yield { kind: "number", msg: "Girişim denetimi: bundan yakın olanları da söyle (mm) <0>" };
+  if (r.type === "cancel") return;
+  setState({ building: true });
+  axios.post(`${API}/cad/clashes`, { features: payload(doc()), clearance: r.type === "number" ? Math.max(0, r.v) : 0 }).then(({ data }) => {
+    if (!data.length) return log("Birbirine giren parça yok", "result");
+    data.forEach((x) => log(x.volume ? `${compName(x.a)} ile ${compName(x.b)} iç içe: ${fmt(x.volume, 2)} mm³` : `${compName(x.a)} ile ${compName(x.b)} arası ${fmt(x.gap, 3)} mm`, x.volume ? "err" : "warn"));
+    setState({ hlBodies: [...new Set(data.flatMap((x) => [x.a, x.b]))] });
+    setTimeout(() => setState({ hlBodies: [] }), 6000);
+  }).catch((e) => log(`Denetlenemedi: ${e.message}`, "err")).finally(() => setState({ building: false }));
+}, { alias: ["GIRISIM", "INTERFERENCE"], mode: "3d" });
+register("EXPLODEVIEW", function* () {
+  if (getState().explode) { setState({ explode: 0 }); return log("Parçalar yerine döndü", "result"); }
+  const r = yield { kind: "number", msg: "Dağıtma oranı <1>" };
+  if (r.type === "cancel") return;
+  setState({ explode: r.type === "number" ? Math.max(0, r.v) : 1, zoomFit3d: Date.now() });
+  log("Parçalar yalnızca görünüşte ayrıldı. Geri toplamak için komutu yeniden verin", "result");
+}, { alias: ["PATLAT", "DAGIT"], mode: "3d" });
+
+// Rows for the parts list: name, count, material and mass (g) of one piece
+export function billOf(d, bodies) {
+  const src = new Map(bodies.map((b) => [b.src, b]));
+  return countParts(d).map(({ id, n }) => {
+    const p = d.parts[id], own = p.features.filter((f) => src.has(f.id)), mats = [...new Set(own.map((f) => d.mats?.[f.id]).filter(Boolean))], known = own.length && own.every((f) => MATERIALS[d.mats?.[f.id]]);
+    return { id, name: p.name, n, material: mats.join(", "), mass: known ? own.reduce((s, f) => s + (src.get(f.id).volume * MATERIALS[d.mats[f.id]]) / 1000, 0) : null };
+  });
+}
+register("ASMLIST", () => {
+  const L = billOf(doc(), getState().bodies);
+  if (!L.length) return log("Montajda parça yok", "warn");
+  L.forEach((r, i) => log(`${i + 1}. ${r.name}: ${r.n} adet${r.material ? `, ${r.material}` : ""}${r.mass != null ? `, tanesi ${fmt(r.mass, 1)} g` : ""}`, "result"));
+  if (L.every((r) => r.mass != null)) log(`Toplam kütle: ${fmt(L.reduce((s, r) => s + r.mass * r.n, 0) / 1000, 3)} kg`, "result");
+  log("Resme tablo olarak koymak için 2B'de PARTSLIST");
+}, { alias: ["PARCALAR"], mode: "3d" });

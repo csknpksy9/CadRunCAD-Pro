@@ -1,11 +1,14 @@
 // Property panel of a feature and the model tree.
 import { useState } from "react";
-import { useStore, getState, setState, setFeatures, commit, log } from "@/cad/store";
+import { useStore, getState, setState, setFeatures, commit, log, tab3d } from "@/cad/store";
 import { respond, fits, run } from "@/cad/engine";
 import { FEATURES, labelOf, paramsOf } from "@/cad/commands3d";
 import { MATERIALS, SOLID, isSolid, screwed } from "@/cad/featuredefs";
 import { PLANES, dependents, evalFormula, isFormula, moveFeature, namesOf, needs, readValue, refName, removeFeature, sameRef } from "@/cad/solid";
 import { openSketch } from "@/cad/commandsSketch";
+import { dropPart, enterPart, insertPart, leavePart, paintPart, renamePart } from "@/cad/commandsAsm";
+import { everyFeature, isComponent, partColor } from "@/cad/parts";
+import { ONE } from "@/cad/mates";
 import { fmt } from "@/cad/geom";
 import { Icon } from "./Icon";
 import { NumIn, Row, inCls } from "./PanelBits";
@@ -20,6 +23,7 @@ const Value = ({ f, def }) => {
   const id = `feature-param-${def.k}`, prompt = useStore((s) => s.prompt), picking = useStore((s) => s.repickFor);
   if (def.t === "sel") return <select data-testid={id} value={v} onChange={(e) => set(e.target.value)} className={inCls}>{def.o.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>;
   if (def.t === "bool") return <input type="checkbox" data-testid={id} checked={!!v} onChange={(e) => set(e.target.checked ? 1 : 0)} />;
+  if (def.t === "at") return <NumIn testid={id} value={+(f.params.m || ONE)[def.k].toFixed(4)} onChange={(raw) => { const x = +String(raw).replace(",", "."); if (raw === "" || isNaN(x)) return false; return void patch(f.id, (p) => ({ ...p, m: (p.m || ONE).map((q, i) => (i === def.k ? x : q)) })); }} />;
   if (def.t === "areas") return (
     <div className="flex flex-col gap-0.5" data-testid={id}>
       <span className="text-[11px] text-[#9CCBFF]">{v?.length ? `${v.length} bölge seçili` : def.none}</span>
@@ -57,9 +61,16 @@ const Value = ({ f, def }) => {
 // v: mm³ times g/cm³, that is milligrams
 const massText = (v) => (v >= 1e6 ? `${fmt(v / 1e6, 3)} kg` : `${fmt(v / 1000, 2)} g`);
 
+// Several bodies of one component taken together
+const wholeOf = (L) => {
+  const sum = (k) => L.reduce((s, b) => s + b[k], 0), volume = sum("volume");
+  return { many: true, id: "", volume, area: sum("area"), solid: L.every((b) => b.solid), cog: volume ? [0, 1, 2].map((i) => L.reduce((s, b) => s + b.cog[i] * b.volume, 0) / volume) : null, bbox: [0, 1, 2, 3, 4, 5].map((i) => (i < 3 ? Math.min : Math.max)(...L.map((b) => b.bbox[i]))) };
+};
+
 export const FeatureProps = ({ f }) => {
   const mats = useStore((s) => s.doc.mats), bodies = useStore((s) => s.bodies), owners = useStore((s) => s.owners), errors = useStore((s) => s.buildErrors), features = useStore((s) => s.doc.features);
-  const body = bodies.find((b) => b.id === (owners[f.id] || f.params.target || f.id)), errs = errors.filter((x) => x.id === f.id), solid = isSolid(f);
+  const mine = isComponent(f) ? bodies.filter((b) => b.id.split("/")[0] === f.id) : [], one = f.type !== "mate" && bodies.find((b) => b.id === (owners[f.id] || f.params.target || f.id));
+  const body = mine.length > 1 ? wholeOf(mine) : one, src = body?.src || body?.id, errs = errors.filter((x) => x.id === f.id), solid = isSolid(f);
   const upd = (k, v) => patch(f.id, (p) => ({ ...p, [k]: isNaN(+v) || v === "" ? v : +v }));
   const sketch = f.type === "sketch" ? f : features.find((x) => x.id === (f.params.sketch || f.params.sketches?.[0]));
   return (
@@ -67,6 +78,7 @@ export const FeatureProps = ({ f }) => {
       <Row k="Ad"><NumIn testid="feature-name-input" value={f.name} onChange={(v) => v.trim() && setFeatures((l) => l.map((x) => (x.id === f.id ? { ...x, name: v.trim() } : x)))} /></Row>
       <Row k="Tür">{labelOf(f)}</Row>
       {errs.map((err, i) => <div key={i} className={`mx-3 my-1 rounded border px-2 py-1 text-[11px] ${err.warn ? "border-[#FFB300]/40 bg-[#FFB300]/10 text-[#FFD27A]" : "border-[#FF6B6B]/40 bg-[#FF6B6B]/10 text-[#FF8A8A]"}`} data-testid="feature-error">{err.message}</div>)}
+      {isComponent(f) && <PartRows f={f} />}
       {sketch && <Row k=""><button data-testid="feature-edit-sketch" onClick={() => openSketch(sketch.id)} className="rounded border border-[#5AB0FF]/50 px-2 py-0.5 text-[11px] text-[#5AB0FF] hover:bg-[#5AB0FF]/15">Taslağı düzenle</button></Row>}
       {solid ? SOLID[f.type].params.filter((d) => !d.when || d.when(f.params)).map((d) => <Row key={d.k} k={d.l}><Value f={f} def={d} /></Row>) : <>
         {f.params.target && <Row k="Hedef">{features.find((x) => x.id === f.params.target)?.name}</Row>}
@@ -81,11 +93,48 @@ export const FeatureProps = ({ f }) => {
           <Row k="Yüzey alanı">{fmt(body.area, 2)} mm²</Row>
           <Row k="Boyutlar">{fmt(body.bbox[3] - body.bbox[0], 2)} × {fmt(body.bbox[4] - body.bbox[1], 2)} × {fmt(body.bbox[5] - body.bbox[2], 2)}</Row>
           {body.cog && <Row k="Ağırlık merkezi">{body.cog.map((v) => fmt(v, 2)).join(", ")}</Row>}
-          <Row k="Malzeme"><select data-testid="body-material" value={mats?.[body.id] || ""} onChange={(e) => commit((d) => ({ ...d, mats: { ...d.mats, [body.id]: e.target.value } }))} className={inCls}><option value="">Seçilmedi</option>{Object.entries(MATERIALS).map(([k, v]) => <option key={k} value={k}>{k} ({v} g/cm³)</option>)}</select></Row>
-          {MATERIALS[mats?.[body.id]] && <Row k="Kütle"><span data-testid="body-mass">{massText(body.volume * MATERIALS[mats[body.id]])}</span></Row>}
+          {!body.many && <Row k="Malzeme"><select data-testid="body-material" value={mats?.[src] || ""} onChange={(e) => commit((d) => ({ ...d, mats: { ...d.mats, [src]: e.target.value } }))} className={inCls}><option value="">Seçilmedi</option>{Object.entries(MATERIALS).map(([k, v]) => <option key={k} value={k}>{k} ({v} g/cm³)</option>)}</select></Row>}
+          {MATERIALS[mats?.[src]] && <Row k="Kütle"><span data-testid="body-mass">{massText(body.volume * MATERIALS[mats[src]])}</span></Row>}
           <Row k="Geometri">{body.solid ? "Katı (B-rep)" : "Yüzey/kabuk"}</Row>
         </div>
       )}
+    </div>
+  );
+};
+
+const PartRows = ({ f }) => {
+  const doc = useStore((s) => s.doc), free = useStore((s) => s.freedom), p = doc.parts?.[f.params.part], n = everyFeature(doc).filter((x) => isComponent(x) && x.params.part === f.params.part).length;
+  if (!p) return null;
+  return (
+    <>
+      <Row k="Parça"><NumIn testid="part-name" value={p.name} onChange={(v) => renamePart(f.params.part, v)} /></Row>
+      <Row k="Adet">{n}</Row>
+      <Row k="Renk"><input type="color" data-testid="part-color" value={partColor(doc, f.params.part)} onChange={(e) => paintPart(f.params.part, e.target.value)} className="h-5 w-7 cursor-pointer border-0 bg-transparent" /></Row>
+      <Row k=""><button data-testid="part-open" onClick={() => enterPart(f.params.part)} className="rounded border border-[#5AB0FF]/50 px-2 py-0.5 text-[11px] text-[#5AB0FF] hover:bg-[#5AB0FF]/15">Parçayı aç</button></Row>
+      {free?.has(f.id) && <Row k="Hareket"><span data-testid="part-freedom">{f.params.fixed ? "Sabit" : free.get(f.id) ? `${free.get(f.id)} yönde serbest` : "Tam yerleşmiş"}</span></Row>}
+    </>
+  );
+};
+
+// The parts of the document, whether they are placed or not
+export const PartList = () => {
+  const doc = useStore((s) => s.doc), P = Object.entries(doc.parts || {}), all = everyFeature(doc);
+  if (!P.length) return null;
+  return (
+    <div className="py-1" data-testid="part-list">
+      {P.map(([id, p]) => {
+        const n = all.filter((f) => isComponent(f) && f.params.part === id).length;
+        return (
+          <div key={id} data-testid={`part-${p.name}`} onDoubleClick={() => enterPart(id)} className={`group flex items-center gap-2 px-3 py-[3px] text-[11.5px] ${doc.part === id ? "text-[#00E5FF]" : "text-[#C9D1D9] hover:bg-[#232936]"}`}>
+            <span className="h-3 w-3 rounded-sm border border-[#3E485C]" style={{ background: partColor(doc, id) }} />
+            <span className="flex-1 truncate">{p.name}</span>
+            <span className="font-mono text-[10px] text-[#5E6877]">{n}×</span>
+            <button title="Montaja bir tane ekle" data-testid={`part-add-${p.name}`} onClick={() => insertPart(id)} className="text-[#8C97A7] hover:text-[#00E5FF]"><Icon name="Plus" size={13} /></button>
+            <button title="Parçayı aç" onClick={() => enterPart(id)} className="text-[#8C97A7] hover:text-[#00E5FF]"><Icon name="PencilLine" size={13} /></button>
+            {!n && <button title="Belgeden çıkar" onClick={() => dropPart(id)} className="text-[#8C97A7] hover:text-[#FF6B6B]"><Icon name="Trash2" size={13} /></button>}
+          </div>
+        );
+      })}
     </div>
   );
 };
@@ -100,7 +149,7 @@ export function dropFeature(id) {
 
 const ICON = { mesh: "Triangle", imported: "PackageOpen", boolean: "SquaresUnite", cylinder: "Cylinder", sphere: "Globe", cone: "Cone", torus: "Donut" };
 export const ModelTree = () => {
-  const features = useStore((s) => s.doc.features), rollback = useStore((s) => s.doc.rollback), sel = useStore((s) => s.selectedFeature), errors = useStore((s) => s.buildErrors), prompt = useStore((s) => s.prompt), picks = useStore((s) => s.pick3d);
+  const features = useStore((s) => s.doc.features), rollback = useStore((s) => s.doc.rollback), sel = useStore((s) => s.selectedFeature), errors = useStore((s) => s.buildErrors), prompt = useStore((s) => s.prompt), picks = useStore((s) => s.pick3d), free = useStore((s) => s.freedom), part = useStore((s) => s.doc.part && s.doc.parts[s.doc.part].name);
   const [drag, setDrag] = useState(null), end = rollback ? features.findIndex((f) => f.id === rollback) : -1;
   const answer = (q) => {
     if (!fits(q, prompt.accept)) return log("Bu, istenen türden bir seçim değil", "warn");
@@ -110,7 +159,7 @@ export const ModelTree = () => {
   const click = (f) => {
     if (prompt?.kind === "body") return respond({ type: "body", id: getState().owners[f.id] || f.params.target || f.id });
     if (prompt?.kind === "pick") return answer({ ref: prompt.accept.includes("feature") ? { feature: f.id } : f.type === "sketch" ? { sketch: f.id } : f.type === "helix" ? { sketch: f.id, path: 1 } : f.type === "plane" ? { plane: f.id } : { feature: f.id } });
-    setState({ selectedFeature: f.id, selectedBody: null, pick3d: f.type === "plane" ? [{ ref: { plane: f.id } }] : [], ...(getState().doc.space?.kind === "sketch" ? {} : { mode: "3d", ribbon: "3b" }) });
+    setState({ selectedFeature: f.id, selectedBody: null, pick3d: f.type === "plane" ? [{ ref: { plane: f.id } }] : f.type === "mate" ? [{ ref: f.params.a }, { ref: f.params.b }].filter((q) => q.ref) : [], ...(getState().doc.space?.kind === "sketch" ? {} : { mode: "3d", ribbon: tab3d() }) });
   };
   const roll = (id) => commit((d) => ({ ...d, rollback: id && d.features[d.features.length - 1].id !== id ? id : null }));
   const drop = (i) => {
@@ -123,8 +172,9 @@ export const ModelTree = () => {
   const small = "opacity-0 transition-opacity group-hover:opacity-100";
   return (
     <div className="py-1" data-testid="model-tree">
+      {part && <div className="mx-3 mb-1 flex items-center justify-between gap-2 rounded border border-[#30D158]/40 bg-[#30D158]/10 px-2 py-1 text-[11px] text-[#30D158]" data-testid="open-part"><span className="truncate">Parça: {part}</span><button data-testid="part-close" onClick={leavePart} className="shrink-0 rounded border border-[#30D158]/60 px-2 hover:bg-[#30D158]/20">Montaja dön</button></div>}
       {Object.entries(PLANES).map(([k, n]) => (
-        <div key={k} data-testid={`tree-plane-${k}`} onClick={() => (prompt?.kind === "pick" ? answer({ ref: { std: k }, flat: true }) : setState({ pick3d: [{ ref: { std: k }, flat: true }], selectedFeature: null, selectedBody: null, mode: "3d", ribbon: "3b" }))}
+        <div key={k} data-testid={`tree-plane-${k}`} onClick={() => (prompt?.kind === "pick" ? answer({ ref: { std: k }, flat: true }) : setState({ pick3d: [{ ref: { std: k }, flat: true }], selectedFeature: null, selectedBody: null, mode: "3d", ribbon: tab3d() }))}
           className={`flex cursor-pointer items-center gap-2 px-3 py-[2px] text-[11px] ${chosen({ std: k }) ? "bg-[#00E5FF]/15 text-white" : "text-[#8C97A7] hover:bg-[#232936]"}`}>
           <span className="w-4" /><Icon name="Square" size={12} /><span>{n}</span>
         </div>
@@ -133,11 +183,11 @@ export const ModelTree = () => {
       {features.map((f, i) => {
         const err = errors.find((e) => e.id === f.id), after = end >= 0 && i > end, used = f.type === "sketch" && features.some((x) => x.id !== f.id && needs(x, features).includes(f.id));
         return (
-          <div key={f.id} data-testid={`tree-item-${i}`} draggable onDragStart={() => setDrag(f.id)} onDragOver={(e) => e.preventDefault()} onDrop={() => drop(i)} onClick={() => click(f)} onDoubleClick={() => f.type === "sketch" && openSketch(f.id)} title={err?.message || (dependents(f.id, features).length ? `Buna bağlı: ${dependents(f.id, features).map((x) => x.name).join(", ")}` : undefined)}
+          <div key={f.id} data-testid={`tree-item-${i}`} draggable onDragStart={() => setDrag(f.id)} onDragOver={(e) => e.preventDefault()} onDrop={() => drop(i)} onClick={() => click(f)} onDoubleClick={() => (f.type === "sketch" ? openSketch(f.id) : isComponent(f) && enterPart(f.params.part))} title={err?.message || (dependents(f.id, features).length ? `Buna bağlı: ${dependents(f.id, features).map((x) => x.name).join(", ")}` : undefined)}
             className={`group flex cursor-pointer items-center gap-2 px-3 py-[3px] text-[11.5px] transition-colors ${sel === f.id || picks.some((q) => q.ref.feature === f.id || q.ref.sketch === f.id || q.ref.plane === f.id) ? "bg-[#00E5FF]/15 text-white" : "text-[#C9D1D9] hover:bg-[#232936]"} ${f.suppressed || after ? "opacity-45" : ""}`}>
             <span className="w-4 font-mono text-[10px] text-[#5E6877]">{i + 1}</span>
             <Icon name={(isSolid(f) && SOLID[f.type].icon) || ICON[f.type] || (FEATURES[f.type]?.modifier ? "Wrench" : "Box")} size={13} className={err ? (err.warn ? "text-[#FFB300]" : "text-[#FF6B6B]") : used ? "text-[#5E6877]" : "text-[#64D2FF]"} />
-            <span className="flex-1 truncate">{f.name}</span>
+            <span className="flex-1 truncate">{f.name}{isComponent(f) && <span className="pl-1 text-[10px] text-[#8C97A7]" data-testid={`tree-free-${i}`} title={f.params.fixed ? "Yerinde sabit" : free?.get(f.id) ? "Hâlâ oynayabilir" : "Tam yerleşmiş"}>{f.params.fixed ? "(s)" : free?.get(f.id) ? "(−)" : ""}</span>}</span>
             <button title={rollback === f.id ? "Listenin sonuna dön" : "Modeli buraya kadar geri sar"} data-testid={`tree-roll-${i}`} onClick={(e) => { e.stopPropagation(); roll(rollback === f.id ? null : f.id); }} className={`${rollback === f.id ? "text-[#FFB300]" : `${small} hover:text-[#FFB300]`}`}><Icon name="ListEnd" size={13} /></button>
             <button title="Bastır / etkinleştir" data-testid={`tree-suppress-${i}`} onClick={(e) => { e.stopPropagation(); setFeatures((l) => l.map((x) => (x.id === f.id ? { ...x, suppressed: !x.suppressed } : x))); }} className={`${small} hover:text-[#FFB300]`}><Icon name={f.suppressed ? "EyeOff" : "Eye"} size={13} /></button>
             <button title="Sil" data-testid={`tree-delete-${i}`} onClick={(e) => { e.stopPropagation(); dropFeature(f.id); }} className={`${small} hover:text-[#FF6B6B]`}><Icon name="Trash2" size={13} /></button>

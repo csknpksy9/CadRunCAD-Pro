@@ -104,6 +104,15 @@ async def cad_areas(body: AreasIn):
         raise HTTPException(400, str(e))
 
 
+class ClashIn(FeaturesIn):
+    clearance: float = 0
+
+
+@api_router.post("/cad/clashes")
+async def cad_clashes(body: ClashIn):
+    return await run_in_threadpool(cad_engine.clashes, body.features, body.clearance)
+
+
 @api_router.post("/cad/export/{fmt}")
 async def cad_export(fmt: str, body: FeaturesIn):
     if fmt not in ("step", "stl", "brep", "iges"):

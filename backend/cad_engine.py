@@ -15,6 +15,7 @@ from OCP.gp import gp_Ax1, gp_Pnt, gp_Dir
 from OCP.IGESControl import IGESControl_Reader
 from OCP.IFSelect import IFSelect_RetDone
 
+import assembly
 import features
 import kernel
 from kernel import Body, Frame, boolean, mirroring, rotation, transformed, translation
@@ -129,6 +130,8 @@ def _brep_from_text(text):
 def make_feature(f, st, include_mesh=False):
     """Adds one feature to the state of the model (features.State)."""
     t, p, fid, bodies = f["type"], f.get("params", {}), f["id"], st.bodies
+    if t == "part":
+        return assembly.make_part(st, fid, p, lambda feats: build_state(feats, include_mesh))
     if t in features.MAKERS and features.handles(t, p):
         return features.MAKERS[t](st, fid, p)
     s = None
@@ -231,13 +234,15 @@ def build_state(feats, include_mesh=False):
             new = st.copy()
             try:
                 make_feature(f, new, include_mesh)
+            except assembly.Partly as e:
+                new.errors.append({"id": f["id"], "message": str(e)})
             except Exception as e:  # the feature is left out and marked in the model tree
                 new = st.copy()
                 msg = str(e).strip() if isinstance(e, (ValueError, KeyError)) else ""
                 new.errors.append({"id": f["id"], "message": msg or REFUSED.get(f["type"], "Bu değerlerle geometri oluşturulamadı")})
                 logging.info("feature %s (%s): %r", f["id"], f["type"], e)
             st = _states[k] = new
-            while len(_states) > KEEP:
+            while len(_states) > KEEP + 2 * len(feats):
                 _states.popitem(last=False)
     return st
 
@@ -265,11 +270,24 @@ def build(feats):
         errors = list(st.errors)
         for bid, b in st.bodies.items():
             try:
-                out.append({"id": bid, "name": names.get(bid, bid), **kernel.mesh(b)})
+                out.append({"id": bid, "src": st.src.get(bid, bid), "name": names.get(bid.split("/")[0], bid), **kernel.mesh(b)})
             except Exception as e:
                 errors.append({"id": bid, "message": f"Tessellation: {e}"})
         owners = {f["id"]: st.owner(f["id"]) for f in feats if st.owner(f["id"])}
-        return {"bodies": out, "errors": errors, "frames": {k: v.json() for k, v in st.frames.items()}, "owners": owners, "ext": st.ext, "paths": {k: v["pts"] for k, v in st.paths.items()}}
+        return {"bodies": out, "errors": errors, "frames": {k: v.json() for k, v in st.frames.items()}, "owners": owners, "ext": every_ext(st), "mates": st.mates, "paths": {k: v["pts"] for k, v in st.paths.items()}}
+
+
+def every_ext(st):
+    """Model edges copied into sketches, also those inside parts."""
+    out = dict(st.ext)
+    for p in st.parts.values():
+        out.update(every_ext(p))
+    return out
+
+
+def clashes(feats, clearance=0.0):
+    with _lock:
+        return assembly.clashes(build_state(feats), clearance)
 
 
 def areas(feats, sketch):
@@ -297,7 +315,7 @@ def export(feats, fmt):
             assy = cq.Assembly(name="OpenCAD_Model")
             used = set()
             for bid, s in bodies.items():
-                base = str(names.get(bid, bid)).replace(" ", "_") or bid
+                base = str(names.get(bid.split("/")[0], bid)).replace(" ", "_") or bid
                 name, k = base, 2
                 while name in used:
                     name, k = f"{base}_{k}", k + 1
