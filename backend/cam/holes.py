@@ -137,7 +137,7 @@ def features(job):
             free = stock.difference(above)
             place = next((q for q in polys(free) if q.intersects(g.representative_point())), None)
             opened = place is None or place.touches(stock.boundary) or place.boundary.intersection(stock.boundary.buffer(1e-3)).length > 0.01
-            out.append({"k": "step" if opened else "pocket", "z": z, "h": zt - z, "room": width(room), "corner": corner(job, z, g), "refs": [R[k] for k in own if R[k]]})
+            out.append({"k": "step" if opened else "pocket", "z": z, "h": zt - z, "room": width(room), "corner": corner(job, z, g), **({"bare": True} if above.is_empty or above.distance(g) > 0.02 else {}), "refs": [R[k] for k in own if R[k]]})  # bare: no wall stands on it
     if not stock.is_empty and grow(stock, -1e-2).difference(M.shadow(M.lo[2] - 1)).area > 1e-2:
         out.append({"k": "outline", "z": float(M.lo[2]), "h": zt - float(M.lo[2])})
     free = freeform(job)

@@ -98,6 +98,13 @@ def test_a_smaller_tool_takes_only_what_the_larger_one_left():
     assert b.left()[inside(b, 28, 22, 34, 42)].max() < 0.02
 
 
+def test_low_part_beside_a_high_one_has_no_walls():
+    two = [F("b", "box", l=60, w=40, h=20, x=0, y=0, z=0), F("c", "box", l=40, w=30, h=10, x=200, y=0, z=0)]
+    step = [q for q in J.recognise(two, MILL)["features"] if q["k"] == "step"]
+    assert len(step) == 1 and step[0]["bare"]
+    assert not any(q.get("bare") for q in J.recognise(DOME, MILL)["features"])
+
+
 def test_freeform_surface():
     s = {**MILL, "stock": {"side": 1, "top": 1}}
     z = -26.0  # the top of the plate under the dome of 40 x 40

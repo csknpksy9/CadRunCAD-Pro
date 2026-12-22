@@ -226,7 +226,7 @@ export function plan(rows, setup, cam, o = {}) {
     return { ...p, ...(slow < 100 ? { f: Math.round((autoValues({ k: "contour" }, t, cam).f * slow) / 100) } : {}) };
   };
   const widest = (r) => crib.all.filter((t) => t.k === "flat" && t.d <= Math.min(12, r.corner ? r.corner * 2 : r.k === "step" ? 12 : r.room * 0.5) + 1e-6).reduce((m, t) => Math.max(m, t.d), 0);
-  for (const [, L] of groupBy([...pockets, ...steps], (r) => [widest(r), JSON.stringify(allow([r]))].join())) {
+  for (const [, L] of groupBy([...pockets, ...steps].filter((r) => !r.bare), (r) => [widest(r), JSON.stringify(allow([r]))].join())) {
     const d = widest(L[0]), t = d && crib.most("flat", (q) => q.d <= d + 1e-9);
     if (t) add("contour", t, { refs: refsOf(L), name: "Duvar finişi", ...held(allow([L[0]]), t) }); else notes.push("Köşe yarıçapına uygun takım kitaplıkta yok");
     if (L.some((r) => r.corner === 0)) notes.push("Bazı ceplerin köşeleri keskin; freze köşede takım yarıçapı kadar malzeme bırakır");
