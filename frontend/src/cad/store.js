@@ -39,6 +39,7 @@ let state = {
   snaps: { end: true, mid: true, cen: true, quad: true, int: true, perp: true, tan: true, node: true, ins: true, ext: true, gcen: false, near: false, par: false },
   snapOnce: null, angleLock: null, removing: false,
   bodies: [], buildErrors: [], building: false, frames: {}, owners: {}, pick3d: [], before3d: null, hover3d: null, ghost: null, showPlanes: true, paths: {}, cells: null, drag3d: null, section: null, live: null, built: null, explode: 0, mates: {}, freedom: null, inserting: null, profSet: { prof: { k: "SHS", s: "40x40x3" }, angle: 0, at: "c", corner: "miter", mirror: 0 }, profFor: null,
+  camRes: {}, camSel: null, camFound: {}, camBusy: false, camShow: { paths: true, rapid: true, stock: true }, camSim: null, camInfo: null, camTbm: null, camCode: null,
   log: [{ t: "OpenCAD Pro hazır. Komut yazın veya menüden seçin (YARDIM için ?).", k: "info" }],
   prompt: null,
   activeCmd: null,
@@ -69,7 +70,7 @@ export function setState(patch) {
   subs.forEach((f) => f());
 }
 // The ribbon that goes with the 3D view: an assembly keeps its own
-export const tab3d = (s = state) => (["yuzey", "profil"].includes(s.ribbon) ? s.ribbon : s.ribbon === "montaj" && s.doc.features.some((f) => f.type === "component") ? "montaj" : "3b");
+export const tab3d = (s = state) => (["yuzey", "profil", "cam"].includes(s.ribbon) ? s.ribbon : s.ribbon === "montaj" && s.doc.features.some((f) => f.type === "component") ? "montaj" : "3b");
 export const subscribe = (f) => { subs.add(f); return () => subs.delete(f); };
 export const useStore = (sel) => useSyncExternalStore(subscribe, () => sel(state));
 

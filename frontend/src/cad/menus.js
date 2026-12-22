@@ -62,6 +62,12 @@ export const MENUS = [
     { l: "Profil Kırp", c: "SURFTRIM" }, { l: "Uç Kapağı", c: "ENDCAP" }, { l: "Berkitme Levhası", c: "GUSSET" }, { l: "Delik", c: "HOLE" }, "-",
     { l: "Kesim Listesi", c: "CUTLIST" },
   ] },
+  { id: "cam", label: "CAM", items: [
+    { l: "Tezgah ve Kumanda...", c: "CAMMACHINE" }, { l: "Freze Bağlaması", c: "CAMSETUP", strong: true }, { l: "Torna Bağlaması", c: "CAMTURN", strong: true }, { l: "Takım Yönü / Dönme Ekseni", c: "CAMAXIS" }, { l: "Yasak Bölge (pabuçlar)", c: "CAMAVOID" }, { l: "Takım Listesi...", c: "CAMTOOLS" }, "-",
+    { l: "Özellikleri Tanı", c: "CAMFEATURES" }, { l: "İşlem Planı Oluştur", c: "CAMPLAN", strong: true }, { l: "Takım Yollarını Hesapla", c: "CAMPATHS" }, "-",
+    { l: "Toleransları Tanı...", c: "CAMTBMLIST" }, { l: "Toleransa Göre Plan", c: "CAMTBM" }, { l: "Tolerans Aralıkları...", c: "CAMTBMSET" }, "-",
+    { l: "Simülasyon", c: "CAMSIM", strong: true }, { l: "Adım Adım İzle", c: "CAMSTEP" }, { l: "Programı Yaz (G-kodu)...", c: "CAMPOST", strong: true }, { l: "Ayar Sayfası...", c: "CAMSHEET" },
+  ] },
   { id: "montaj", label: "Montaj", items: [
     { l: "Bu Modeli Montaja Çevir", c: "ASSEMBLY" }, { l: "Yeni Parça", c: "NEWPART" }, { l: "Parça Ekle (kopya veya dosya)", c: "INSERTPART", strong: true }, { l: "Parçayı Aç", c: "EDITPART" }, { l: "Montaja Dön", c: "CLOSEPART" }, "-",
     { l: "İlişki Kur", c: "MATE", strong: true }, { l: "Bileşeni Sürükle", c: "DRAGPART" }, { l: "Bileşeni Taşı", c: "MOVE3D" }, { l: "Bileşeni Döndür", c: "ROTATE3D" }, { l: "Sabitle / Serbest Bırak", c: "FIXCOMPONENT" }, { l: "Bileşen Deseni", c: "COMPONENTPATTERN" }, "-",
@@ -174,6 +180,15 @@ export const RIBBON = {
     { title: "Profil", tools: [["PROFILE", "Hazır Profil", "Construction", 1], ["PROFILENEW", "Profil Oluştur", "PenTool", 1], ["PROFILESECTION", "Kesiti Çiz", "Shapes", 1]] },
     { title: "Birleştir", tools: [["SURFTRIM", "Kırp", "Scissors", 1], ["ENDCAP", "Uç Kapağı", "PanelTop", 1], ["GUSSET", "Berkitme", "Triangle", 1], ["HOLE", "Delik", "CircleDot"], ["LINEARPATTERN", "Desen", "Grid2x2"], ["MIRRORFEATURE", "Ayna", "FlipHorizontal2"]] },
     { title: "Liste", tools: [["CUTLIST", "Kesim Listesi", "List", 1], ["VIEWBASE", "Teknik Resim", "FileText"], ["MEASURE3D", "Ölç", "Ruler"], ["CONFIGS", "Çeşitler", "TableProperties"]] },
+  ] },
+  cam: { label: "CAM", panels: [
+    { title: "Hazırlık", tools: [["CAMMACHINE", "Tezgah", "Factory", 1], ["CAMSETUP", "Freze Bağlaması", "Box", 1], ["CAMTURN", "Torna Bağlaması", "Cylinder", 1], ["CAMTOOLS", "Takımlar", "Wrench"], ["CAMAXIS", "Takım Yönü", "Axis3d"], ["CAMAVOID", "Yasak Bölge", "Ban"]] },
+    { title: "Plan", tools: [["CAMFEATURES", "Özellikleri Tanı", "ScanSearch", 1], ["CAMPLAN", "İşlem Planı", "ListChecks", 1], ["CAMPATHS", "Takım Yolları", "Route", 1]] },
+    { title: "Tolerans (TBM)", tools: [["CAMTBMLIST", "Tolerans Tanı", "Diff"], ["CAMTBM", "Toleranslı Plan", "Target"], ["CAMTBMSET", "Aralıklar", "Settings2"]] },
+    { title: "Çıktı", tools: [["CAMSIM", "Simülasyon", "Play", 1], ["CAMPOST", "Program (G-kodu)", "FileCode2", 1], ["CAMSTEP", "Adım Adım", "StepForward"], ["CAMSHEET", "Ayar Sayfası", "ClipboardList"]] },
+    { title: "Frezeleme", tools: [["CAMFACE", "Alın", "PanelTop"], ["CAMROUGH", "Kaba", "Layers"], ["CAMPOCKET", "Cep", "SquareDashedBottom"], ["CAMCONTOUR", "Kontur", "Spline"], ["CAMENGRAVE", "Çizgi İzle", "PenTool"], ["CAMCHAMFER", "Pah", "TriangleRight"], ["CAMPARALLEL", "Paralel Yüzey", "AlignJustify"], ["CAMWATERLINE", "Sabit Z", "Waves"]] },
+    { title: "Delik", tools: [["CAMSPOT", "Punta", "Dot"], ["CAMDRILL", "Delme", "CircleDot"], ["CAMTAP", "Kılavuz", "Tornado"], ["CAMREAM", "Rayba", "Circle"], ["CAMBORE", "Bara", "CircleDashed"], ["CAMHELIX", "Helisel", "Tornado"], ["CAMTHREADMILL", "Diş Frezeleme", "Tornado"]] },
+    { title: "Tornalama", tools: [["CAMTFACE", "Alın", "PanelRight"], ["CAMTROUGH", "Kaba", "Layers"], ["CAMTFINISH", "Finiş", "Spline"], ["CAMTDRILL", "Delme", "CircleDot"], ["CAMTBORE", "Delik Kaba", "Layers2"], ["CAMTBOREFIN", "Delik Finiş", "Circle"], ["CAMGROOVE", "Kanal", "AlignVerticalSpaceAround"], ["CAMTHREAD", "Diş", "Tornado"], ["CAMPARTOFF", "Kesme", "Scissors"]] },
   ] },
   montaj: { label: "Montaj", panels: [
     { title: "Parça", tools: [["INSERTPART", "Parça Ekle", "PackagePlus", 1], ["NEWPART", "Yeni Parça", "Package", 1], ["EDITPART", "Parçayı Aç", "PackageOpen"], ["CLOSEPART", "Montaja Dön", "Undo2"], ["ASSEMBLY", "Montaja Çevir", "Boxes"]] },

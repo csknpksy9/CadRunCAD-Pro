@@ -11,6 +11,7 @@ import "./commandsSketch";
 import "./commandsAsm";
 import "./commandsSurf";
 import "./commandsProf";
+import "./commandsCam";
 import { freedoms, placesOf, solveMates, withPlaces } from "./mates";
 import "./commands2dx";
 import "./commandsAnno";

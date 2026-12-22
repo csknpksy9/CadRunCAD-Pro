@@ -12,6 +12,7 @@ import { dropCon } from "@/cad/commandsCon";
 import { Icon } from "./Icon";
 import { FeatureProps, ModelTree, PartList } from "./FeaturePanel";
 import { NumIn, Row, inCls } from "./PanelBits";
+import { CamPanel } from "./CamPanel";
 
 const H = ({ children }) => <div className="border-b border-[#2B3240] bg-[#151820] px-3 py-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[#6B7585]">{children}</div>;
 const ENT_FIELDS = { circle: [["r", "Yarıçap"]], arc: [["r", "Yarıçap"]], text: [["h", "Yükseklik"], ["text", "Metin"]], ellipse: [["rx", "Yarıçap X"], ["ry", "Yarıçap Y"]], dim: [["pre", "Ön ek (örn. 4×)"], ["text", "Metin (<> = ölçü)"], ["tol", "Tolerans"], ["suf", "Son ek"], ["prec", "Ondalık"]], hatch: [["pattern", "Desen"], ["scale", "Aralık (mm)"], ["angle", "Ek açı°"]] };
@@ -115,6 +116,7 @@ export const RightPanel = () => {
   const mode = useStore((s) => s.mode);
   const selF = useStore((s) => s.selectedFeature);
   const features = useStore((s) => s.doc.features), parts = useStore((s) => s.doc.parts);
+  const cam = useStore((s) => s.ribbon === "cam" && s.mode === "3d");
   const [collapsed, setCollapsed] = useState(false);
   const f = features.find((x) => x.id === selF);
   if (collapsed) return <button onClick={() => setCollapsed(false)} data-testid="right-panel-expand" className="w-[22px] border-l border-[#2B3240] bg-[#1A1E27] text-[#8C97A7] hover:text-[#00E5FF]"><Icon name="ChevronLeft" size={14} /></button>;
@@ -125,6 +127,7 @@ export const RightPanel = () => {
         <button onClick={() => setCollapsed(true)} className="text-[#5E6877] hover:text-white" data-testid="right-panel-collapse"><Icon name="ChevronRight" size={14} /></button>
       </div>
       <div className="flex-1 overflow-y-auto">
+        {cam && <CamPanel />}
         {mode === "3d" && !f ? null : mode === "3d" ? <><H>Özellik: {f.name}</H><FeatureProps f={f} /></> : <><H>Seçili nesne</H><EntityProps /></>}
         <H>Model Ağacı ({features.length})</H>
         <ModelTree />

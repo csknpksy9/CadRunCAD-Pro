@@ -17,6 +17,7 @@ import { SheetSetDialog } from "./SheetSetDialog";
 import { ParamDialog } from "./ParamDialog";
 import { ConfigDialog } from "./ConfigDialog";
 import { ProfileDialog } from "./ProfileDialog";
+import { CamDialog } from "./CamDialogs";
 import { placeSymbol } from "@/cad/commandsIso";
 import { setEntities } from "@/cad/store";
 import { Icon } from "./Icon";
@@ -326,6 +327,7 @@ export const Dialogs = () => {
       {d === "params" && <ParamDialog />}
       {d === "profiles" && <ProfileDialog />}
       {d === "configs" && <ConfigDialog />}
+      <CamDialog d={d} />
       {d === "help" && <HelpDialog />}
       {d === "about" && <AboutDialog />}
     </Dialog>

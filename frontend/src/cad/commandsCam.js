@@ -1,0 +1,232 @@
+// CAM: setups, operations, tool paths, simulation and programs for the machine. What a plan is made of lives in cam.js and tbm.js.
+import axios from "axios";
+import { register, run } from "./engine";
+import { getState, setState, commit, log, subscribe } from "./store";
+import { API, download } from "./io";
+import { payload } from "./solid";
+import { number, pick } from "./commandsSketch";
+import { Crib, OPS, autoValues, camOf, featureText, mapSetup, newCam, newOp, newSetup, opName, plan, postName, ready, suits, toolName } from "./cam";
+import { demands, feedForRa, turnedTo } from "./tbm";
+
+const doc = () => getState().doc, cam = () => camOf(doc());
+export const setCam = (fn) => commit((d) => ({ ...d, cam: fn(d.cam || firstCam(d)) }));
+const firstCam = (d) => newCam(Object.values(d.mats || {})[0]);
+export const selCam = (setup, op = null) => setState({ camSel: { setup, op }, pick3d: [] });
+export const setupNow = (s = getState()) => { const L = camOf(s.doc).setups; return L.find((q) => q.id === s.camSel?.setup) || L[0] || null; };
+const why = (e) => e.response?.data?.detail || e.message;
+
+// the user's own tools, kept in the browser
+const KEY = "opencad.camtools";
+export function ownTools() { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; } }
+export function keepTools(L) { try { localStorage.setItem(KEY, JSON.stringify(L.map(({ id, n, ...t }) => t))); return true; } catch (e) { return false; } }
+
+// ---------- paths follow the model and the operations while the CAM tab is open ----------
+const sent = (s, c) => { const { ops, name, wcs, ...q } = s; return { ...q, ops: (ops || []).map((o) => ready(o, c)) }; };
+let last = [], timer = null, seq = 0;
+subscribe(() => {
+  const s = getState();
+  if (s.ribbon !== "cam" || !s.doc.cam) return;
+  const now = [s.doc.features, s.doc.params, s.doc.parts, s.doc.rollback, s.doc.cam.setups, s.doc.cam.tools, s.doc.cam.mat, s.doc.cam.mach];
+  if (now.every((v, i) => v === last[i])) return;
+  last = now;
+  clearTimeout(timer);
+  timer = setTimeout(paths, 250);
+});
+let waiting = null;
+export function paths() { waiting = compute(); return waiting; }
+async function compute() {
+  clearTimeout(timer);
+  const my = ++seq, d = doc(), c = cam(), features = payload(d);
+  if (!features.length || !c.setups.length) return setState({ camRes: {}, camBusy: false, camSim: null });
+  setState({ camBusy: true });
+  for (const s of c.setups) {
+    let r;
+    const { ops, ...setup } = sent(s, c);
+    try { r = (await axios.post(`${API}/cam/paths`, { features, setup, ops, tools: c.tools })).data; } catch (e) { r = { error: why(e), ops: {} }; }
+    if (my !== seq) return;
+    setState((q) => ({ camRes: { ...Object.fromEntries(Object.entries(q.camRes).filter(([k]) => c.setups.some((x) => x.id === k))), [s.id]: r }, camSim: null }));
+  }
+  if (my === seq) setState({ camBusy: false });
+}
+// All paths as they are now
+export async function settled() { for (;;) { const p = waiting; await p; if (p === waiting) return; } }
+
+// ---------- setups ----------
+function* setupOf(kind) {
+  const q = yield* pick(kind === "turn" ? "Dönme eksenini seçin: silindirik yüz, kenar veya eksen (Enter: Z ekseni)" : "Takımın geldiği yönü verin: üste bakan düz yüz veya düzlem (Enter: Üst Düzlem)", kind === "turn" ? ["axis"] : ["plane"], {});
+  const s = newSetup(cam(), kind, q ? { dir: q.ref } : {});
+  setCam((c) => ({ ...c, setups: [...c.setups, s] }));
+  selCam(s.id);
+  log(`${s.name} eklendi. Ham parçayı ve sıfır noktasını sağdaki panelden değiştirebilirsiniz; "İşlem Planı" işlemleri kendiliğinden oluşturur.`, "result");
+}
+register("CAMSETUP", function* () { yield* setupOf("mill"); }, { alias: ["BAGLAMA", "MILLSETUP"], mode: "3d" });
+register("CAMTURN", function* () { yield* setupOf("turn"); }, { alias: ["TORNABAGLAMA", "TURNSETUP"], mode: "3d" });
+const needSetup = () => { const s = setupNow(); if (!s) log("Önce bir bağlama ekleyin (Freze Bağlaması veya Torna Bağlaması)", "err"); return s; };
+
+register("CAMAXIS", function* () {
+  const s = needSetup();
+  if (!s) return;
+  const q = yield* pick(s.kind === "turn" ? "Yeni dönme ekseni" : "Takımın geldiği yön: düz yüz, düzlem veya kenar", s.kind === "turn" ? ["axis"] : ["plane", "axis"], { fresh: true });
+  if (q) setCam((c) => mapSetup(c, s.id, (x) => ({ ...x, dir: q.ref, flip: 0 })));
+}, { alias: ["TAKIMYONU"], mode: "3d" });
+register("CAMAVOID", function* () {
+  const s = needSetup();
+  if (!s) return;
+  const L = yield* pick("Takımın girmeyeceği yerleri (bağlama pabuçları) çevreleyen kapalı taslakları seçin, sonra Enter", ["sketch"], { multi: true, fresh: true });
+  setCam((c) => mapSetup(c, s.id, (x) => ({ ...x, avoid: (L || []).map((q) => q.ref.sketch) })));
+  log(L ? `${L.length} yasak bölge` : "Yasak bölge kaldırıldı", "result");
+}, { alias: ["YASAKBOLGE"], mode: "3d" });
+
+// ---------- features and plan ----------
+async function find(s) {
+  const c = cam(), { ops, ...setup } = sent(s, c), { data } = await axios.post(`${API}/cam/features`, { features: payload(doc()), setup });
+  setState((q) => ({ camFound: { ...q.camFound, [s.id]: data.features } }));
+  return data.features;
+}
+register("CAMFEATURES", async () => {
+  const s = needSetup();
+  if (!s) return;
+  try {
+    const L = await find(s);
+    log(L.length ? `${s.name}: ${L.length} özellik bulundu` : `${s.name}: bu yönden işlenecek bir şey bulunmadı`, "result");
+    L.forEach((r) => log(featureText(r)));
+  } catch (e) { log(`Özellikler tanınamadı: ${why(e)}`, "err"); }
+}, { alias: ["OZELLIKTANI", "EMF"] });
+
+const facesNow = () => getState().bodies.flatMap((b) => b.faces || []);
+export async function makePlan(sid, tbm) {
+  const s = cam().setups.find((q) => q.id === sid), rows = await find(s), c = cam(), d = doc();
+  if (!rows.length) return log(`${s.name}: bu yönden işlenecek bir şey bulunmadı`, "warn");
+  const o = { features: d.features, own: ownTools() };
+  let table = null, extra = [];
+  if (tbm) {
+    const D = demands(rows, d.pmi, c, facesNow());
+    Object.assign(o, { ways: D.ways, walls: D.walls, surface: D.surface, outside: s.kind === "turn" ? undefined : D.outside() });
+    if (s.kind === "turn") { const t = turnedTo(d.pmi, c, facesNow()); D.table.push(...t.table); o.turned = { ...(t.out.allow ? { allow: t.out.allow } : {}), ...(t.out.ra ? { f: feedForRa(t.out.ra, 0.4) } : {}) }; o.tight = D.ways.size > 0; if (t.clash) extra.push("Çaplardaki toleransların ortaları farklı; finiş anma ölçüsüne tornalanır"); }
+    table = D.table;
+  }
+  const { ops, tools, notes } = plan(rows, s, c, o);
+  setCam((x) => ({ ...mapSetup(x, sid, (q) => ({ ...q, ops })), tools }));
+  selCam(sid);
+  log(`${s.name}: ${ops.length} işlem oluşturuldu`, "result");
+  ops.forEach((q, i) => log(`${i + 1}. ${opName(q)}: ${toolName(tools.find((t) => t.id === q.tool))}`));
+  [...notes, ...extra].forEach((n) => log(n, "warn"));
+  if (table) setState({ camTbm: { setup: sid, table, left: (d.pmi || []).filter((q) => q.tol || q.k === "rough").length - new Set(table.map((q) => q.id)).size } });
+  return { ops, table };
+}
+register("CAMPLAN", async () => {
+  const s = needSetup();
+  if (!s) return;
+  if (s.ops.length && !window.confirm(`${s.name} içindeki ${s.ops.length} işlem silinip yeniden oluşturulsun mu? (Ctrl+Z ile geri alınabilir)`)) return;
+  try { await makePlan(s.id); } catch (e) { log(`İşlem planı oluşturulamadı: ${why(e)}`, "err"); }
+}, { alias: ["ISLEMPLANI", "GOP"] });
+register("CAMPATHS", async () => {
+  last = []; await paths();
+  const c = cam(), R = getState().camRes; let n = 0, bad = 0;
+  for (const s of c.setups) { if (R[s.id]?.error) log(`${s.name}: ${R[s.id].error}`, "err"); for (const o of s.ops) { const r = R[s.id]?.ops[o.id]; if (r?.error) { bad++; log(`${s.name}, ${opName(o)}: ${r.error}`, "err"); } else if (r) { n++; r.notes.forEach((t) => log(`${opName(o)}: ${t}`, "warn")); } } }
+  log(n || bad ? `${n} takım yolu hazır${bad ? `, ${bad} işlem hesaplanamadı` : ""}` : "Hesaplanacak işlem yok", bad ? "err" : "result");
+}, { alias: ["TAKIMYOLU", "GTP"] });
+
+// ---------- operations added by hand ----------
+const STARTS = { CAMFACE: ["face"], CAMROUGH: ["rough"], CAMPOCKET: ["pocket"], CAMCONTOUR: ["contour"], CAMDRILL: ["drill", { cycle: "drill" }], CAMTAP: ["drill", { cycle: "tap" }], CAMREAM: ["drill", { cycle: "ream" }], CAMBORE: ["drill", { cycle: "bore" }], CAMSPOT: ["drill", { cycle: "spot" }], CAMHELIX: ["helix"], CAMTHREADMILL: ["threadmill"], CAMENGRAVE: ["engrave"], CAMCHAMFER: ["chamfer"], CAMPARALLEL: ["parallel"], CAMWATERLINE: ["waterline"],
+  CAMTFACE: ["tface"], CAMTROUGH: ["trough", { allow: 0.4 }], CAMTFINISH: ["tfinish"], CAMTDRILL: ["tdrill"], CAMTBORE: ["bore", { allow: 0.3 }], CAMTBOREFIN: ["borefin"], CAMGROOVE: ["groove"], CAMTHREAD: ["thread"], CAMPARTOFF: ["partoff"] };
+const ASK = { pocket: ["Cep tabanlarını seçin, sonra Enter", ["face"]], drill: ["Deliklerin silindirik yüzlerini veya noktalı bir taslağı seçin, sonra Enter", ["face", "sketch"]], helix: ["Deliklerin silindirik yüzlerini seçin, sonra Enter", ["face"]], threadmill: ["Deliklerin silindirik yüzlerini seçin, sonra Enter", ["face"]], engrave: ["Takımın izleyeceği kenarları veya taslağı seçin, sonra Enter", ["edge", "sketch"]], chamfer: ["Pah kırılacak kenarları seçin, sonra Enter", ["edge"]],
+  contour: ["İşlenecek duvarları veya tabanları seçin, sonra Enter (seçmeden Enter: parçanın dışı)", ["face"]], parallel: ["İşlenecek yüzeyleri seçin, sonra Enter (seçmeden Enter: bütün parça)", ["face"]], waterline: ["İşlenecek yüzeyleri seçin, sonra Enter (seçmeden Enter: bütün parça)", ["face"]] };
+for (const [name, [k, p = {}]] of Object.entries(STARTS)) register(name, function* () {
+  const s = needSetup();
+  if (!s) return;
+  if (OPS[k].turn ? s.kind !== "turn" : s.kind === "turn") return log(OPS[k].turn ? "Bu işlem torna bağlaması ister" : "Bu işlem freze bağlaması ister", "err");
+  const o = { ...p };
+  if (ASK[k]) {
+    const L = yield* pick(ASK[k][0], ASK[k][1], { multi: true });
+    if (!L && OPS[k].need) return;
+    const refs = (L || []).filter((q) => q.ref.f || q.ref.e).map((q) => q.ref), sketches = (L || []).filter((q) => q.ref.sketch).map((q) => q.ref.sketch);
+    if (refs.length) o.refs = refs;
+    if (sketches.length) o.sketches = sketches;
+    const round = (L || []).find((q) => q.r);
+    if (k === "drill" && round && ["drill", "ream", "bore"].includes(o.cycle)) o.dia = 2 * round.r;
+  }
+  if (k === "groove") {
+    const z1 = yield* number("Kanalın sağ kenarının Z değeri", 0);
+    if (z1 == null) return;
+    const w = yield* number("Kanal genişliği", 3);
+    if (!(w > 0)) return;
+    Object.assign(o, { z1, z0: +(z1 - w).toFixed(4) });
+  }
+  if (k === "thread") {
+    const d = yield* number("Diş çapı", 20), q = d && (yield* number("Hatve", 1.5));
+    if (!d || !(q > 0)) return;
+    Object.assign(o, { d, pitch: q });
+  }
+  const { dia, ...rest } = o, crib = new Crib(cam().tools, ownTools()), t = dia ? (o.cycle === "drill" ? crib.drill(+dia.toFixed(3)) : crib.sized(o.cycle, +dia.toFixed(3))) : suits(k, crib, o), q = newOp(k, t, rest);
+  setCam((c) => ({ ...mapSetup(c, s.id, (x) => ({ ...x, ops: [...x.ops, q] })), tools: crib.tools }));
+  selCam(s.id, q.id);
+}, { mode: "3d" });
+
+// Faces, edges or sketches of an operation picked again from the panel
+register("CAMREPICK", function* () {
+  const { camSel, camPick } = getState(), def = camPick, s = setupNow(), op = s?.ops.find((o) => o.id === camSel?.op);
+  if (!op || !def) return;
+  const have = (op[def.k] || []).map((x) => ({ ref: def.id ? { sketch: x } : x, flat: true, round: true }));
+  const L = yield* pick("Seçin, sonra Enter (Ctrl gerekmez; seçiliye tıklamak çıkarır)", def.acc, { multi: true, fresh: true, start: have });
+  if (!L) return;
+  setCam((c) => mapSetup(c, s.id, (x) => ({ ...x, ops: x.ops.map((o) => (o.id === op.id ? { ...o, [def.k]: L.map((q) => (def.id ? q.ref.sketch : q.ref)) } : o)) })));
+}, { mode: "3d" });
+
+// ---------- simulation ----------
+const simulate = (playing) => async () => {
+  const s = needSetup();
+  if (!s) return;
+  if (!getState().camRes[s.id]) await paths();
+  await settled();
+  const r = getState().camRes[s.id];
+  if (!r || r.error) return log(r?.error || "Takım yolu yok", "err");
+  if (!s.ops.some((o) => !o.off && r.ops[o.id]?.moves)) return log(`${s.name}: hesaplanmış takım yolu yok`, "err");
+  setState({ camSim: { setup: s.id, at: 0, playing, speed: 20, stamp: Date.now() }, mode: "3d" });
+};
+register("CAMSIM", simulate(true), { alias: ["SIMULASYON", "SIMTP"] });
+register("CAMSTEP", simulate(false), { alias: ["ADIMADIM", "STEPTP"] });
+
+// ---------- programs and lists ----------
+register("CAMPOST", async () => {
+  const c = cam();
+  if (!c.setups.some((s) => s.ops.some((o) => !o.off))) return log("Program için en az bir işlem gerekli", "err");
+  setState({ dialog: "camcode", camCode: { busy: true } });
+  await program();
+}, { alias: ["GKOD", "POSTPROCESS", "NCKOD"] });
+export async function program() {
+  const c = cam(), d = doc();
+  try {
+    const { data } = await axios.post(`${API}/cam/program`, { features: payload(d), cam: { post: c.post, prog: { name: d.name, ...c.prog }, tools: c.tools.map((t) => ({ ...t, name: toolName(t) })) }, setups: c.setups.filter((s) => s.ops.some((o) => !o.off)).map((s) => ({ ...sent(s, c), ops: s.ops.map((o) => ({ ...ready(o, c), name: opName(o) })), name: s.name, wcs: s.wcs })) });
+    setState({ camCode: { ...data, post: c.post } });
+  } catch (e) { setState({ camCode: { error: why(e), post: c.post } }); }
+}
+export const savePart = (f) => download(f.text, f.name, "text/plain");
+register("CAMTOOLS", () => setState({ dialog: "camtools" }), { alias: ["TAKIMLISTESI", "TOOLCRIB"] });
+register("CAMMACHINE", () => { if (!doc().cam) setCam((c) => c); setState({ dialog: "cammachine" }); }, { alias: ["TEZGAH", "DEFINEMACHINE"] });
+register("CAMSHEET", async () => {
+  if (!cam().setups.some((s) => s.ops.length)) return log("Listelenecek işlem yok", "err");
+  await settled(); setState({ dialog: "camsheet" });
+}, { alias: ["AYARSAYFASI", "SETUPSHEET"] });
+
+// ---------- tolerance based machining ----------
+register("CAMTBMSET", () => { if (!doc().cam) setCam((c) => c); setState({ dialog: "camtbmset" }); }, { alias: ["TOLERANSAYARI", "TBMSETTINGS"] });
+register("CAMTBMLIST", async () => {
+  const s = needSetup();
+  if (!s) return;
+  try {
+    const rows = await find(s), c = cam(), d = doc(), D = demands(rows, d.pmi, c, facesNow());
+    if (s.kind === "turn") D.table.push(...turnedTo(d.pmi, c, facesNow()).table); else { D.walls(rows.filter((r) => r.k === "pocket" || r.k === "step")); D.outside(); const f = rows.find((r) => r.k === "surface"); if (f) D.surface(f, new Crib(c.tools, ownTools()).most("ball", (t) => t.d <= 10)); }
+    const left = (d.pmi || []).filter((q) => (q.tol || q.k === "rough") && !D.table.some((t) => t.id === q.id)).length;
+    setState({ camTbm: { setup: s.id, table: D.table, left }, dialog: "camtbm" });
+  } catch (e) { log(`Toleranslar okunamadı: ${why(e)}`, "err"); }
+}, { alias: ["TOLERANSTANI"] });
+register("CAMTBM", async () => {
+  const s = needSetup();
+  if (!s) return;
+  if (!(doc().pmi || []).some((q) => q.tol || q.k === "rough")) return log("Modelde tolerans yok. Önce modele toleranslı ölçü verin", "err");
+  if (s.ops.length && !window.confirm(`${s.name} içindeki ${s.ops.length} işlem silinip toleranslara göre yeniden oluşturulsun mu? (Ctrl+Z ile geri alınabilir)`)) return;
+  try { if (await makePlan(s.id, true)) setState({ dialog: "camtbm" }); } catch (e) { log(`Plan oluşturulamadı: ${why(e)}`, "err"); }
+}, { alias: ["TOLERANSLIPLAN", "TBM"] });
+
+export { autoValues, postName, run };

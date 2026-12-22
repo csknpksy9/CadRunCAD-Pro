@@ -13,6 +13,8 @@ import { ONE, inverse, moveBy, mul, placesOf, pullTo, withPlaces } from "@/cad/m
 import { enterPart } from "@/cad/commandsAsm";
 import { isComp } from "@/cad/placing";
 import { ViewCube } from "./ViewCube";
+import { CamBar } from "./CamBar";
+import { camScene } from "./camScene";
 
 const VIEWS = {
   top: [0, 0, 1], bottom: [0, 0, -1], front: [0, -1, 0], back: [0, 1, 0], left: [-1, 0, 0], right: [1, 0, 0],
@@ -52,6 +54,7 @@ export const Viewport3D = () => {
     const bodiesG = new THREE.Group(), sketchG = new THREE.Group(), meshG = new THREE.Group(), planeG = new THREE.Group(), markG = new THREE.Group(), hoverG = new THREE.Group(), cellG = new THREE.Group(), dragG = new THREE.Group(), capG = new THREE.Group();
     scene.add(bodiesG, sketchG, meshG, planeG, markG, hoverG, cellG, dragG, capG);
     renderer.localClippingEnabled = true;
+    const cam = camScene(scene);
     let cut = null; // the plane that opens the picture, or null
     const ray = new THREE.Raycaster();
     ray.params.Line.threshold = 2;
@@ -424,10 +427,11 @@ export const Viewport3D = () => {
     renderer.domElement.addEventListener("dblclick", onDbl);
 
     let raf;
+    const clock = new THREE.Clock();
     const loop = () => {
       raf = requestAnimationFrame(loop);
       if (getState().mode !== "3d") return;
-      controls.update();
+      controls.update(); cam.tick(Math.min(0.1, clock.getDelta()));
       sun.position.copy(camera.position).addScaledVector(camera.up, camera.position.distanceTo(controls.target) * 0.35);
       sun.target.position.copy(controls.target); sun.target.updateMatrixWorld();
       renderer.render(scene, camera);
@@ -450,6 +454,7 @@ export const Viewport3D = () => {
       if (changed("c", "p", "o", "fr")) buildCells();
       if (changed("d", "pr")) buildDrag();
       if (changed("sec", "lv", "ex", "pt", "b", "v", "h", "sb", "f", "p", "sf", "o")) buildSection();
+      bodiesG.visible = !cam.sync(s);
       if (first) setView([-1, -1, 0.8]);
       if (s.viewReq !== last.vr && s.viewReq) setView(VIEWS[s.viewReq.v]);
       if (s.zoomFit3d !== last.zf && s.zoomFit3d) setTimeout(() => runtime.view3d.fit(), 50);
@@ -470,6 +475,7 @@ export const Viewport3D = () => {
       <div ref={host} className="absolute inset-0" />
       {drag != null && <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded bg-[#FFB300] px-2 py-0.5 font-mono text-[12px] font-semibold text-black" data-testid="drag-value">{drag} mm</div>}
       <SectionBar />
+      <CamBar />
       <ViewCube ref={cubeRef} onPick={(v) => runtime.view3d?.setView(v)} />
       <div className="pointer-events-none absolute bottom-3 left-3 font-mono text-[10px] text-[#5E6877]" data-testid="viewport-hint">
         Sol: döndür · Orta/Sağ: kaydır · Tekerlek: yakınlaştır · Yüz, kenar veya taslağa tıkla: seç · Ctrl: birden çok · Taslağa çift tıkla: düzenle

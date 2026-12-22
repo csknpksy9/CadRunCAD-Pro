@@ -6,7 +6,7 @@ import math
 
 from .path import arc_length, lathe
 
-FLAT = str.maketrans("çğıöşüÇĞİÖŞÜâîûÂÎÛ", "cgiosuCGIOSUaiuAIU")
+FLAT = str.maketrans("çğıöşüÇĞİÖŞÜâîûÂÎÛØ×,", "cgiosuCGIOSUaiuAIUDX.")
 CYCLES = ("drill", "spot", "peck", "chip", "tap", "ream", "bore")
 
 
