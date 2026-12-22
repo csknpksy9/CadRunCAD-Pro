@@ -28,6 +28,14 @@ pip install -r desktop/requirements.txt
 pyinstaller desktop/opencad.spec      # sonuç: dist/OpenCAD Pro
 ```
 
+## Dosya türleri
+
+| | Açar | Kaydeder |
+| --- | --- | --- |
+| 2B | OCAD, DWG, DXF, DWT, DWS, yedekler (BAK, SV$), PDF, AI (PDF uyumlu), SVG, PLT/HPGL, nokta listesi (CSV, TXT, XYZ), PNG/JPG/BMP/GIF/WebP | OCAD, DWG ve DWT (2000-2018), DXF (R12-2018), PDF, SVG, PLT, PNG |
+| 3B | STEP (parça ve montaj), IGES, BREP, FreeCAD (FCStd) | STEP, IGES, BREP |
+| Üçgen ağ | STL, 3MF, OBJ, PLY, GLTF/GLB, AMF, DAE, FBX, 3DS, WRL, VTK, OFF | STL, 3MF, OBJ, PLY, GLB |
+
 ## İsteğe bağlı bulut kaydı
 
 Program bu ayarlar olmadan da çalışır; çizimler tarayıcıda saklanır ve `.ocad` olarak indirilir. Google ile giriş ve bulut projeleri için `backend/.env` dosyasına şunlar yazılır:
@@ -65,4 +73,5 @@ Programla birlikte gelen başkalarına ait parçalar kendi lisanslarıyla dağı
 | [acadrust](https://crates.io/crates/acadrust) | DWG okuma ve yazma | MPL-2.0 |
 | [ACadSharp](https://github.com/DomCR/ACadSharp) | acadrust'ın dayandığı DWG kodu | MIT |
 | [ezdxf](https://github.com/mozman/ezdxf) | DXF okuma ve yazma, tarama desenleri | MIT |
+| [pdfminer.six](https://github.com/pdfminer/pdfminer.six) | PDF okuma | MIT |
 | [Liberation](https://github.com/liberationfonts/liberation-fonts) yazı tipleri | metin stilleri | SIL OFL 1.1 |

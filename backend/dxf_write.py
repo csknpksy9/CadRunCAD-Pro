@@ -9,9 +9,11 @@ import math
 import ezdxf
 from ezdxf import colors
 from ezdxf import bbox
+from ezdxf.addons import r12export
 from ezdxf.math import Vec2
 from ezdxf.render.arrows import ARROWS as arrows
 
+VERSIONS = {"12": "R12", "2000": "R2000", "2004": "R2004", "2007": "R2007", "2010": "R2010", "2013": "R2013", "2018": "R2018"}
 APP = "OPENCAD"
 MARK = "OC_"  # prefix of blocks that hold a symbol, leader, table or title block
 
@@ -52,7 +54,10 @@ def color_attribs(c):
 class Writer:
     def __init__(self, data):
         self.d = data
-        self.doc = ezdxf.new("R2010", setup=False)
+        self.version = VERSIONS.get(str(data.get("version") or ""), "R2010")
+        self.doc = ezdxf.new("R2010" if self.version == "R12" else self.version, setup=False)
+        if self.version in ("R12", "R2000", "R2004"):  # their texts are in a code page; other letters go as \\U+xxxx
+            self.doc.encoding = "cp1254"
         self.doc.appids.add(APP)
         self.names, self.lt, self.pictures, self.n = {}, {}, {}, 0
         self.tables()
@@ -231,7 +236,7 @@ class Writer:
             if len(l) > 2:
                 h.paths.add_polyline_path(l, is_closed=True, flags=1)
         g = e.get("grad")
-        if g:
+        if g and self.version != "R2000":  # older files know no gradients: a plain fill is left
             rgb = lambda c: ezdxf.colors.RGB(*(int(c[i:i + 2], 16) for i in (1, 3, 5)))
             h.set_gradient(rgb(g["c1"]), rgb(g["c2"]), rotation=math.degrees(g.get("a") or 0))
         elif e.get("fam"):
@@ -417,8 +422,12 @@ class Writer:
             msp.reset_extents(ext.extmin, ext.extmax)
             self.doc.set_modelspace_vport(max(ext.size.y, ext.size.x / 1.6) * 1.1, ext.center)
         out = io.StringIO()
+        if self.version == "R12":
+            self.doc.header["$DWGCODEPAGE"] = "ANSI_1254"
+            r12export.write(self.doc, out)
+            return out.getvalue().encode("cp1254", errors="dxfreplace")
         self.doc.write(out)
-        return out.getvalue().encode("utf-8")
+        return out.getvalue().encode(self.doc.output_encoding, errors="dxfreplace")
 
 
 def write(data):

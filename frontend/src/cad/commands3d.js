@@ -187,3 +187,22 @@ register("MASSPROP", function* () {
   const [x0, y0, z0, x1, y1, z1] = b.bbox;
   log(`${b.name}: Hacim = ${fmt(b.volume, 2)} mm³, Yüzey alanı = ${fmt(b.area, 2)} mm², Sınır kutusu = ${fmt(x1 - x0, 2)} × ${fmt(y1 - y0, 2)} × ${fmt(z1 - z0, 2)}`, "result");
 }, { alias: ["MP", "OZELLIK3B"], mode: "3d" });
+
+// A closed triangle mesh becomes a real solid, so that it can be cut, drilled and joined
+register("MESHTOSOLID", function* () {
+  const all = getState().doc.features.filter((f) => f.type === "mesh" && !f.suppressed), sel = all.find((f) => f.id === getState().selectedFeature);
+  if (!all.length) return log("Modelde mesh yok", "warn");
+  let f = sel || (all.length === 1 ? all[0] : null);
+  if (!f) { const id = yield* body("Katıya çevrilecek mesh'i seçin"); clearHl(); f = all.find((x) => x.id === id); }
+  if (!f) return log("Seçilen gövde mesh değil", "warn");
+  toSolid(f);
+}, { alias: ["MESHSOLID", "KATIYACEVIR"], mode: "3d" });
+async function toSolid(f) {
+  const { default: axios } = await import("axios"), { API } = await import("./io");
+  log(`${f.name} katıya çevriliyor...`); setState({ building: true });
+  try {
+    const { brep } = (await axios.post(`${API}/cad/solidify`, { positions: f.params.positions })).data;
+    setFeatures((l) => l.map((x) => (x.id === f.id ? { ...x, type: "imported", params: { brep, format: f.params.format } } : x)));
+    log(`${f.name} artık katı: kesilebilir, delinebilir, birleştirilebilir`, "result");
+  } catch (e) { log(`${f.name}: ${e.response?.data?.detail || e.message}`, "err"); } finally { setState({ building: false }); }
+}
