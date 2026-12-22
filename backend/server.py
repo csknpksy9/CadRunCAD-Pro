@@ -92,6 +92,18 @@ async def cad_project(body: EdgesIn):
         raise HTTPException(400, str(e))
 
 
+class AreasIn(FeaturesIn):
+    sketch: str
+
+
+@api_router.post("/cad/areas")
+async def cad_areas(body: AreasIn):
+    try:
+        return await run_in_threadpool(cad_engine.areas, body.features, body.sketch)
+    except (ValueError, KeyError) as e:
+        raise HTTPException(400, str(e))
+
+
 @api_router.post("/cad/export/{fmt}")
 async def cad_export(fmt: str, body: FeaturesIn):
     if fmt not in ("step", "stl", "brep", "iges"):

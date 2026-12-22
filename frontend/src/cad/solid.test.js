@@ -1,5 +1,5 @@
 // The feature list of a 3D model: sketches as a space, values in formulas, dependencies, sketches that follow
-import { CONSTRUCTION, areasOf, dependents, followModel, moveFeature, payload, readValue, removeFeature, sketchData } from "./solid";
+import { CONSTRUCTION, areasOf, dependents, followModel, moveFeature, payload, pointIn, readValue, removeFeature, sketchData } from "./solid";
 import { findRefs } from "./assoc";
 import { enter, pack } from "./spaces";
 import { freshName } from "./constrain";
@@ -7,6 +7,7 @@ import { commit, getState, goSpace, resetDoc, undo } from "./store";
 import { setPar } from "./commandsValue";
 import { setParam } from "./commandsCon";
 import { isSolid, screwed } from "./featuredefs";
+import { fits } from "./engine";
 
 const L = (id, p1, p2, o) => ({ id, type: "line", layer: "0", p1, p2, ...o });
 const rect = (p, w, h) => [[0, 0], [w, 0], [w, h], [0, h]].map((a, i, P) => L(`${p}${i}`, a, P[(i + 1) % 4]));
@@ -78,4 +79,10 @@ test("model edges copied into a sketch follow the model, and what is tied to the
 test("features of files from before sketches stay what they were", () => {
   expect(isSolid(F("a", "extrude", { profiles: [], h: 5 }))).toBe(false); expect(isSolid(F("a", "extrude", { sketch: "s" }))).toBe(true); expect(isSolid(F("a", "box", {}))).toBe(false);
   expect(screwed({ size: "M8", kind: "cbore" })).toMatchObject({ d: 9, cd: 15, ch: 8.6 });
+});
+test("what a prompt of the 3D view accepts: paths and areas", () => {
+  const helix = { ref: { sketch: "h", path: 1 } }, sk = { ref: { sketch: "s" } }, area = { ref: { area: [1, 2] } };
+  expect([fits(helix, ["sketch"]), fits(helix, ["path"]), fits(sk, ["path"]), fits(sk, ["sketch"]), fits(area, ["area"]), fits(area, ["sketch", "face"])]).toEqual([false, true, true, true, true, false]);
+  const c = { outer: [[0, 0], [10, 0], [10, 10], [0, 10]], holes: [[[4, 4], [6, 4], [6, 6], [4, 6]]] };
+  expect([pointIn(c, [1, 1]), pointIn(c, [5, 5]), pointIn(c, [20, 1])]).toEqual([true, false, false]);
 });

@@ -91,13 +91,13 @@ subscribe(() => {
 let told = "";
 export async function rebuild() {
   const { before3d } = getState(), features = payload(getState().doc, before3d ? { upTo: before3d } : {}), my = ++seq;
-  if (!features.length) return setState({ bodies: [], buildErrors: [], frames: {}, owners: {}, building: false });
+  if (!features.length) return setState({ bodies: [], buildErrors: [], frames: {}, owners: {}, paths: {}, building: false });
   setState({ building: true });
   try {
     const { data } = await axios.post(`${API}/cad/build`, { features });
     if (my !== seq) return;
-    if (before3d) return setState({ bodies: data.bodies, frames: data.frames || {}, building: false });
-    setState({ bodies: data.bodies, buildErrors: data.errors, frames: data.frames || {}, owners: data.owners || {}, building: false });
+    if (before3d) return setState({ bodies: data.bodies, frames: data.frames || {}, paths: data.paths || {}, building: false });
+    setState({ bodies: data.bodies, buildErrors: data.errors, frames: data.frames || {}, owners: data.owners || {}, paths: data.paths || {}, building: false });
     const say = JSON.stringify(data.errors);
     if (say !== told) data.errors.forEach((e) => {
       const f = getState().doc.features.find((x) => x.id === e.id);

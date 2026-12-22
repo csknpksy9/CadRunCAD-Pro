@@ -38,7 +38,7 @@ let state = {
   osnap: true, ortho: false, grid: true, polar: false, snap: false, otrack: true, dyn: true, polarInc: 15,
   snaps: { end: true, mid: true, cen: true, quad: true, int: true, perp: true, tan: true, node: true, ins: true, ext: true, gcen: false, near: false, par: false },
   snapOnce: null, angleLock: null, removing: false,
-  bodies: [], buildErrors: [], building: false, frames: {}, owners: {}, pick3d: [], before3d: null, hover3d: null, ghost: null, showPlanes: true,
+  bodies: [], buildErrors: [], building: false, frames: {}, owners: {}, pick3d: [], before3d: null, hover3d: null, ghost: null, showPlanes: true, paths: {}, cells: null, drag3d: null, section: null,
   log: [{ t: "OpenCAD Pro hazır. Komut yazın veya menüden seçin (YARDIM için ?).", k: "info" }],
   prompt: null,
   activeCmd: null,
