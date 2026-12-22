@@ -165,6 +165,7 @@ export async function saveDrawing(doc, fmt) {
     if (fmt === "dwg") return log(`DWG yazılamadı: ${detail(e)}`, "err");
     // without the server the plain writer still gives a usable file
     const r = toDXF(pack(doc));
+    name = drawing;
     if (!(await download(r.dxf, name, "application/dxf"))) return;
     log(`${name} sade biçimde kaydedildi, sunucuya ulaşılamadı (${detail(e)})`, "warn");
     notes.push(...r.notes);
