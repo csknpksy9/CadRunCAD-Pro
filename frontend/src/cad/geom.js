@@ -1,4 +1,5 @@
 // 2D geometry kernel: entity sampling, hit-testing, transforms, intersections, snaps.
+import { partsOf } from "./dyn";
 import { styledWidth } from "./font";
 import { linearDir } from "./dims";
 import { annoGeom, isAnno, arrowPoly } from "./symbols";
@@ -60,15 +61,16 @@ export function eff(e) {
 }
 export const mMul = (m1, m2) => [m1[0] * m2[0] + m1[2] * m2[1], m1[1] * m2[0] + m1[3] * m2[1], m1[0] * m2[2] + m1[2] * m2[3], m1[1] * m2[2] + m1[3] * m2[3], m1[0] * m2[4] + m1[2] * m2[5] + m1[4], m1[1] * m2[4] + m1[3] * m2[5] + m1[5]];
 const expCache = new WeakMap();
+// From the definition of a block to where the insert stands
+export const insertMatrix = (e, b) => { const co = Math.cos(e.rot || 0), si = Math.sin(e.rot || 0), sx = e.sx ?? 1, sy = e.sy ?? 1; return mMul([co * sx, si * sx, -si * sy, co * sy, e.p[0], e.p[1]], [1, 0, 0, 1, -b.base[0], -b.base[1]]); };
 export function expandInsert(e) {
   const b = gctx.blocks?.[e.name];
   if (!b) return [];
   const hit = expCache.get(e);
   if (hit && hit.b === b && hit.all === gctx.blocks) return hit.list;
-  const co = Math.cos(e.rot || 0), si = Math.sin(e.rot || 0), sx = e.sx ?? 1, sy = e.sy ?? 1;
-  const m = mMul([co * sx, si * sx, -si * sy, co * sy, e.p[0], e.p[1]], [1, 0, 0, 1, -b.base[0], -b.base[1]]);
+  const sx = e.sx ?? 1, sy = e.sy ?? 1, m = insertMatrix(e, b);
   const even = Math.abs(Math.abs(sx) - Math.abs(sy)) < 1e-9 * Math.abs(sx);
-  const parts = b.entities.flatMap((c) => {
+  const parts = partsOf(b, e).flatMap((c) => {
     if (c.type === "attdef") { // shows the value given to this insert
       const text = e.attrs?.[c.tag] ?? c.def ?? "";
       return c.inv || !String(text).trim() ? [] : [{ ...c, type: "text", text }];

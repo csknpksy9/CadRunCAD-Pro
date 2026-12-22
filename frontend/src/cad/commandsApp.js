@@ -11,6 +11,7 @@ import "./commandsIso";
 import "./commandsLayout";
 import "./commandsDraft";
 import "./commandsCon";
+import "./commandsDyn";
 import "./commandsValue";
 import "./commandsView";
 

@@ -1,6 +1,6 @@
 import { num } from "@/cad/dims";
 import { useEffect, useRef } from "react";
-import { getState, setState, subscribe, setCursor, layerOf, layerShown, runtime, expandGroups, goSpace } from "@/cad/store";
+import { getState, setState, setEntities, subscribe, setCursor, layerOf, layerShown, runtime, expandGroups, goSpace } from "@/cad/store";
 import { gripsOf } from "@/cad/grips";
 import { startGrip } from "@/cad/commands2dx";
 import { openValue } from "@/cad/commandsValue";
@@ -170,7 +170,7 @@ export const Canvas2D = () => {
     const drawSizes = (s, v, layout) => {
       S.tags = [];
       const e = !s.prompt && !s.valueEdit && s.selection.length === 1 && entById(s.doc.entities, s.selection[0]);
-      if (!e || layerOf(s.doc, e.layer).locked) return;
+      if (!e || layerOf(s.doc, e.layer).locked || (e.type === "insert" && s.doc.blocks[e.name]?.dyn?.length)) return; // a dynamic block has grips of its own
       ctx.font = '12px "IBM Plex Mono", monospace';
       const q = boxOf(e), c = v.toS([(q[0] + q[2]) / 2, (q[1] + q[3]) / 2]);
       for (const d of sizesOf(e)) {
@@ -238,6 +238,12 @@ export const Canvas2D = () => {
       }
       const con = s.conSel && (doc.cons || []).find((o) => o.id === s.conSel);
       if (con) for (const id of new Set(con.a.map((r) => r[0]))) { const e = entById(doc.entities, id); if (e) drawEntity(ctx, v, doc, e, { color: "#FFB300", width: 2 }); }
+      if (doc.space?.kind === "block") for (const q of doc.blocks[doc.space.name]?.dyn || []) { // the parameters of the open block
+        const at = v.toS(q.p || q.p2), L = q.k === "vis" ? [] : q.k === "rotate" ? [q.c, q.p] : [q.p1, q.p2];
+        ctx.strokeStyle = ctx.fillStyle = "#00B8D9"; ctx.lineWidth = 1.2; ctx.setLineDash([6, 3]); ctx.beginPath(); L.forEach((p, i) => (i ? ctx.lineTo : ctx.moveTo).apply(ctx, v.toS(p)));
+        if (q.box) { const a = v.toS([q.box[0], q.box[3]]), b = v.toS([q.box[2], q.box[1]]); ctx.rect(a[0], a[1], b[0] - a[0], b[1] - a[1]); }
+        ctx.stroke(); ctx.setLineDash([]); ctx.font = '11px "IBM Plex Sans", sans-serif'; ctx.fillText(q.name, at[0] + 8, at[1] - 8);
+      }
       drawSizes(s, v, layout);
       S.marks = s.mode === "2d" ? drawCons(ctx, v, doc, { W, H, paper: !!layout, sel: s.conSel, mouse: !pr && S.mouse, shown: (e) => !e.hid && layerShown(layerOf(doc, e.layer)) }) : [];
       const ve = s.valueEdit;
@@ -399,6 +405,7 @@ export const Canvas2D = () => {
         for (const id of s.selection) {
           const ent = entById(s.doc.entities, id);
           const g = ent && gripsOf(ent).find((q) => Math.abs(q.p[0] - w[0]) < tol && Math.abs(q.p[1] - w[1]) < tol);
+          if (g?.act) return setEntities((l) => l.map((x) => (x.id === id ? g.act() : x)));
           if (g) { startGrip(id, g); return; }
         }
       }

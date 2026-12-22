@@ -16,7 +16,7 @@ export const MENUS = [
     { l: "Tel Kafes", c: "VSWIRE" }, { l: "Gölgeli", c: "VSSHADED" }, { l: "Kenarlı Gölgeli", c: "VSEDGES" },
   ] },
   { id: "ekle", label: "Ekle", items: [
-    { l: "Blok Ekle...", c: "INSERT", k: "I" }, { l: "Blok Oluştur...", c: "BLOCK", k: "B" }, { l: "Bloğu Düzenle", c: "BEDIT", k: "BE" }, { l: "Öznitelik Tanımla...", c: "ATTDEF", k: "ATT" }, { l: "Öznitelikleri Düzenle...", c: "EATTEDIT" }, { l: "Bloğu Dosyaya Yaz", c: "WBLOCK", k: "W" }, { l: "Dosyadan Blok", c: "INSERTFILE" }, "-", { l: "Dış Referans (XREF)", c: "XREF", k: "XR" }, { l: "Resim...", c: "IMAGEATTACH" }, { l: "Kırp (XCLIP)", c: "XCLIP", k: "XC" }, { l: "Alan (FIELD)", c: "FIELD" }, { l: "Tabloyu CSV Dosyasından Al", c: "TABLEIMPORT" }, { l: "Tablo", c: "TABLE" }, "-",
+    { l: "Blok Ekle...", c: "INSERT", k: "I" }, { l: "Blok Oluştur...", c: "BLOCK", k: "B" }, { l: "Bloğu Düzenle", c: "BEDIT", k: "BE" }, { l: "Dinamik Blok Parametresi Ekle...", c: "BPARAMETER" }, { l: "Dinamik Blok Değerini Değiştir", c: "BVALUE" }, { l: "Dinamik Bloğu İlk Hâline Döndür", c: "RESETBLOCK" }, { l: "Dinamik Blok Parametresini Sil", c: "BPARAMDEL" }, { l: "Öznitelik Tanımla...", c: "ATTDEF", k: "ATT" }, { l: "Öznitelikleri Düzenle...", c: "EATTEDIT" }, { l: "Bloğu Dosyaya Yaz", c: "WBLOCK", k: "W" }, { l: "Dosyadan Blok", c: "INSERTFILE" }, "-", { l: "Dış Referans (XREF)", c: "XREF", k: "XR" }, { l: "Resim...", c: "IMAGEATTACH" }, { l: "Kırp (XCLIP)", c: "XCLIP", k: "XC" }, { l: "Alan (FIELD)", c: "FIELD" }, { l: "Tabloyu CSV Dosyasından Al", c: "TABLEIMPORT" }, { l: "Tablo", c: "TABLE" }, "-",
     { l: "3B Dosya (STEP/IGES/BREP)", c: "IMPORT" }, { l: "Mesh (STL/OBJ/3MF/GLTF/PLY)", c: "IMPORT" }, { l: "2B Çizim (DXF/SVG)", c: "IMPORT" },
   ] },
   { id: "bicim", label: "Biçim", items: [
@@ -68,7 +68,7 @@ export const RIBBON = {
   giris: { label: "Giriş", panels: [
     DRAW, MODIFY, ANNOT,
     { title: "Katmanlar", layers: true, tools: [["LAYER", "Katman Özellikleri", "Layers", 1], ["LAYMCH", "Layer Match", "Replace"], ["LAYMCUR", "Make Current", "CheckSquare"], ["LAYDEL", "Layer Delete", "Trash2"], ["LAYISO", "Isolate", "Focus"], ["LAYUNISO", "Unisolate", "ScanEye"], ["LAYOFF", "Off", "LightbulbOff"], ["LAYON", "All On", "Lightbulb"], ["LAYLCK", "Lock", "Lock"], ["LAYULK", "Unlock", "LockOpen"]] },
-    { title: "Blok", tools: [["INSERT", "Insert Block", "PackagePlus", 1], ["BLOCK", "Create", "Package", 1], ["BEDIT", "Edit", "PackageOpen"], ["ATTDEF", "Attribute", "Tag"], ["EATTEDIT", "Edit Attr", "Tags"]] },
+    { title: "Blok", tools: [["INSERT", "Insert Block", "PackagePlus", 1], ["BLOCK", "Create", "Package", 1], ["BEDIT", "Edit", "PackageOpen"], ["BPARAMETER", "Dynamic", "Zap"], ["ATTDEF", "Attribute", "Tag"], ["EATTEDIT", "Edit Attr", "Tags"]] },
     { title: "Özellikler", props: true, tools: [["MATCHPROP", "Copy Entity Formatting", "Paintbrush", 1]] },
     { title: "Gruplar", tools: [["GROUP", "Group", "Group", 1], ["UNGROUP", "Ungroup", "Ungroup"]] },
     { title: "Araçlar", tools: [["DIST", "Measure", "Ruler", 1], ["AREA", "Area", "SquareDashed"], ["ID", "ID Point", "Crosshair"], ["LIST", "List", "List"]] },
