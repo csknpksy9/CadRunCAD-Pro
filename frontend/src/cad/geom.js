@@ -32,6 +32,7 @@ export const fmt = (v, d = 4) => (Math.abs(v) < 1e-10 ? 0 : +v.toFixed(d)).toStr
 export const gctx = { blocks: {}, anno: 1, dec: ",", prec: 2, styles: {}, dimstyles: {}, field: null, stamp: 0 };
 // Annotative entities store paper sizes; eff() returns them sized for the model at the current scale.
 const ANNO_KEYS = ["h", "th", "cw", "rh", "scale", "exo", "exe"];
+export const wrapText = (e) => (e.wrap ? wrapped(e.text, e.h, e.wrap, styleOf(e)) : e.text);
 const effCache = new WeakMap();
 const live = (e) => (e.type === "text" ? e.wrap || String(e.text).includes("%<") : e.ds && gctx.dimstyles[e.ds]);
 export const styleOf = (e) => gctx.styles[e.st] || {};
@@ -75,7 +76,7 @@ export function expandInsert(e) {
   const list = parts.map((c) => {
     const t = transform(c, m);
     const byBlock = c.layer === "0" || !c.layer;
-    return { ...t, id: `${e.id}:${c.id}`, layer: byBlock ? e.layer : c.layer, color: (!c.color || c.color === "BYLAYER") && byBlock ? e.color : c.color === "BYBLOCK" ? e.color : c.color };
+    return { ...t, id: `${e.id}:${c.id}`, layer: byBlock ? e.layer : c.layer, color: c.color === "BYBLOCK" ? e.color : c.color };
   });
   expCache.set(e, { b, all: gctx.blocks, list });
   return list;

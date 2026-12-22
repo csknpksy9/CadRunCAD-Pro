@@ -181,7 +181,7 @@ const PlotDialog = () => {
         </div>
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-2">
-            {Sel({ k: "paper", label: "Kâğıt", options: PAPERS.map((p) => [p, p]) })}
+            {Sel({ k: "paper", label: "Kâğıt", options: [...PAPERS, ...(PAPERS.includes(sheet.paper) ? [] : [sheet.paper])].map((p) => [p, p]) })}
             {Sel({ k: "orient", label: "Yön", options: [["landscape", "Yatay"], ["portrait", "Dikey"]] })}
             {Sel({ k: "scale", label: "Ölçek", options: SCALES.map((s) => [s, scaleLabel(s)]), parse: Number })}
             <button data-testid="plot-fit" onClick={() => upd({ scale: fitScale(doc, sheet) })} className="mt-[18px] h-7 rounded border border-[#3E485C] text-[11.5px] hover:border-[#00E5FF]">En uygun ölçek</button>

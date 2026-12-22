@@ -24,8 +24,8 @@ const DEFAULTS = { paper: "A3", orient: "landscape", projection: 1, mono: true, 
 export const sheetFrom = (doc, own) => { const s = { ...DEFAULTS, ...doc.sheet, ...own }; return { ...s, title: s.title || doc.name || "" }; };
 export const sheetOf = (doc) => { const s = sheetFrom(doc); return { ...s, scale: s.scale || fitScale(doc, s) }; };
 
-export function sheetGeom({ paper, orient }) {
-  const [a, b] = SIZES[paper] || SIZES.A3, [W, H] = orient === "portrait" ? [a, b] : [b, a];
+export function sheetGeom({ paper, orient, size }) {
+  const [a, b] = SIZES[paper] || SIZES.A3, [W, H] = paper === "Özel" && size ? size : orient === "portrait" ? [a, b] : [b, a];
   return { W, H, frame: { x: 20, y: 10, w: W - 30, h: H - 20 } };
 }
 

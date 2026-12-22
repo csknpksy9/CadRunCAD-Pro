@@ -344,7 +344,7 @@ export function mergeDefs(d, src, prefix) {
 }
 export async function blockFromFile(accept = ".ocad,.dxf,.dwg") {
   const { pickFile, readDrawing } = await import("./io"), f = await pickFile(accept);
-  return f ? { name: f.name.replace(/\.[^.]+$/, ""), file: f.name, ...asBlock(await readDrawing(f)) } : null;
+  return f ? { name: f.name.replace(/\.[^.]+$/, ""), file: f.name, ...asBlock((await readDrawing(f)).doc) } : null;
 }
 const attach = (xref) => async () => {
   try {

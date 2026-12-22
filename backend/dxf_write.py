@@ -8,7 +8,9 @@ import math
 
 import ezdxf
 from ezdxf import colors
+from ezdxf import bbox
 from ezdxf.math import Vec2
+from ezdxf.render.arrows import ARROWS as arrows
 
 APP = "OPENCAD"
 MARK = "OC_"  # prefix of blocks that hold a symbol, leader, table or title block
@@ -18,7 +20,7 @@ LTYPES = {
     "Dashed": ("DASHED", [12.7, -6.35]), "Hidden": ("HIDDEN", [6.35, -3.175]), "Center": ("CENTER", [31.75, -6.35, 6.35, -6.35]),
     "Phantom": ("PHANTOM", [31.75, -6.35, 6.35, -6.35, 6.35, -6.35]), "Dot": ("DOT", [0, -6.35]),
     "DashedSpaced": ("ACAD_ISO03W100", [12, -18]), "LongShort": ("ACAD_ISO08W100", [24, -3, 6, -3]), "DashDot": ("ACAD_ISO10W100", [12, -3, 0, -3]),
-    "DashDotDot": ("ACAD_ISO12W100", [12, -3, 0, -3, 0, -3]), "LongDashDot": ("ACAD_ISO04W100", [24, -3, 0, -3]),
+    "DashDashDot": ("ACAD_ISO11W100", [12, -3, 12, -3, 0, -3]), "DashDotDot": ("ACAD_ISO12W100", [12, -3, 0, -3, 0, -3]), "LongDashDot": ("ACAD_ISO04W100", [24, -3, 0, -3]),
 }
 FONTS = {"osifont": "isocpeur.ttf", "Liberation Sans": "arial.ttf", "Liberation Serif": "times.ttf"}
 ARROWS = {"open": "OPEN30", "tick": "ARCHTICK", "dot": "DOTSMALL", "none": "NONE"}
@@ -113,10 +115,8 @@ class Writer:
                        "dimdec": s.get("prec") if s.get("prec") is not None else 2, "dimdsep": ord(s.get("dsep") or ","), "dimzin": 0 if s.get("zeros") else 8, "dimscale": self.d["anno"],
                        "dimtih": 0, "dimtoh": 0, "dimlfac": s.get("lfac") or 1, "dimpost": f"<>{s['suf']}" if s.get("suf") else ""})
         if s.get("arrow") in ARROWS:
-            self.doc.acquire_arrow = None
-            b = ezdxf.render.arrows.ARROWS.create_block(self.doc.blocks, ARROWS[s["arrow"]]) if hasattr(ezdxf, "render") else None
-            if b:
-                st.dxf.dimblk = b
+            name = arrows.create_block(self.doc.blocks, ARROWS[s["arrow"]])
+            st.dxf.dimblk = arrows.arrow_name(name)
 
     @staticmethod
     def clean(n):
@@ -129,11 +129,8 @@ class Writer:
     def linetype(self, name):
         return None if not name or name == "BYLAYER" else "Continuous" if name == "Continuous" else self.lt.get(name)
 
-    def attribs(self, e, in_block=False):
+    def attribs(self, e):
         a = {"layer": self.clean(e.get("layer") or "0"), **color_attribs(e.get("color"))}
-        # inside a block, layer 0 follows the insert, which DXF calls BYBLOCK
-        if in_block and a["layer"] == "0" and "color" not in a:
-            a["color"] = 0
         lt = self.linetype(e.get("ltype"))
         if lt:
             a["linetype"] = lt
@@ -145,11 +142,11 @@ class Writer:
             a["invisible"] = 1
         return a
 
-    def put(self, sp, e, in_block=False):
+    def put(self, sp, e):
         fn = getattr(self, "w_" + e["type"], None)
         if not fn:
             return None
-        x = fn(sp, e, self.attribs(e, in_block))
+        x = fn(sp, e, self.attribs(e))
         if x is not None and e.get("tr"):
             x.transparency = e["tr"] / 100
         if x is not None and e.get("group"):
@@ -193,6 +190,7 @@ class Writer:
         s = sp.add_open_spline(e["cv"], e["deg"], e["kn"], a)
         if e.get("w"):
             s.weights = e["w"]
+            s.dxf.flags |= 4  # rational: the DWG converter goes by this flag
         if e.get("closed"):
             s.dxf.flags |= 1
         if e.get("own"):
@@ -210,7 +208,7 @@ class Writer:
             x = sp.add_mtext(text.replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}").replace("\n", "\\P"), {**a, "char_height": h, "insert": (e["p"][0] - s * h, e["p"][1] + c * h), "rotation": rot, "attachment_point": 1 + al, "width": wrap * 1.02, "line_spacing_factor": 0.84})
         else:
             st = self.d["styles"].get(e.get("st")) or {}
-            x = sp.add_text(text, {**a, "height": h, "rotation": rot, "insert": e["p"], "width": e.get("wf") or st.get("wf") or 1, "oblique": math.degrees(e.get("ob") or st.get("ob") or 0)})
+            x = sp.add_text(text, dxfattribs={**a, "height": h, "rotation": rot, "insert": e["p"], "width": e.get("wf") or st.get("wf") or 1, "oblique": math.degrees(e.get("ob") or st.get("ob") or 0)})
             if al:
                 x.dxf.halign, x.dxf.align_point = al, e["p"]
         own = e.get("own")
@@ -272,7 +270,7 @@ class Writer:
         self.n += 1
         b = self.doc.blocks.new(f"{MARK}{kind}{self.n}")
         for g in e["geo"]:
-            self.put(b, {**g, "layer": "0", "color": "BYLAYER"}, True)
+            self.put(b, {**g, "layer": "0", "color": "BYBLOCK"})
         x = sp.add_blockref(b.name, (0, 0), a)
         xdata(x, {"t": "own", "type": e["type"], **e["own"]})
         return x
@@ -321,6 +319,8 @@ class Writer:
             # the angle is measured counterclockwise from the first to the second point
             a1, a2, m = ang(e["p1"]), ang(e["p2"]), ang(e["off"])
             p, q = (e["p1"], e["p2"]) if (m - a1) % 360 <= (a2 - a1) % 360 else (e["p2"], e["p1"])
+            if p is not e["p1"]:
+                own = {**own, "sw": 1}
             r = sp.add_angular_dim_3p(e["off"], e["c"], p, q, **kw)
         else:
             return self.held(sp, e, a, "OLCU")
@@ -328,11 +328,13 @@ class Writer:
         r.commit()
         b = self.doc.blocks.new_anonymous_block(type_char="D")
         for g in e["geo"]:
-            self.put(b, {**g, "layer": "0", "color": "BYLAYER"}, True)
+            self.put(b, {**g, "layer": "0", "color": "BYBLOCK"})
         d.dxf.geometry = b.name
         t = [g for g in e["geo"] if g["type"] == "text"]
         if t:
             d.dxf.text_midpoint = t[0]["p"]
+        if k in ("radius", "diameter"):
+            own = {**own, "offd": [own["off"][i] - own["c"][i] for i in (0, 1)]}
         xdata(d, {"t": "dim", **{x: y for x, y in own.items() if x not in ("p1", "p2", "off", "c", "ref", "id", "layer")}, "txt": text})
         return d
 
@@ -342,11 +344,9 @@ class Writer:
 
     # ---------- layouts ----------
     def w_viewport(self, sp, e, a):
-        if e.get("on") is False:
-            return None
         clip = e.get("clip")
         v = sp.add_viewport(e["p"], (e["w"], e["h"]), e["vc"], e["h"] / e["scale"], status=2, dxfattribs=a)
-        v.dxf.flags = v.dxf.get("flags", 0) | (16384 if e.get("locked") else 0)
+        v.dxf.flags = v.dxf.get("flags", 0) | (16384 if e.get("locked") else 0) | (131072 if e.get("on") is False else 0)
         v.frozen_layers = [self.clean(n) for n in e.get("frozen") or [] if self.clean(n) in self.doc.layers]
         if clip:
             p = sp.add_lwpolyline(clip, close=True, dxfattribs=a)
@@ -392,7 +392,7 @@ class Writer:
             blk = self.doc.blocks.get(self.names[k])
             blk.base_point = (*b["base"], 0)
             for e in b["entities"]:
-                self.put(blk, e, True)
+                self.put(blk, e)
         msp = self.doc.modelspace()
         for e in self.d["entities"]:
             self.put(msp, e)
@@ -404,7 +404,7 @@ class Writer:
         x = self.doc.rootdict.add_xrecord(APP)
         s = json.dumps({**self.d["extra"], "anno": self.d["anno"], "name": self.d["name"]})
         x.reset([(1, s[i:i + 240]) for i in range(0, len(s), 240)])
-        ext = ezdxf.bbox.extents(msp, fast=True) if len(msp) < 20000 else None
+        ext = bbox.extents(msp, fast=True) if len(msp) < 20000 else None
         if ext and ext.has_data:
             msp.reset_extents(ext.extmin, ext.extmax)
             self.doc.set_modelspace_vport(max(ext.size.y, ext.size.x / 1.6) * 1.1, ext.center)

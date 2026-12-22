@@ -2,7 +2,7 @@
 import axios from "axios";
 import { register, run } from "./engine";
 import { getState, setState, subscribe, log, resetDoc, newDoc, runtime, newTab, selectable } from "./store";
-import { API, exportSolid, exportDXF, importFile, pickFile, IMPORT_ACCEPT, download, projectData, saveCloud } from "./io";
+import { API, exportSolid, exportDXF, exportDWG, importFile, pickFile, IMPORT_ACCEPT, download, projectData, saveCloud } from "./io";
 import "./commands2d";
 import "./commands3d";
 import "./commands2dx";
@@ -19,7 +19,7 @@ register("NEW", () => {
   resetDoc(newDoc());
   log("Yeni çizim oluşturuldu");
 }, { alias: ["YENI", "QNEW"] });
-register("OPEN", async () => importFile(await pickFile(".ocad,.json,.dxf,.step,.stp,.iges,.igs,.stl,.obj,.svg")), { alias: ["AC"] });
+register("OPEN", async () => importFile(await pickFile(".ocad,.json,.dwg,.dxf,.step,.stp,.iges,.igs,.stl,.obj,.svg"), true), { alias: ["AC"] });
 register("IMPORT", async () => importFile(await pickFile(IMPORT_ACCEPT)), { alias: ["IMP", "ICEAKTAR"] });
 register("SAVEAS", () => { const d = getState().doc; download(JSON.stringify(projectData()), `${d.name}.ocad`, "application/json"); log(`${d.name}.ocad indirildi`, "result"); }, { alias: ["FARKLIKAYDET"] });
 register("QSAVE", async () => {
@@ -33,6 +33,7 @@ register("PROJECTS", () => setState({ dialog: "projects" }), { alias: ["PROJELER
 register("EXPORTSTEP", () => exportSolid("step"), { alias: ["STEPOUT", "EXPORT", "STEP", "STP"] });
 register("EXPORTSTL", () => exportSolid("stl"), { alias: ["STLOUT", "STL"] });
 register("EXPORTIGES", () => exportSolid("iges"), { alias: ["IGESOUT", "IGES"] });
+register("EXPORTDWG", () => exportDWG(), { alias: ["DWGOUT", "SAVEDWG", "DWG"] });
 register("EXPORTDXF", () => exportDXF(), { alias: ["DXFOUT", "DXF", "SAVEDXF"] });
 register("NEWTAB", () => newTab(), { alias: ["YENISEKME"] });
 register("LAYER", () => setState({ dialog: "layers" }), { alias: ["LA", "KATMAN"] });

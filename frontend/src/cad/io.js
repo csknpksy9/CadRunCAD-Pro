@@ -3,8 +3,10 @@ import axios from "axios";
 import * as THREE from "three";
 import { uid } from "./geom";
 import { toDXF } from "./dxf";
+import { exportDoc } from "./exportdoc";
+import { toDoc } from "./importdoc";
 import { pack } from "./spaces";
-import { getState, setState, log, setEntities, setFeatures, runtime } from "./store";
+import { getState, setState, log, setEntities, setFeatures, resetDoc, newDoc, commit, runtime } from "./store";
 
 export const API = `${process.env.REACT_APP_BACKEND_URL || ""}/api`;
 
@@ -42,12 +44,60 @@ export async function exportSolid(fmt) {
   }
 }
 
-export function exportDXF() {
-  const { doc } = getState();
-  const { dxf, notes } = toDXF(doc);
-  download(dxf, `${safe(doc.name)}.dxf`, "application/dxf");
-  log(`${safe(doc.name)}.dxf indirildi (${doc.entities.length} nesne)`, "result");
-  notes.forEach((n) => log(`DXF uyarısı: ${n}`, "warn"));
+// ---------- drawings: .ocad, DXF (written and read on the server) and DWG (converted here from and to DXF) ----------
+function convert(bytes, toDwg) {
+  const base = `${process.env.PUBLIC_URL || ""}/dwg/`, w = new Worker(`${base}worker.js`);
+  return new Promise((res, rej) => {
+    w.onmessage = ({ data }) => (data.error ? rej(new Error(data.error)) : res(data.out));
+    w.onerror = (e) => rej(new Error(e.message || "DWG çeviricisi çalışmadı"));
+    w.postMessage({ url: new URL(`${base}opencad_dwg.wasm`, window.location.href).href, bytes, toDwg }, [bytes.buffer]);
+  }).finally(() => w.terminate());
+}
+
+// → { doc, notes }
+export async function readDrawing(file) {
+  const ext = file.name.split(".").pop().toLowerCase(), name = file.name.replace(/\.[^.]+$/, "");
+  if (ext === "ocad" || ext === "json") { const { cloudId, ...doc } = JSON.parse(await file.text()); return { doc: { ...newDoc(), ...doc }, notes: [] }; }
+  let data = file;
+  if (ext === "dwg") data = new Blob([await convert(new Uint8Array(await file.arrayBuffer()), false)]);
+  const fd = new FormData(); fd.append("file", data, "a.dxf");
+  const r = await axios.post(`${API}/dxf/import`, fd);
+  return toDoc(r.data, name);
+}
+
+export async function saveDrawing(doc, fmt) {
+  const name = `${safe(doc.name)}.${fmt}`, notes = [];
+  if (fmt === "ocad") { download(JSON.stringify({ app: "OpenCAD Pro", version: 1, ...pack(doc) }), name, "application/json"); return log(`${name} indirildi`, "result"); }
+  setState({ building: true });
+  try {
+    const r = await axios.post(`${API}/dxf/export`, exportDoc(doc, notes), { responseType: "arraybuffer" });
+    let data = new Uint8Array(r.data);
+    if (fmt === "dwg") data = await convert(data, true);
+    download(new Blob([data]), name);
+    log(`${name} indirildi (${pack(doc).entities.length} nesne)`, "result");
+  } catch (e) {
+    if (fmt === "dwg") return log(`DWG yazılamadı: ${detail(e)}`, "err");
+    // without the server the plain writer still gives a usable file
+    const r = toDXF(pack(doc));
+    download(r.dxf, name, "application/dxf");
+    log(`${name} sade biçimde indirildi, sunucuya ulaşılamadı (${detail(e)})`, "warn");
+    notes.push(...r.notes);
+  } finally { setState({ building: false }); }
+  notes.forEach((n) => log(`${fmt.toUpperCase()} uyarısı: ${n}`, "warn"));
+}
+const detail = (e) => {
+  const d = e.response?.data;
+  if (d instanceof ArrayBuffer) try { return JSON.parse(new TextDecoder().decode(d)).detail; } catch { /* not our own message */ }
+  return d?.detail || e.message;
+};
+export const exportDXF = () => saveDrawing(getState().doc, "dxf");
+export const exportDWG = () => saveDrawing(getState().doc, "dwg");
+
+export async function readImage(file) {
+  const src = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(file); });
+  const i = new Image();
+  await new Promise((res, rej) => { i.onload = res; i.onerror = () => rej(new Error("resim biçimi tanınmadı")); i.src = src; });
+  return { src, w: i.naturalWidth || 100, h: i.naturalHeight || 100 };
 }
 
 export function projectData() {
@@ -104,9 +154,9 @@ async function loadSVG(file) {
   return ents;
 }
 
-export const IMPORT_ACCEPT = ".step,.stp,.iges,.igs,.brep,.stl,.obj,.3mf,.gltf,.glb,.ply,.dxf,.svg,.ocad,.json";
+export const IMPORT_ACCEPT = ".step,.stp,.iges,.igs,.brep,.stl,.obj,.3mf,.gltf,.glb,.ply,.dwg,.dxf,.svg,.ocad,.json";
 
-export async function importFile(file) {
+export async function importFile(file, open = false) {
   if (!file) return;
   const ext = file.name.split(".").pop().toLowerCase();
   const base = file.name.replace(/\.[^.]+$/, "");
@@ -126,16 +176,19 @@ export async function importFile(file) {
       addFeature("mesh", { positions, format: ext.toUpperCase(), triangles: tris }, base);
       log(`${tris} üçgenli mesh yüklendi. STEP'e yüzey kabuğu olarak aktarılır (katı değildir).`, "warn");
       setState({ zoomFit3d: Date.now() });
-    } else if (ext === "dxf") {
-      const fd = new FormData(); fd.append("file", file);
-      const r = await axios.post(`${API}/dxf/import`, fd);
-      const known = new Set(getState().doc.layers.map((l) => l.name));
-      const newLayers = r.data.layers.filter((l) => !known.has(l.name)).map((l) => ({ ltype: "Continuous", ...l, on: true, locked: false }));
-      const ents = r.data.entities.map((e) => ({ ...e, id: uid(), color: e.color || "BYLAYER" }));
-      setState((s) => ({ doc: { ...s.doc, layers: [...s.doc.layers, ...newLayers] } }));
-      setEntities((l) => [...l, ...ents]);
+    } else if (ext === "dxf" || ext === "dwg") {
+      if (open && getState().dirty && !window.confirm("Kaydedilmemiş değişiklikler kaybolacak. Dosya açılsın mı?")) return;
+      log(`${file.name} okunuyor...`);
+      const { doc, notes } = await readDrawing(file);
+      if (open) resetDoc(doc);
+      else {
+        const { mergeDefs } = await import("./commandsDraft"), known = getState().doc.layers.length;
+        commit((d) => { const m = mergeDefs(d, doc, base); return { ...m.doc, entities: [...d.entities, ...m.fix(doc.entities)] }; });
+        log(`${getState().doc.layers.length - known} yeni katman eklendi`);
+      }
       setState({ mode: "2d", zoomFit2d: Date.now() });
-      log(`${file.name}: ${ents.length} nesne, ${newLayers.length} yeni katman içe aktarıldı`, "result");
+      log(`${file.name} ${open ? "açıldı" : "eklendi"}: ${doc.entities.length} nesne, ${Object.keys(doc.blocks).length} blok${open && doc.layouts ? `, ${doc.layouts.length} pafta` : ""}`, "result");
+      if (notes.length) log(`Aktarılamayan ya da yaklaşık aktarılan: ${notes.join(", ")}`, "warn");
     } else if (ext === "svg") {
       const ents = await loadSVG(file);
       setEntities((l) => [...l, ...ents]);
@@ -144,15 +197,14 @@ export async function importFile(file) {
     } else if (ext === "ocad" || ext === "json") {
       const data = JSON.parse(await file.text());
       if (getState().dirty && !window.confirm("Kaydedilmemiş değişiklikler kaybolacak. Dosya açılsın mı?")) return;
-      const { resetDoc } = await import("./store");
       resetDoc({ ...data, cloudId: null });
       setState({ zoomFit2d: Date.now(), zoomFit3d: Date.now() });
       log(`${file.name} açıldı`, "result");
     } else {
-      log(`Desteklenmeyen biçim: .${ext}. DWG/SLDPRT/IPT/CATPart dosyalarını önce kendi programlarında STEP'e çevirin.`, "err");
+      log(`Desteklenmeyen biçim: .${ext}. SLDPRT/IPT/CATPart dosyalarını önce kendi programlarında STEP'e çevirin.`, "err");
     }
   } catch (e) {
-    log(`İçe aktarma hatası: ${e.response?.data?.detail || e.message}`, "err");
+    log(`İçe aktarma hatası: ${detail(e)}`, "err");
   } finally {
     setState({ building: false });
   }

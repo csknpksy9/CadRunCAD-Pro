@@ -9,8 +9,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, List, Optional
 
-import ezdxf
-from ezdxf.lldxf.encoding import decode_dxf_unicode
 from dotenv import load_dotenv
 from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
@@ -21,6 +19,8 @@ from starlette.middleware.cors import CORSMiddleware
 
 import cad_engine
 import drawing
+import dxf_read
+import dxf_write
 
 try:  # launched as `backend.server` (the default)
     from backend.clerk_auth import clerk_router, require_user
@@ -104,96 +104,28 @@ async def cad_import(file: UploadFile = File(...)):
     return {"name": file.filename.rsplit(".", 1)[0], "brep": brep}
 
 
-def _aci_hex(e):
-    try:
-        if e.dxf.hasattr("true_color"):
-            return "#%06x" % e.dxf.true_color
-        c = e.dxf.color
-        if c in (0, 256):
-            return None
-        r, g, b = ezdxf.colors.aci2rgb(c)
-        return "#%02x%02x%02x" % (r, g, b)
-    except Exception:
-        return None
-
-
-def _ltype(e):
-    """Our line type for a DXF line type name, e.g. CENTER2 or ACAD_ISO02W100."""
-    n = str(e.dxf.get("linetype", "")).upper()
-    iso = {"02": "Dashed", "03": "Dashed", "04": "Center", "05": "Phantom", "07": "Dot", "08": "Center", "10": "Center"}
-    if n.startswith("ACAD_ISO"):
-        return iso.get(n[8:10], "Continuous")
-    for key, ours in (("HIDDEN", "Hidden"), ("DASHED", "Dashed"), ("CENTER", "Center"), ("DASHDOT", "Center"), ("PHANTOM", "Phantom"), ("DIVIDE", "Phantom"), ("DOT", "Dot")):
-        if n.startswith(key):
-            return ours
-    return "Continuous"
-
-
-def _dxf_entity(e, out):
-    t = e.dxftype()
-    base = {"layer": decode_dxf_unicode(e.dxf.get("layer", "0")), "color": _aci_hex(e)}
-    if str(e.dxf.get("linetype", "BYLAYER")).upper() not in ("BYLAYER", "BYBLOCK"):
-        base["ltype"] = _ltype(e)
-    if e.dxf.get("lineweight", -1) > 0:
-        base["lw"] = e.dxf.lineweight / 100
-    xy = lambda p: [round(p[0], 6), round(p[1], 6)]
-    if t == "LINE":
-        out.append({**base, "type": "line", "p1": xy(e.dxf.start), "p2": xy(e.dxf.end)})
-    elif t == "CIRCLE":
-        out.append({**base, "type": "circle", "c": xy(e.dxf.center), "r": e.dxf.radius})
-    elif t == "ARC":
-        out.append({**base, "type": "arc", "c": xy(e.dxf.center), "r": e.dxf.radius,
-                    "a0": math.radians(e.dxf.start_angle), "a1": math.radians(e.dxf.end_angle)})
-    elif t in ("LWPOLYLINE", "POLYLINE"):
-        lw = t == "LWPOLYLINE"
-        pts = [xy(p) for p in (e.get_points("xy") if lw else [v.dxf.location for v in e.vertices])]
-        bulges = [float(p[0]) for p in e.get_points("b")] if lw else [float(v.dxf.get("bulge", 0)) for v in e.vertices]
-        ent = {**base, "type": "polyline", "pts": pts, "closed": bool(e.closed if lw else e.is_closed)}
-        if any(abs(b) > 1e-9 for b in bulges):
-            ent["bulges"] = bulges
-        out.append(ent)
-    elif t == "ELLIPSE":
-        c, m = e.dxf.center, e.dxf.major_axis
-        rx = math.hypot(m[0], m[1])
-        out.append({**base, "type": "ellipse", "c": xy(c), "rx": rx, "ry": rx * e.dxf.ratio, "rot": math.atan2(m[1], m[0])})
-    elif t == "SPLINE":
-        pts = [xy(p) for p in e.flattening(0.05)]
-        out.append({**base, "type": "polyline", "pts": pts, "closed": e.closed})
-    elif t == "POINT":
-        out.append({**base, "type": "point", "p": xy(e.dxf.location)})
-    elif t in ("TEXT", "MTEXT"):
-        txt = e.dxf.text if t == "TEXT" else e.plain_text()
-        h = e.dxf.get("height", 2.5) if t == "TEXT" else e.dxf.get("char_height", 2.5)
-        out.append({**base, "type": "text", "p": xy(e.dxf.insert), "h": h, "text": decode_dxf_unicode(txt),
-                    "rot": math.radians(e.dxf.get("rotation", 0))})
-    elif t in ("INSERT", "DIMENSION"):
-        for v in e.virtual_entities():
-            _dxf_entity(v, out)
-
-
 @api_router.post("/dxf/import")
 async def dxf_import(file: UploadFile = File(...)):
     data = await file.read()
-    with tempfile.NamedTemporaryFile(suffix=".dxf") as tmp:
-        tmp.write(data)
-        tmp.flush()
-        try:
-            doc = ezdxf.readfile(tmp.name)
-        except Exception:
-            try:
-                from ezdxf import recover
-                doc, _ = recover.readfile(tmp.name)
-            except Exception as e:
-                raise HTTPException(400, f"DXF okunamadı: {e}")
-    out: List[Any] = []
-    for e in doc.modelspace():
-        try:
-            _dxf_entity(e, out)
-        except Exception:
-            continue
-    layers = [{"name": decode_dxf_unicode(l.dxf.name), "color": _aci_hex(l) or "#ffffff", "ltype": _ltype(l),
-               **({"lw": l.dxf.lineweight / 100} if l.dxf.get("lineweight", -3) > 0 else {})} for l in doc.layers]
-    return {"entities": out, "layers": layers}
+
+    def work():
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "a.dxf")
+            Path(path).write_bytes(data)
+            return dxf_read.read(path)
+    try:
+        return await run_in_threadpool(work)
+    except Exception as e:
+        raise HTTPException(400, f"DXF okunamadı: {e}")
+
+
+@api_router.post("/dxf/export")
+async def dxf_export(body: dict):
+    try:
+        return Response(await run_in_threadpool(dxf_write.write, body), media_type="application/dxf")
+    except Exception as e:
+        logging.exception("dxf export")
+        raise HTTPException(400, f"DXF yazılamadı: {type(e).__name__}: {e}")
 
 
 # ---------- projects (signed-in users only) ----------

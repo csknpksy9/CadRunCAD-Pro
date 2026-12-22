@@ -124,7 +124,7 @@ const SpaceTabs = () => {
       {layout && (
         <span className="ml-2 flex shrink-0 items-center gap-2 text-[10.5px] text-[#8C97A7]">
           <select data-testid="layout-paper-select" value={layoutSheet(doc, layout).paper} onChange={(e) => setSheet({ paper: e.target.value })} className={SMALL}>
-            {PAPERS.map((p) => <option key={p}>{p}</option>)}
+            {[...PAPERS, ...(PAPERS.includes(sheet.paper) ? [] : [sheet.paper])].map((p) => <option key={p}>{p}</option>)}
           </select>
           <button data-testid="space-paper-toggle" onClick={() => run(vp ? "PSPACE" : "MSPACE")} className="hover:text-[#00E5FF]" title="Kâğıtta çalış veya görünüm penceresinden modele gir">{vp ? "MODEL (pencere içi)" : "KÂĞIT"}</button>
           {vp && <>
