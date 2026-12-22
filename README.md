@@ -1,6 +1,6 @@
 # OpenCAD Pro
 
-Tarayıcıda çalışan, açık kaynaklı 2B çizim ve 3B katı modelleme programı. Aynı program masaüstünde de çalışır. Hedef, analiz (CAE) ve CAM bölümlerini eklemek. Analiz ve CAM henüz yoktur.
+Tarayıcıda çalışan, açık kaynaklı 2B çizim ve 3B katı modelleme programı. Aynı program masaüstünde de çalışır. CAM bölümü freze ve torna için takım yolu, simülasyon ve G-kodu üretir (Fanuc, Siemens, Mazak EIA/ISO, Heidenhain ve diğerleri). Hedef, analiz (CAE) bölümünü de eklemek.
 
 ## Kurulum
 

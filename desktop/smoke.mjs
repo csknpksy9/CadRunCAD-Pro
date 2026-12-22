@@ -71,6 +71,19 @@ try {
   await cmd("REC", "200,0", "240,30", "EXTRUDE", "10");
   await until(async () => (await text(page)).includes("12000 mm³"), "sketch and extrusion");
   check(true, "a sketch on a plane extruded to 40×30×10 (12000 mm³)");
+  await cmd("CAMSETUP", "", "CAMPLAN");
+  await until(async () => (await text(page)).includes("işlem oluşturuldu"), "CAM plan");
+  await cmd("CAMPOST");
+  const code = await until(() => page.evaluate(() => document.querySelector("[data-testid=camcode-text]")?.innerText), "CAM program");
+  check(/G43 H1 Z/.test(code) && /M30/.test(code), `CAM program written (${code.trim().split("\n").length} lines)`);
+  await page.screenshot({ path: path.join(out, "cam.png") });
+  await page.keyboard.press("Escape"); await sleep(300);
+  const surface = await page.evaluate(async () => {
+    const body = { features: [{ id: "s", type: "sphere", params: { r: 10, x: 0, y: 0, z: 0 } }], setup: { id: "a", kind: "mill" }, ops: [{ id: "o", k: "parallel", tool: "t", ae: 1, f: 500, s: 5000 }], tools: [{ id: "t", k: "ball", d: 6 }] };
+    const r = await (await fetch("/api/cam/paths", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
+    return r.ops?.o?.moves?.length || JSON.stringify(r).slice(0, 300);
+  });
+  check(surface > 100, `surface finishing path (${surface})`);
   check(external.size === 0, `no outside connections (${[...external]})`);
   await cmd("2D", "EXPORTPDF");
   await until(async () => fs.readdirSync(out).some((f) => f.endsWith(".pdf")), "PDF file");

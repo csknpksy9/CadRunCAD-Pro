@@ -1,6 +1,6 @@
 // CAM: setups, operations, tool paths, simulation and programs for the machine. What a plan is made of lives in cam.js and tbm.js.
 import axios from "axios";
-import { register, run } from "./engine";
+import { register as add, run } from "./engine";
 import { getState, setState, commit, log, subscribe } from "./store";
 import { API, download } from "./io";
 import { payload } from "./solid";
@@ -8,6 +8,8 @@ import { number, pick } from "./commandsSketch";
 import { Crib, OPS, autoValues, camOf, featureText, mapSetup, newCam, newOp, newSetup, opName, plan, postName, ready, suits, toolName } from "./cam";
 import { demands, feedForRa, turnedTo } from "./tbm";
 
+// every command of CAM opens its tab: paths and simulation are only shown there
+const register = (name, fn, o) => add(name, (api) => { if (getState().ribbon !== "cam" || getState().mode !== "3d") setState({ mode: "3d", ribbon: "cam" }); return fn(api); }, o);
 const doc = () => getState().doc, cam = () => camOf(doc());
 export const setCam = (fn) => commit((d) => ({ ...d, cam: fn(d.cam || firstCam(d)) }));
 const firstCam = (d) => newCam(Object.values(d.mats || {})[0]);
