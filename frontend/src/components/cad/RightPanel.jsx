@@ -12,6 +12,7 @@ import { dropCon } from "@/cad/commandsCon";
 import { Icon } from "./Icon";
 import { MarkList, PmiList } from "./NoteLists";
 import { FeatureProps, ModelTree, PartList } from "./FeaturePanel";
+import { StudyPanel } from "./StudyPanel";
 import { NumIn, Row, inCls } from "./PanelBits";
 import { CamPanel } from "./CamPanel";
 
@@ -115,7 +116,7 @@ const LayersQuick = () => {
 
 export const RightPanel = () => {
   const mode = useStore((s) => s.mode);
-  const selF = useStore((s) => s.selectedFeature);
+  const selF = useStore((s) => s.selectedFeature), sim = useStore((s) => s.ribbon === "sim" || !!s.sim.view), studied = useStore((s) => !!s.doc.studies?.length);
   const features = useStore((s) => s.doc.features), parts = useStore((s) => s.doc.parts);
   const cam = useStore((s) => s.ribbon === "cam" && s.mode === "3d");
   const [collapsed, setCollapsed] = useState(false);
@@ -129,7 +130,9 @@ export const RightPanel = () => {
       </div>
       <div className="flex-1 overflow-y-auto">
         {cam && <CamPanel />}
+        {mode === "3d" && sim && <><H>Analiz</H><StudyPanel /></>}
         {mode === "3d" && !f ? null : mode === "3d" ? <><H>Özellik: {f.name}</H><FeatureProps f={f} /></> : <><H>Seçili nesne</H><EntityProps /></>}
+        {mode === "3d" && !sim && studied && !f && <><H>Analiz</H><StudyPanel /></>}
         <H>Model Ağacı ({features.length})</H>
         <ModelTree />
         {parts && Object.keys(parts).length > 0 && <><H>Parçalar</H><PartList /></>}

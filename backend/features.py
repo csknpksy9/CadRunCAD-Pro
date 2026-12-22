@@ -23,6 +23,7 @@ import folding
 import lettering
 import members
 import molds
+import prepare
 import shapes
 import shaping
 import sheet
@@ -1077,6 +1078,7 @@ MAKERS = {
     "member": members.make_member, "endcap": members.make_endcap, "gusset": members.make_gusset,
     "ruled": surfaces.make_ruled, "midsurf": surfaces.make_midsurf, "replace": surfaces.make_replace, "mold": molds.make_mold, "core": molds.make_core, "subs": members.make_subs, "baseplate": members.make_baseplate, "dome": shapes.make_dome, "wrap": shapes.make_wrap, "thread": shapes.make_thread, "splitline": shapes.make_splitline, "flex": shapes.make_flex,
     "fillpat": shapes.make_fillpat, "delbody": shapes.make_delbody, "boss": shapes.make_boss, "lip": shapes.make_lip, "axis": shapes.make_axis,
+    "splitface": lambda st, fid, p: prepare.make_splitface(st, fid, p, faces_by_body(st, p.get("refs") or [])),
     "component": assembly.make_component, "mate": assembly.make_mate,
 }
 

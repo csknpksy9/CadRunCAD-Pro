@@ -3,7 +3,7 @@ import { register, run } from "./engine";
 import { getState, setState, commit, setEntities, log } from "./store";
 import { fmt, uid } from "./geom";
 import { addFeature } from "./commands3d";
-import { MATERIALS } from "./featuredefs";
+import { densityOf } from "./materials";
 import { isGuide, sketchData } from "./solid";
 import { sketchOf } from "./spaces";
 import { areaOf, asShapes, centred, curvesOfProf, keepProfile, library, linesOf, mirrored, profName } from "./profiles";
@@ -140,17 +140,17 @@ register("GUSSET", function* () {
 
 // ---------- cut list ----------
 // Members alike in section, length and ends counted together: [{ name, l, a0, a1, n, mass }]; mass in g of all, when known
-export function cutRows(bodies, mats = {}) {
+export function cutRows(bodies, mats = {}, d = null) {
   const rows = new Map();
   for (const b of bodies) if (b.cut) {
-    const [a0, a1] = [b.cut.a0, b.cut.a1].map((a) => Math.round(a * 10) / 10).sort((x, y) => y - x), l = Math.round(b.cut.l * 10) / 10, k = [b.cut.name, l, a0, a1].join("|"), q = rows.get(k) || { name: b.cut.name, l, a0, a1, n: 0, mass: 0 }, m = MATERIALS[mats[b.src] || mats[String(b.src || b.id).split(".")[0]]];
+    const [a0, a1] = [b.cut.a0, b.cut.a1].map((a) => Math.round(a * 10) / 10).sort((x, y) => y - x), l = Math.round(b.cut.l * 10) / 10, k = [b.cut.name, l, a0, a1].join("|"), q = rows.get(k) || { name: b.cut.name, l, a0, a1, n: 0, mass: 0 }, m = densityOf(d, mats[b.src] || mats[String(b.src || b.id).split(".")[0]]);
     q.n++; q.mass = m == null || q.mass == null ? null : q.mass + (b.volume * m) / 1000;
     rows.set(k, q);
   }
   return [...rows.values()].sort((p, q) => p.name.localeCompare(q.name, "tr", { numeric: true }) || q.l - p.l);
 }
 register("CUTLIST", function* () {
-  const L = cutRows(getState().bodies, doc().mats);
+  const L = cutRows(getState().bodies, doc().mats, doc());
   if (!L.length) return log("Modelde profil yok. PROFIL ile ekleyin", "warn");
   const ends = (r) => (r.a0 || r.a1 ? `${fmt(r.a0, 1)}° / ${fmt(r.a1, 1)}°` : "düz");
   L.forEach((r, i) => log(`${i + 1}. ${r.name}: ${r.n} adet, boy ${fmt(r.l, 1)} mm, uçlar ${ends(r)}`, "result"));

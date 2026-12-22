@@ -41,6 +41,7 @@ let state = {
   snapOnce: null, angleLock: null, removing: false,
   bodies: [], buildErrors: [], building: false, frames: {}, owners: {}, pick3d: [], before3d: null, hover3d: null, ghost: null, showPlanes: true, paths: {}, axes: {}, cells: null, drag3d: null, section: null, analysis: null, live: null, built: null, explode: 0, mates: {}, freedom: null, inserting: null, profSet: { prof: { k: "SHS", s: "40x40x3" }, angle: 0, at: "c", corner: "miter", mirror: 0 }, profFor: null,
   camRes: {}, camSel: null, camFound: {}, camBusy: false, camShow: { paths: true, rapid: true, stock: true }, camSim: null, camInfo: null, camTbm: null, camCode: null,
+  sim: { active: null, item: null, jobs: {}, results: {}, failed: {}, view: null, probes: [], cut: null, pickFor: null }, checked: null, // analyses: what is shown and what runs; the studies themselves are in doc.studies
   log: [{ t: "OpenCAD Pro hazır. Komut yazın veya menüden seçin (YARDIM için ?).", k: "info" }],
   prompt: null,
   activeCmd: null,
@@ -129,7 +130,7 @@ export function redo() {
 }
 export function resetDoc(doc) {
   past.length = 0; future.length = 0;
-  setState({ doc: { ...newDoc(), ...doc }, selection: [], selectedFeature: null, selectedBody: null, pick3d: [], ghost: null, dirty: false, opened: uid("d") });
+  setState({ doc: { ...newDoc(), ...doc }, selection: [], selectedFeature: null, selectedBody: null, pick3d: [], ghost: null, dirty: false, opened: uid("d"), sim: { ...state.sim, active: null, item: null, view: null, probes: [], cut: null } });
 }
 
 export function log(t, k = "info") {
@@ -178,7 +179,7 @@ export function switchTab(id) {
   parked[state.activeTab] = { doc: state.doc, past: [...past], future: [...future] };
   const p = parked[id] || { doc: newDoc(), past: [], future: [] };
   past.length = 0; future.length = 0; past.push(...p.past); future.push(...p.future);
-  setState({ doc: p.doc, activeTab: id, selection: [], pick3d: [], selectedFeature: null, ghost: null, tabs: state.tabs.map((t) => (t.id === state.activeTab ? { ...t, name: state.doc.name } : t)), zoomFit2d: Date.now(), opened: id });
+  setState({ doc: p.doc, activeTab: id, selection: [], pick3d: [], selectedFeature: null, ghost: null, tabs: state.tabs.map((t) => (t.id === state.activeTab ? { ...t, name: state.doc.name } : t)), zoomFit2d: Date.now(), opened: id, sim: { ...state.sim, active: null, item: null, view: null, probes: [], cut: null } });
 }
 export const tabDoc = (id) => (id === state.activeTab ? state.doc : parked[id]?.doc);
 export function newTab() {

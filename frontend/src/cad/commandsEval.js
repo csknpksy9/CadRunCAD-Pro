@@ -5,7 +5,7 @@ import { getState, setState, commit, log, subscribe } from "./store";
 import { fmt, uid } from "./geom";
 import { API } from "./io";
 import { LOOKS, share } from "./analysis";
-import { MATERIALS } from "./featuredefs";
+import { densityOf } from "./materials";
 import { payload } from "./solid";
 import { choices, nowOf, withValue } from "./configs";
 import { number, pick } from "./commandsSketch";
@@ -109,9 +109,9 @@ register("SYMMETRYCHECK", function* () {
 }, { alias: ["SIMETRIDENETLE"], mode: "3d" });
 const g = (v) => (v >= 1000 ? `${fmt(v / 1000, 4)} kg` : `${fmt(v, 3)} g`);
 register("MASSPROP", async () => {
-  const B = getState().bodies.filter((b) => b.solid), mats = doc().mats || {}, own = [...new Set(B.map((b) => MATERIALS[mats[b.src]]))], one = own.length === 1 && own[0];
+  const B = getState().bodies.filter((b) => b.solid), mats = doc().mats || {}, own = [...new Set(B.map((b) => densityOf(doc(), mats[b.src])))], one = own.length === 1 && own[0];
   if (!B.length) return log("Modelde dolu gövde yok", "err");
-  const sel = getState().selectedBody && B.find((b) => b.id === getState().selectedBody), L = sel ? [sel] : B, rho = (sel ? MATERIALS[mats[sel.src]] : one) || 1;
+  const sel = getState().selectedBody && B.find((b) => b.id === getState().selectedBody), L = sel ? [sel] : B, rho = (sel ? densityOf(doc(), mats[sel.src]) : one) || 1;
   const d = await ask("inertia", { density: rho, bodies: L.map((b) => b.id) });
   if (!d) return;
   const V = L.reduce((s, b) => s + b.volume, 0), A = L.reduce((s, b) => s + b.area, 0), box = [0, 1, 2].map((i) => Math.max(...L.map((b) => b.bbox[i + 3])) - Math.min(...L.map((b) => b.bbox[i])));
@@ -170,8 +170,8 @@ async function study(name, values) {
     const { doc: d, error } = withValue(d0, name, String(v));
     if (error) { rows.push({ text: `${name} = ${v}: ${error}`, bad: true }); continue; }
     try {
-      const { data } = await axios.post(`${API}/cad/build`, { features: payload(d) }), B = data.bodies.filter((b) => b.solid), V = B.reduce((s, b) => s + b.volume, 0), known = B.length && B.every((b) => MATERIALS[d.mats?.[b.src]]);
-      const m = known && B.reduce((s, b) => s + (b.volume * MATERIALS[d.mats[b.src]]) / 1000, 0), box = B.length ? [0, 1, 2].map((i) => fmt(Math.max(...B.map((b) => b.bbox[i + 3])) - Math.min(...B.map((b) => b.bbox[i])), 1)).join(" × ") : "";
+      const { data } = await axios.post(`${API}/cad/build`, { features: payload(d) }), B = data.bodies.filter((b) => b.solid), V = B.reduce((s, b) => s + b.volume, 0), known = B.length && B.every((b) => densityOf(d, d.mats?.[b.src]));
+      const m = known && B.reduce((s, b) => s + (b.volume * densityOf(d, d.mats[b.src])) / 1000, 0), box = B.length ? [0, 1, 2].map((i) => fmt(Math.max(...B.map((b) => b.bbox[i + 3])) - Math.min(...B.map((b) => b.bbox[i])), 1)).join(" × ") : "";
       rows.push({ V, value: [name, v], bad: data.errors.length > 0, text: `${name} = ${v}: hacim ${fmt(V, 1)} mm³${known ? `, kütle ${g(m)}` : ""}, ölçü ${box}${data.errors.length ? `, ${data.errors.length} özellik oluşmadı` : ""}` });
     } catch (e) { return log(`Tasarım çalışması durdu: ${e.message}`, "err"); }
   }
@@ -186,7 +186,7 @@ export function sensed(k, bodies, mats = {}) {
   const B = bodies.filter((b) => b.solid), i = "xyz".indexOf(k);
   if (!B.length) return null;
   if (k === "volume") return B.reduce((s, b) => s + b.volume, 0);
-  if (k === "mass") return B.every((b) => MATERIALS[mats[b.src]]) ? B.reduce((s, b) => s + (b.volume * MATERIALS[mats[b.src]]) / 1000, 0) : null;
+  if (k === "mass") return B.every((b) => densityOf(doc(), mats[b.src])) ? B.reduce((s, b) => s + (b.volume * densityOf(doc(), mats[b.src])) / 1000, 0) : null;
   return Math.max(...B.map((b) => b.bbox[i + 3])) - Math.min(...B.map((b) => b.bbox[i]));
 }
 const over = (q, v) => v != null && (q.op === ">" ? v > q.v : v < q.v);
