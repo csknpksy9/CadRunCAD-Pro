@@ -18,6 +18,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.cors import CORSMiddleware
 
 import cad_engine
+import cam.job as cam
 import drawing
 import dxf_read
 import dxf_write
@@ -123,6 +124,39 @@ class ClashIn(FeaturesIn):
 @api_router.post("/cad/clashes")
 async def cad_clashes(body: ClashIn):
     return await run_in_threadpool(cad_engine.clashes, body.features, body.clearance)
+
+
+class CamIn(FeaturesIn):
+    setup: dict
+    ops: List[dict] = []
+    tools: List[dict] = []
+
+
+class ProgramIn(FeaturesIn):
+    cam: dict
+    setups: List[dict]
+
+
+async def cam_answer(work, *a):
+    try:
+        return await run_in_threadpool(work, *a)
+    except (ValueError, KeyError) as e:
+        raise HTTPException(400, str(e))
+
+
+@api_router.post("/cam/features")
+async def cam_features(body: CamIn):
+    return await cam_answer(cam.recognise, body.features, body.setup)
+
+
+@api_router.post("/cam/paths")
+async def cam_paths(body: CamIn):
+    return await cam_answer(cam.compute, body.features, body.setup, body.ops, body.tools)
+
+
+@api_router.post("/cam/program")
+async def cam_program(body: ProgramIn):
+    return await cam_answer(cam.program, body.features, body.cam, body.setups)
 
 
 @api_router.post("/cad/export/{fmt}")

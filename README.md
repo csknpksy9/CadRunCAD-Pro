@@ -50,6 +50,7 @@ cd backend && ../.venv/bin/python -m pytest     # sunucu 8001 portunda açıkken
 
 - `frontend/src/cad`: çizim çekirdeği, komutlar, dosya okuma ve yazma
 - `backend`: OpenCASCADE ile katı model, STEP/IGES/DXF okuma, 3B modelden 2B görünüş ve kesit çıkarma
+- `backend/cam`: takım yolları (freze, torna) ve kumandaların G-kodu çıktısı
 - `dwg`: DWG dosyalarını DXF'e ve geri çeviren Rust kodu, derlenmişi `frontend/public/dwg` içinde
 - `desktop`: masaüstü penceresi, kurulum dosyası ve paket denemesi
 - `backend/native`: dondurulmuş, ayrı C++/Qt denemesi
@@ -65,4 +66,5 @@ Programla birlikte gelen başkalarına ait parçalar kendi lisanslarıyla dağı
 | [acadrust](https://crates.io/crates/acadrust) | DWG okuma ve yazma | MPL-2.0 |
 | [ACadSharp](https://github.com/DomCR/ACadSharp) | acadrust'ın dayandığı DWG kodu | MIT |
 | [ezdxf](https://github.com/mozman/ezdxf) | DXF okuma ve yazma, tarama desenleri | MIT |
+| [Shapely](https://github.com/shapely/shapely) (GEOS ile) | CAM: düzlemde ofset ve birleştirme | BSD-3-Clause (GEOS: LGPL-2.1) |
 | [Liberation](https://github.com/liberationfonts/liberation-fonts) yazı tipleri | metin stilleri | SIL OFL 1.1 |

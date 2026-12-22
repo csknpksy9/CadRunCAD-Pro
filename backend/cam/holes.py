@@ -1,0 +1,189 @@
+"""Finds what there is to machine: holes, floors of pockets and steps, the outline, freeform surfaces."""
+import math
+
+import numpy as np
+from OCP.BRepAdaptor import BRepAdaptor_Surface
+from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane
+
+from kernel import mesh as picture
+
+from .geom import Point, grow, polys, union
+
+
+def rounds(job):
+    """Round faces along the tool axis: [{k, x, y, z0, z1, r0, r1, hollow, whole}] (r0 at the lower end)"""
+    if job.rounds is not None:
+        return job.rounds
+    M, T, out = job.mesh, job.mesh.T, []
+    for k, (_, f, _names) in enumerate(M.faces):
+        s = BRepAdaptor_Surface(f)
+        t = s.GetType()
+        if t not in (GeomAbs_Cylinder, GeomAbs_Cone):
+            continue
+        ax = (s.Cylinder() if t == GeomAbs_Cylinder else s.Cone()).Axis()
+        d = T[:, :3] @ np.array([ax.Direction().X(), ax.Direction().Y(), ax.Direction().Z()])
+        if abs(d[2]) < 1 - 1e-7:
+            continue
+        o = T[:, :3] @ np.array([ax.Location().X(), ax.Location().Y(), ax.Location().Z()]) + T[:, 3]
+        m = M.own == k
+        V = M.tris[m]
+        if not len(V):
+            continue
+        c = V.mean(1) - o
+        hollow = bool(((c[:, 0] * M.n[m][:, 0] + c[:, 1] * M.n[m][:, 1]).sum()) < 0)
+        P = V.reshape(-1, 3)
+        r = np.hypot(P[:, 0] - o[0], P[:, 1] - o[1])
+        lo, hi = P[:, 2].min(), P[:, 2].max()
+        area = (np.linalg.norm(np.cross(V[:, 1] - V[:, 0], V[:, 2] - V[:, 0]), axis=1) / 2).sum()
+        r0, r1 = float(r[P[:, 2] < lo + 1e-4].max()), float(r[P[:, 2] > hi - 1e-4].max())
+        full = math.pi * (r0 + r1) * math.hypot(hi - lo, r1 - r0)
+        out.append({"k": k, "x": float(o[0]), "y": float(o[1]), "z0": float(lo), "z1": float(hi), "r0": r0, "r1": r1, "hollow": hollow, "part": float(area / full) if full else 0})
+    job.rounds = out
+    return out
+
+
+def find(job):
+    """Holes along the tool axis that can be reached from above."""
+    if job.found is not None:
+        return job.found
+    groups = []
+    for q in rounds(job):
+        if not q["hollow"]:
+            continue
+        for g in groups:
+            if math.hypot(g[0]["x"] - q["x"], g[0]["y"] - q["y"]) < 1e-3:
+                g.append(q)
+                break
+        else:
+            groups.append([q])
+    out, M = [], job.mesh
+    for g in groups:
+        # half cylinders that belong together become one step
+        steps = {}
+        for q in g:
+            s = steps.setdefault((round(q["z0"], 3), round(q["z1"], 3), round(q["r0"], 3), round(q["r1"], 3)), {**q, "ks": [], "part": 0.0})
+            s["ks"].append(q["k"])
+            s["part"] += q["part"]
+        L = sorted((s for s in steps.values() if s["part"] > 0.6), key=lambda s: -s["z1"])
+        cyl = [s for s in L if abs(s["r0"] - s["r1"]) < 1e-4]
+        # taps and long holes come in several pieces of the same size
+        runs = []
+        for s in cyl:
+            if runs and abs(runs[-1]["r0"] - s["r0"]) < 1e-3 and s["z1"] > runs[-1]["z0"] - max(2.0, 4 * s["r0"]) and not any(s["z1"] - 1e-4 <= c["z0"] and c["z1"] <= runs[-1]["z0"] + 1e-4 for c in L if c not in cyl):
+                runs[-1] = {**runs[-1], "z0": s["z0"], "ks": runs[-1]["ks"] + s["ks"]}
+            else:
+                runs.append(dict(s))
+        if not runs:
+            continue
+        x, y = runs[0]["x"], runs[0]["y"]
+        low = runs[-1]
+        through = not M.shadow(M.lo[2] - 1).covers(Point(x, y))
+        above = M.shadow(low["z1"] + 0.01)
+        if above.intersects(Point(x, y).buffer(max(0.05, low["r0"] * 0.9))) and not above.is_empty:
+            continue  # covered: from another side
+        tip = max((s["z1"] - s["z0"] for s in L if s["r0"] < 1e-3 and s["z1"] < low["z0"] + 1e-3), default=0.0)
+        faces = [k for s in runs for k in s["ks"]] + [k for s in L if s not in cyl for k in s["ks"]]
+        h = {"x": x, "y": y, "d": round(2 * low["r0"], 4), "top": max(s["z1"] for s in L), "bot": low["z0"], "through": through, "tip": tip, "faces": faces, "steps": [{"d": round(2 * s["r0"], 4), "top": s["z1"], "bot": s["z0"]} for s in runs]}
+        sink = [s for s in L if s not in cyl and s["r1"] > s["r0"] + 1e-3 and s["r0"] > 1e-3]
+        if sink:
+            s = sink[0]
+            h["sink"] = {"d": round(2 * s["r1"], 4), "ang": round(math.degrees(2 * math.atan2(s["r1"] - s["r0"], s["z1"] - s["z0"])), 2), "top": s["z1"]}
+        floors = [k for k, z in M.flats() for s in runs if abs(z - s["z0"]) < 1e-3 and centred(M, k, x, y, s["r0"])]
+        h["floors"] = floors
+        out.append(h)
+    job.found = out
+    return out
+
+
+def centred(M, k, x, y, r):
+    lo, hi = M.span(k)
+    return abs((lo[0] + hi[0]) / 2 - x) < 1e-2 and abs((lo[1] + hi[1]) / 2 - y) < 1e-2 and hi[0] - lo[0] <= 2 * r + 0.02
+
+
+def refs(job):
+    """The lasting name of every face of the mesh, as the screen uses it."""
+    if job.names is None:
+        rows = []
+        for b in job.bodies.values():
+            rows += [{q: f[q] for q in ("f", "i", "n", "p")} for f in picture(b)["faces"]]
+        job.names = rows if len(rows) == len(job.mesh.faces) else [None] * len(job.mesh.faces)
+    return job.names
+
+
+def features(job):
+    """What can be machined from this side, as rows for the screen."""
+    M, R, out = job.mesh, refs(job), []
+    zt, stock = job.part_top, job.stock
+    H = find(job)
+    if job.top > zt + 1e-3:
+        out.append({"k": "top", "z": zt, "h": job.top - zt})
+    taken = {k for h in H for k in h["floors"]}
+    for h in H:
+        own = [R[k] for k in h["faces"] if R[k]]
+        main = max(h["steps"], key=lambda s: s["d"])
+        out.append({"k": "hole", "d": h["d"], "depth": h["top"] - h["bot"], "top": h["top"], "bot": h["bot"], "through": h["through"], "x": h["x"], "y": h["y"], "refs": own,
+                    "sink": h.get("sink"), "bore": {"d": main["d"], "depth": main["top"] - main["bot"], "bot": main["bot"], "refs": [R[k] for k in h["faces"] if abs(M.span(k)[0][2] - main["bot"]) < 1e-3 and R[k]], "floors": [R[k] for k in h["floors"] if abs(M.span(k)[0][2] - main["bot"]) < 1e-3 and R[k]]} if main["d"] > h["d"] + 1e-3 else None})
+    by = {}
+    for k, z in M.flats():
+        if k not in taken and z < zt - 1e-3 and z > M.lo[2] + 1e-3:
+            by.setdefault(round(z, 3), []).append(k)
+    for z, ks in sorted(by.items(), reverse=True):
+        above = M.shadow(z + 2e-3)
+        for g in polys(grow(union([M.region([k]) for k in ks]), 1e-3)):
+            own = [k for k in ks if M.region([k]).intersects(g)]
+            room = g.difference(above)
+            if room.area < 1e-2:
+                continue
+            free = stock.difference(above)
+            place = next((q for q in polys(free) if q.intersects(g.representative_point())), None)
+            opened = place is None or place.touches(stock.boundary) or place.boundary.intersection(stock.boundary.buffer(1e-3)).length > 0.01
+            out.append({"k": "step" if opened else "pocket", "z": z, "h": zt - z, "room": width(room), "corner": corner(job, z, g), "refs": [R[k] for k in own if R[k]]})
+    if not stock.is_empty and grow(stock, -1e-2).difference(M.shadow(M.lo[2] - 1)).area > 1e-2:
+        out.append({"k": "outline", "z": float(M.lo[2]), "h": zt - float(M.lo[2])})
+    free = freeform(job)
+    if free:
+        out.append({"k": "surface", "refs": [R[k] for k in free if R[k]], "small": small(job, free)})
+    return out
+
+
+def width(g):
+    """The diameter of the largest circle that fits in."""
+    lo, hi = 0.0, math.sqrt(max(g.area, 1e-9) / math.pi) + 1e-3
+    for _ in range(18):
+        m = (lo + hi) / 2
+        lo, hi = (lo, m) if g.buffer(-m).is_empty else (m, hi)
+    return round(2 * lo, 3)
+
+
+def corner(job, z, g):
+    """The smallest inner corner radius of the walls around a floor; 0: a sharp one."""
+    near, r = grow(g, 0.05), None
+    for q in rounds(job):
+        if q["hollow"] and q["part"] < 0.6 and abs(q["r0"] - q["r1"]) < 1e-4 and q["z1"] > z + 1e-3 and q["z0"] < z + q["r0"] and near.intersects(job.mesh.region_line(q["k"])):
+            r = q["r0"] if r is None else min(r, q["r0"])
+    return r and round(r, 3)
+
+
+def freeform(job):
+    """Faces seen from above that are neither flat across the axis nor walls, holes, or bevels of holes."""
+    M, own = job.mesh, {k for h in find(job) for k in h["faces"]}
+    out = []
+    for k in np.unique(M.own):
+        nz = M.n[M.own == k][:, 2]
+        if nz.max() > 1e-3 and nz.min() < 1 - 1e-6 and int(k) not in own:
+            f = M.faces[int(k)][1]
+            if BRepAdaptor_Surface(f).GetType() == GeomAbs_Plane or nz.max() > 1e-3:
+                out.append(int(k))
+    return out
+
+
+def small(job, ks):
+    """The smallest hollow radius among freeform faces, for choosing a ball tool; None when none is known."""
+    r = None
+    for k in ks:
+        s = BRepAdaptor_Surface(job.mesh.faces[k][1])
+        t = s.GetType().name
+        v = s.Cylinder().Radius() if "Cylinder" in t else s.Sphere().Radius() if "Sphere" in t else s.Torus().MinorRadius() if "Torus" in t else None
+        if v:
+            r = v if r is None else min(r, v)
+    return r and round(float(r), 3)

@@ -1,0 +1,263 @@
+"""One setup of a part on a machine, its operations, and what the server answers."""
+import hashlib
+import json
+import logging
+import math
+from collections import OrderedDict
+
+import cadquery as cq
+import numpy as np
+import shapely
+
+import cad_engine
+from features import curve_edge
+from kernel import Frame
+
+from . import holes, post
+from .geom import EMPTY, LineString, Mesh, edge_points, lines, polys, union
+from .mill import Mill, num
+from .path import arc_length, arc_points
+from .turn import Turn, profile
+
+
+class Job:
+    """A setup: axes, raw stock, and the part in the coordinates of the program."""
+
+    def __init__(self, st, setup):
+        self.st, self.setup = st, setup
+        self.kind = setup.get("kind") or "mill"
+        solid = {k: b for k, b in st.bodies.items() if b.cq().Solids()}
+        want = [st.real(b) for b in setup.get("bodies") or []]
+        self.bodies = {k: solid[k] for k in want if k in solid} if want else solid
+        if not self.bodies:
+            raise ValueError("İşlenecek katı gövde yok" if not want else "Seçilen gövde artık modelde yok")
+        self.rounds = self.found = self.names = self._prof = None
+        self.frame = self.axes()
+        self.mesh = Mesh(self.bodies, self.matrix(self.frame))
+        self.place()
+
+    def axes(self):
+        """The axes of the setup before its origin is set: z out of the part towards the spindle."""
+        s = self.setup
+        d = s.get("dir") or {"std": "XY"}
+        if self.kind == "turn":
+            o, n = self.st.axis(d if not d.get("std") else {"axis": {"XY": "Z", "XZ": "Y", "YZ": "X"}[d["std"]]})
+            n = n * (-1 if s.get("flip") else 1)
+            return Frame(o.toTuple(), n.toTuple())
+        if d.get("std") or d.get("plane") or d.get("f"):
+            try:
+                f = self.st.frame(d)
+            except ValueError:
+                o, n = self.st.axis(d)
+                f = Frame(o.toTuple(), n.toTuple())
+        else:
+            o, n = self.st.axis(d)
+            f = Frame(o.toTuple(), n.toTuple())
+        if s.get("flip"):
+            f = Frame(f.o.toTuple(), (f.n * -1).toTuple(), f.x)
+        a = math.radians(num(s, "rot"))
+        return Frame(f.o.toTuple(), f.n.toTuple(), f.x * math.cos(a) + f.y * math.sin(a)) if a else f
+
+    @staticmethod
+    def matrix(f):
+        R = np.array([f.x.toTuple(), f.y.toTuple(), f.n.toTuple()])
+        return np.c_[R, -R @ np.array(f.o.toTuple())]
+
+    def place(self):
+        """The raw stock around the part, and the origin of the program on it."""
+        s, M = self.setup, self.mesh
+        q = s.get("stock") or {}
+        k = q.get("k") or ("cyl" if self.kind == "turn" else "box")
+        lo, hi = M.lo.copy(), M.hi.copy()
+        side, top, low = num(q, "side", 2), num(q, "top", 1), num(q, "low", 0)
+        z0, z1 = lo[2] - low, hi[2] + top
+        if k == "body":
+            b = self.st.bodies.get(self.st.real(q.get("body")))
+            if b is None:
+                raise ValueError("Ham parça olarak bir gövde seçin")
+            raw = Mesh({"stock": b}, M.T)
+            shape, z0, z1 = union([shapely.Polygon(p.exterior) for p in polys(raw.shadow(raw.lo[2] - 1))]), raw.lo[2], raw.hi[2]
+            box = (*raw.lo[:2], *raw.hi[:2])
+        elif k == "cyl":
+            if self.kind == "turn":
+                c, r = (0.0, 0.0), float(np.hypot(M.tris[:, :, 0], M.tris[:, :, 1]).max()) + side
+            else:
+                c = tuple((lo[:2] + hi[:2]) / 2)
+                P = M.tris.reshape(-1, 3)[:, :2]
+                r = float(np.hypot(P[:, 0] - c[0], P[:, 1] - c[1]).max()) + side
+            r = num(q, "d") / 2 or r
+            shape, box = shapely.Point(c).buffer(r, quad_segs=48), (c[0] - r, c[1] - r, c[0] + r, c[1] + r)
+        else:
+            box = (lo[0] - side, lo[1] - side, hi[0] + side, hi[1] + side)
+            if num(q, "x") > 0 and num(q, "y") > 0:
+                c, w, h = (lo[:2] + hi[:2]) / 2, num(q, "x") / 2, num(q, "y") / 2
+                box = (c[0] - w, c[1] - h, c[0] + w, c[1] + h)
+            shape = shapely.box(*box)
+        # the origin: a point of the stock (or of the model), then a shift
+        o, org = np.zeros(3), s.get("org") or {}
+        if not org.get("model"):
+            i, j = int(num(org, "x", 0 if self.kind == "turn" else -1)), int(num(org, "y", 0 if self.kind == "turn" else -1))
+            if self.kind != "turn":
+                o[0], o[1] = [box[0], (box[0] + box[2]) / 2, box[2]][i + 1], [box[1], (box[1] + box[3]) / 2, box[3]][j + 1]
+            o[2] = {"stock": z1, "part": hi[2], "bottom": z0, "partlow": lo[2]}[org.get("z") or ("part" if self.kind == "turn" else "stock")]
+        o += [num(org, "dx"), num(org, "dy"), num(org, "dz")]
+        T = M.T.copy()
+        T[:, 3] -= o
+        M.T, M.tris, M.lo, M.hi = T, M.tris - o, M.lo - o, M.hi - o
+        self.frame = Frame(self.frame.at(*o).toTuple(), self.frame.n.toTuple(), self.frame.x)
+        self.stock = shapely.affinity.translate(shape, -o[0], -o[1])
+        self.box = [box[0] - o[0], box[1] - o[1], z0 - o[2], box[2] - o[0], box[3] - o[1], z1 - o[2]]
+        self.bottom, self.top = z0 - o[2], z1 - o[2]
+        self.part_bottom, self.part_top = float(M.lo[2]), float(M.hi[2])
+        self.top_now, self.clear = self.top, self.top + num(s, "clear", 10)
+        M.region_line = lambda k: union([LineString(t[[0, 1, 2, 0], :2]) for t in M.tris[M.own == k]])
+        self.avoid = union([q for sid in s.get("avoid") or [] for q in polys(shapely.polygonize([LineString(c[:, :2]) for c in self.sketch_lines(sid)]))]) if s.get("avoid") else EMPTY
+
+    def turned(self):
+        if self._prof is None:
+            self._prof = profile(self)
+        return self._prof
+
+    # ---------- sketches ----------
+    def sketch_lines(self, sid):
+        sk = self.st.sketch(sid)
+        f = sk["frame"]
+        T = np.array([[*q] for q in zip(f.x.toTuple(), f.y.toTuple(), f.n.toTuple(), f.o.toTuple())], float)
+        W = np.vstack([T, [0, 0, 0, 1]])
+        return [edge_points(curve_edge(c).wrapped, self.mesh.T @ W) for c in sk["curves"]]
+
+    def sketch_points(self, sids):
+        out = []
+        for sid in sids:
+            sk = self.st.sketch(sid)
+            L = [q["p"] for q in sk.get("points") or []] or [c["c"] for c in sk["curves"] if c["t"] == "circle"]
+            out += [tuple(self.mesh.put(np.array([sk["frame"].at(*p).toTuple()]))[0]) for p in L]
+        return out
+
+    def json(self):
+        lin = lambda g: [[round(v, 4) for p in q.coords for v in p[:2]] for q in lines(shapely.boundary(g))]  # noqa: E731
+        return {"frame": self.frame.json(), "box": [round(float(v), 4) + 0.0 for v in self.box], "outline": lin(self.stock), "part": [round(float(v), 4) + 0.0 for v in (*self.mesh.lo, *self.mesh.hi)], "clear": round(self.clear, 4), "avoid": lin(self.avoid)}
+
+
+# ---------- answers to the server ----------
+
+_jobs, _paths = OrderedDict(), OrderedDict()
+
+
+def keep(box, key, make, most):
+    if key in box:
+        box.move_to_end(key)
+        return box[key]
+    v = box[key] = make()
+    while len(box) > most:
+        box.popitem(last=False)
+    return v
+
+
+def text(*a):
+    return hashlib.sha1(json.dumps(a, sort_keys=True).encode()).hexdigest()
+
+
+SETUP = ("kind", "bodies", "dir", "flip", "rot", "stock", "org", "clear", "avoid")
+
+
+def job_of(feats, setup):
+    key = text([[f["id"], f["type"], f.get("params", {}), bool(f.get("suppressed"))] for f in feats], {k: setup.get(k) for k in SETUP})
+    return key, keep(_jobs, key, lambda: Job(cad_engine.build_state(feats), setup), 6)
+
+
+def one(key, job, op, tool, top, before):
+    """→ {moves, notes, cycle, time, cut} or {error}"""
+    def make():
+        job.top_now = top
+        try:
+            if tool is None:
+                raise ValueError("İşlem için bir takım seçin")
+            p = (Turn if job.kind == "turn" and op["k"] in Turn.KINDS else Mill)(job, {**op, **({"rest_r": before} if before else {})}, tool).run()
+            return {"moves": p.moves, "notes": p.notes, "cycle": p.cycle, **measure(p.moves, op, job.kind)}
+        except ValueError as e:
+            return {"error": str(e)}
+        except Exception as e:
+            logging.exception("cam %s", op.get("k"))
+            return {"error": f"Bu değerlerle takım yolu hesaplanamadı ({type(e).__name__})"}
+    skip = ("id", "name", "off", "s", "cool", "note")
+    return keep(_paths, text(key, {k: v for k, v in op.items() if k not in skip or (k == "s" and op["k"] in ("drill",))}, tool, round(top, 6), before), make, 200)
+
+
+RAPID = 15000.0  # mm/min, for the time only
+
+
+def measure(moves, op, kind):
+    """Minutes and millimetres; for turning from the feed per turn and the speed at each diameter."""
+    t, way, at = 0.0, 0.0, None
+    s, vc = max(1.0, num(op, "s", 1000)), num(op, "vc")
+    for m in moves:
+        if m[0] == "comp":
+            continue
+        th = m[0] == "thread"
+        p = tuple(m[1:4])
+        if at is not None:
+            L = arc_length(m, at, kind == "turn" and op["k"] not in Mill.KINDS) if m[0] in (2, 3) else math.dist(p, at)
+            if m[0] == 0:
+                t += L / RAPID
+            else:
+                f = m[4] if th else m[-1]
+                if kind == "turn" and op["k"] not in Mill.KINDS:
+                    r = max((abs(at[0]) + abs(p[0])) / 2, 0.5)
+                    f *= min(vc * 1000 / (2 * math.pi * r), num(op, "smax", 3000)) if vc else s
+                t += L / max(f, 1e-6)
+                way += L
+        at = p
+    return {"time": round(t, 3), "cut": round(way, 1)}
+
+
+def compute(feats, setup, ops, tools):
+    """The paths of the operations of one setup."""
+    with cad_engine._lock:
+        try:
+            key, job = job_of(feats, setup)
+        except ValueError as e:
+            return {"error": str(e), "ops": {}}
+        by, out, top, last = {t["id"]: t for t in tools}, {}, job.top, {}
+        for op in ops:
+            if op.get("off"):
+                continue
+            tool, before = by.get(op.get("tool")), None
+            if op.get("rest"):
+                before = min((r for r in last.values() if tool and r > float(tool.get("d") or 0) / 2 + 1e-6), default=None)
+            r = one(key, job, op, tool, top, before)
+            out[op["id"]] = r
+            if "error" not in r and op["k"] == "face" and job.kind == "mill":
+                zs = [m[3] for m in r["moves"] if m[0] == 1]
+                top = min(top, min(zs)) if zs and not op.get("refs") else top
+            if tool and op["k"] in ("pocket", "rough"):
+                last[op["id"]] = float(tool.get("d") or 0) / 2
+        res = {**job.json(), "ops": out}
+        if job.kind == "turn":
+            res["profile"] = job.turned()["json"]
+        return res
+
+
+def recognise(feats, setup):
+    with cad_engine._lock:
+        key, job = job_of(feats, setup)
+        if job.kind == "turn":
+            return {**job.json(), "features": job.turned()["features"] + [f for f in holes.features(job) if f["k"] == "hole" and math.hypot(f["x"], f["y"]) < 1e-3]}
+        return {**job.json(), "features": holes.features(job)}
+
+
+def program(feats, cam, setups):
+    """The program for the machine: {text, name, notes}"""
+    parts = []
+    for s in setups:
+        r = compute(feats, s, s["ops"], cam["tools"])
+        if r.get("error"):
+            raise ValueError(f"{s.get('name')}: {r['error']}")
+        for op in s["ops"]:
+            if not op.get("off") and r["ops"][op["id"]].get("error"):
+                raise ValueError(f"{op.get('name')}: {r['ops'][op['id']]['error']}. Düzeltin veya işlemi kapatın")
+        parts.append((s, r))
+    return post.write(cam, parts)
+
+
+__all__ = ["Job", "arc_points", "compute", "cq", "program", "recognise"]
