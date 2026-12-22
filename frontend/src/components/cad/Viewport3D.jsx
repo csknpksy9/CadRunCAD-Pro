@@ -206,7 +206,7 @@ export const Viewport3D = () => {
     // ---------- analyses ----------
     // Results take the place of the model, except while something has to be picked on it
     const showResults = () => {
-      const s = getState(), on = !!s.sim.view && !!s.sim.results[s.sim.view.id] && !["pick", "body", "bodies", "point3d", "move3d"].includes(s.prompt?.kind);
+      const s = getState(), on = s.ribbon !== "cam" && !!s.sim.view && !!s.sim.results[s.sim.view.id] && !["pick", "body", "bodies", "point3d", "move3d"].includes(s.prompt?.kind);
       results.group.visible = on;
       bodiesG.visible = meshG.visible = capG.visible = markG.visible = hoverG.visible = !on;
       signG.visible = !on;
@@ -630,7 +630,7 @@ export const Viewport3D = () => {
       if (changed("an", "sec", "lv", "ex", "b", "v", "h", "sb", "f", "pt", "lk", "mt")) buildLook();
       if (changed("sv", "sr", "sq")) results.build(s.sim); else if (changed("su")) results.capped(s.sim.cut);
       if (changed("sec")) results.section(s.section);
-      if (changed("sv", "sr", "pr")) showResults();
+      if (changed("sv", "sr", "pr", "rb")) showResults();
       if (changed("b", "st", "si", "sa", "rb", "lv", "ex", "fr")) buildSigns();
       bodiesG.visible = !cam.sync(s) && !results.group.visible;
       if (first) setView([-1, -1, 0.8]);

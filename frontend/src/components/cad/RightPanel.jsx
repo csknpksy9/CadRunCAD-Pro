@@ -130,9 +130,9 @@ export const RightPanel = () => {
       </div>
       <div className="flex-1 overflow-y-auto">
         {cam && <CamPanel />}
-        {mode === "3d" && sim && <><H>Analiz</H><StudyPanel /></>}
+        {mode === "3d" && sim && !cam && <><H>Analiz</H><StudyPanel /></>}
         {mode === "3d" && !f ? null : mode === "3d" ? <><H>Özellik: {f.name}</H><FeatureProps f={f} /></> : <><H>Seçili nesne</H><EntityProps /></>}
-        {mode === "3d" && !sim && studied && !f && <><H>Analiz</H><StudyPanel /></>}
+        {mode === "3d" && !sim && !cam && studied && !f && <><H>Analiz</H><StudyPanel /></>}
         <H>Model Ağacı ({features.length})</H>
         <ModelTree />
         {parts && Object.keys(parts).length > 0 && <><H>Parçalar</H><PartList /></>}
