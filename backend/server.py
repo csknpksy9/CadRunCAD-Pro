@@ -104,9 +104,25 @@ def _aci_hex(e):
         return None
 
 
+def _ltype(e):
+    """Our line type for a DXF line type name, e.g. CENTER2 or ACAD_ISO02W100."""
+    n = str(e.dxf.get("linetype", "")).upper()
+    iso = {"02": "Dashed", "03": "Dashed", "04": "Center", "05": "Phantom", "07": "Dot", "08": "Center", "10": "Center"}
+    if n.startswith("ACAD_ISO"):
+        return iso.get(n[8:10], "Continuous")
+    for key, ours in (("HIDDEN", "Hidden"), ("DASHED", "Dashed"), ("CENTER", "Center"), ("DASHDOT", "Center"), ("PHANTOM", "Phantom"), ("DIVIDE", "Phantom"), ("DOT", "Dot")):
+        if n.startswith(key):
+            return ours
+    return "Continuous"
+
+
 def _dxf_entity(e, out):
     t = e.dxftype()
     base = {"layer": decode_dxf_unicode(e.dxf.get("layer", "0")), "color": _aci_hex(e)}
+    if str(e.dxf.get("linetype", "BYLAYER")).upper() not in ("BYLAYER", "BYBLOCK"):
+        base["ltype"] = _ltype(e)
+    if e.dxf.get("lineweight", -1) > 0:
+        base["lw"] = e.dxf.lineweight / 100
     xy = lambda p: [round(p[0], 6), round(p[1], 6)]
     if t == "LINE":
         out.append({**base, "type": "line", "p1": xy(e.dxf.start), "p2": xy(e.dxf.end)})
@@ -116,13 +132,13 @@ def _dxf_entity(e, out):
         out.append({**base, "type": "arc", "c": xy(e.dxf.center), "r": e.dxf.radius,
                     "a0": math.radians(e.dxf.start_angle), "a1": math.radians(e.dxf.end_angle)})
     elif t in ("LWPOLYLINE", "POLYLINE"):
-        pts = [xy(p) for p in (e.get_points("xy") if t == "LWPOLYLINE" else [v.dxf.location for v in e.vertices])]
-        has_bulge = t == "LWPOLYLINE" and any(abs(b[4]) > 1e-9 for b in e.get_points("xyseb"))
-        if has_bulge:
-            for v in e.virtual_entities():
-                _dxf_entity(v, out)
-        else:
-            out.append({**base, "type": "polyline", "pts": pts, "closed": bool(e.closed if t == "LWPOLYLINE" else e.is_closed)})
+        lw = t == "LWPOLYLINE"
+        pts = [xy(p) for p in (e.get_points("xy") if lw else [v.dxf.location for v in e.vertices])]
+        bulges = [float(p[0]) for p in e.get_points("b")] if lw else [float(v.dxf.get("bulge", 0)) for v in e.vertices]
+        ent = {**base, "type": "polyline", "pts": pts, "closed": bool(e.closed if lw else e.is_closed)}
+        if any(abs(b) > 1e-9 for b in bulges):
+            ent["bulges"] = bulges
+        out.append(ent)
     elif t == "ELLIPSE":
         c, m = e.dxf.center, e.dxf.major_axis
         rx = math.hypot(m[0], m[1])
@@ -162,7 +178,8 @@ async def dxf_import(file: UploadFile = File(...)):
             _dxf_entity(e, out)
         except Exception:
             continue
-    layers = [{"name": decode_dxf_unicode(l.dxf.name), "color": _aci_hex(l) or "#ffffff"} for l in doc.layers]
+    layers = [{"name": decode_dxf_unicode(l.dxf.name), "color": _aci_hex(l) or "#ffffff", "ltype": _ltype(l),
+               **({"lw": l.dxf.lineweight / 100} if l.dxf.get("lineweight", -3) > 0 else {})} for l in doc.layers]
     return {"entities": out, "layers": layers}
 
 

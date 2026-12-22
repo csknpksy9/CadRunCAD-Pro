@@ -1,5 +1,5 @@
 // DXF R12 (AC1009) writer. Anything R12 cannot hold exactly is reported in `notes`, never dropped silently.
-import { eff, samplePts, deg, normA, isClosed, tableLines, tableTexts } from "./geom";
+import { eff, hatchLines, samplePts, deg, normA, isClosed, tableLines, tableTexts } from "./geom";
 import { explodeEnt } from "./modify";
 
 const ACI = [[1, 255, 0, 0], [2, 255, 255, 0], [3, 0, 255, 0], [4, 0, 255, 255], [5, 0, 0, 255], [6, 255, 0, 255], [7, 255, 255, 255], [8, 128, 128, 128], [30, 255, 127, 0]];
@@ -50,9 +50,9 @@ export function toDXF(doc) {
   };
   const xy = (p, i = 0) => { g(10 + i, p[0]); g(20 + i, p[1]); g(30 + i, 0); };
   const line = (e, a, b) => { head("LINE", e); xy(a); xy(b, 1); };
-  const poly = (e, pts, closed) => {
+  const poly = (e, pts, closed, bulges) => {
     head("POLYLINE", e); g(66, 1); xy([0, 0]); g(70, closed ? 1 : 0);
-    pts.forEach((p) => { g(0, "VERTEX"); g(8, e.layer || "0"); xy(p); });
+    pts.forEach((p, i) => { g(0, "VERTEX"); g(8, e.layer || "0"); xy(p); if (bulges?.[i]) g(42, bulges[i]); });
     g(0, "SEQEND");
   };
   const curve = (e) => { const p = samplePts(e), c = isClosed(e); poly(e, c ? p.slice(0, -1) : p, c); };
@@ -73,11 +73,14 @@ export function toDXF(doc) {
       case "line": line(e, e.p1, e.p2); break;
       case "circle": head("CIRCLE", e); xy(e.c); g(40, e.r); break;
       case "arc": head("ARC", e); xy(e.c); g(40, e.r); g(50, deg(normA(e.a0))); g(51, deg(normA(e.a1))); break;
-      case "polyline": poly(e, e.pts, e.closed); break;
+      case "polyline": poly(e, e.pts, e.closed, e.bulges); break;
       case "spline": case "ellipse": curve(e); note(e.type); break;
       case "point": head("POINT", e); xy(e.p); break;
       case "text": text(e, e.p, e.text, e.h, e.rot, e.align); break;
-      case "hatch": e.loops.forEach((l) => poly(e, l, true)); note("hatch"); break;
+      case "hatch": 
+        // the boundary is drawn by its own entities; the hatch itself becomes its strokes
+        if (e.pattern === "SOLID") { e.loops.forEach((l) => poly(e, l, true)); note("hatch"); } else { hatchLines(e).forEach(([a, b]) => line(e, a, b)); note("hatchLines"); }
+        break;
       case "wipeout": poly(e, e.pts, true); note("wipeout"); break;
       case "xline": line(e, [e.p[0] - e.dir[0] * FAR, e.p[1] - e.dir[1] * FAR], [e.p[0] + e.dir[0] * FAR, e.p[1] + e.dir[1] * FAR]); note("xline"); break;
       case "ray": line(e, e.p, [e.p[0] + e.dir[0] * FAR, e.p[1] + e.dir[1] * FAR]); note("ray"); break;
@@ -126,7 +129,7 @@ export function toDXF(doc) {
 
   const TEXT = {
     spline: "spline kırık çizgi olarak yazıldı", ellipse: "elips kırık çizgi olarak yazıldı",
-    hatch: "taramanın yalnızca sınırı yazıldı", wipeout: "maskenin yalnızca çerçevesi yazıldı",
+    hatch: "dolu taramanın yalnızca sınırı yazıldı", hatchLines: "tarama tek tek çizgiler olarak yazıldı", wipeout: "maskenin yalnızca çerçevesi yazıldı",
     xline: "yapı çizgisi sonlu çizgi olarak yazıldı", ray: "ışın sonlu çizgi olarak yazıldı",
     missingBlock: "tanımı bulunamayan blok yazılamadı", unknown: "bilinmeyen nesne yazılamadı",
   };

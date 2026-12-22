@@ -1,4 +1,4 @@
-import { samplePts, arcPts, TAU, expandInsert, tableLines, tableTexts, hatchLines, eff } from "./geom";
+import { samplePts, arcPts, TAU, expandInsert, tableLines, tableTexts, hatchLines, polySegs, eff } from "./geom";
 import { annoGeom, arrowPoly } from "./symbols";
 import { gripsOf } from "./grips";
 import { entColor, layerOf } from "./store";
@@ -136,6 +136,17 @@ export function drawEntity(ctx, v, doc, ent, opt = {}) {
     case "arc": {
       const [x, y] = v.toS(e.c);
       ctx.beginPath(); ctx.arc(x, y, e.r * v.scale, -e.a0, -e.a1, true); ctx.stroke();
+      break;
+    }
+    case "polyline": {
+      ctx.beginPath();
+      polySegs(e).forEach((s, i) => {
+        if (!i) ctx.moveTo(...v.toS(s.p1));
+        if (s.t === "line") ctx.lineTo(...v.toS(s.p2));
+        else ctx.arc(...v.toS(s.c), s.r * v.scale, s.cw ? -s.a1 : -s.a0, s.cw ? -s.a0 : -s.a1, !s.cw);
+      });
+      if (e.closed) ctx.closePath();
+      ctx.stroke();
       break;
     }
     default: {

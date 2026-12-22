@@ -130,7 +130,7 @@ export async function importFile(file) {
       const fd = new FormData(); fd.append("file", file);
       const r = await axios.post(`${API}/dxf/import`, fd);
       const known = new Set(getState().doc.layers.map((l) => l.name));
-      const newLayers = r.data.layers.filter((l) => !known.has(l.name)).map((l) => ({ ...l, ltype: "Continuous", on: true, locked: false }));
+      const newLayers = r.data.layers.filter((l) => !known.has(l.name)).map((l) => ({ ltype: "Continuous", ...l, on: true, locked: false }));
       const ents = r.data.entities.map((e) => ({ ...e, id: uid(), color: e.color || "BYLAYER" }));
       setState((s) => ({ doc: { ...s.doc, layers: [...s.doc.layers, ...newLayers] } }));
       setEntities((l) => [...l, ...ents]);

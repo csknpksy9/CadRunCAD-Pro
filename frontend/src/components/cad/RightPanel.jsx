@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useStore, getState, setState, setEntities, setFeatures, commit, log } from "@/cad/store";
 import { respond } from "@/cad/engine";
 import { FEATURES, paramsOf } from "@/cad/commands3d";
-import { entArea, entLength, fmt, isClosed } from "@/cad/geom";
+import { HATCH_NAMES, entArea, entLength, fmt, isClosed } from "@/cad/geom";
 import { parseTol, tolText } from "@/cad/dims";
 import { Icon } from "./Icon";
 
@@ -20,7 +20,7 @@ const NumIn = ({ value, onChange, testid }) => (
     className="h-[22px] w-full rounded border border-[#2F3746] bg-[#0F1217] px-1.5 font-mono text-[11px] text-[#E6EDF3] outline-none focus:border-[#00E5FF]" />
 );
 
-const ENT_FIELDS = { circle: [["r", "Yarıçap"]], arc: [["r", "Yarıçap"]], text: [["h", "Yükseklik"], ["text", "Metin"]], ellipse: [["rx", "Yarıçap X"], ["ry", "Yarıçap Y"]], dim: [["pre", "Ön ek (örn. 4×)"], ["text", "Metin (<> = ölçü)"], ["tol", "Tolerans"], ["suf", "Son ek"], ["prec", "Ondalık"]], hatch: [["pattern", "Desen"], ["scale", "Ölçek"]] };
+const ENT_FIELDS = { circle: [["r", "Yarıçap"]], arc: [["r", "Yarıçap"]], text: [["h", "Yükseklik"], ["text", "Metin"]], ellipse: [["rx", "Yarıçap X"], ["ry", "Yarıçap Y"]], dim: [["pre", "Ön ek (örn. 4×)"], ["text", "Metin (<> = ölçü)"], ["tol", "Tolerans"], ["suf", "Son ek"], ["prec", "Ondalık"]], hatch: [["pattern", "Desen"], ["scale", "Aralık (mm)"], ["angle", "Ek açı°"]] };
 const TYPE_TR = { line: "Çizgi", polyline: "Çoklu çizgi", circle: "Daire", arc: "Yay", ellipse: "Elips", spline: "Spline", point: "Nokta", text: "Metin", hatch: "Tarama", dim: "Ölçü", leader: "Kılavuz", sym: "Teknik resim sembolü", insert: "Blok", table: "Tablo", xline: "Yapı çizgisi" };
 
 const EntityProps = () => {
@@ -47,8 +47,11 @@ const EntityProps = () => {
         </div>
       </Row>
       {one && (ENT_FIELDS[e.type] || []).map(([k, label]) => (
-        <Row key={k} k={label}><NumIn testid={`props-${k}`} value={k === "tol" ? tolText(e.tol) : e[k] ?? ""} onChange={(v) => {
+        <Row key={k} k={label}><NumIn testid={`props-${k}`} value={k === "tol" ? tolText(e.tol) : k === "angle" ? +(((e.angle || 0) * 180) / Math.PI).toFixed(3) : e[k] ?? ""} onChange={(v) => {
           if (k === "tol") { const tol = parseTol(v); if (tol === undefined) return log(`Tolerans anlaşılamadı: "${v}". Örnekler: H7, H7!, ±0,1, +0,2/-0,1, lim +0,2/-0,1, [], ()`, "err"); return upd({ tol: tol || undefined }); }
+          if (k === "angle") return upd({ angle: ((+v || 0) * Math.PI) / 180 });
+          if (k === "pattern" && !HATCH_NAMES.includes(v.toUpperCase())) return log(`Desenler: ${HATCH_NAMES.join(", ")}`, "err");
+          if (k === "pattern") return upd({ pattern: v.toUpperCase() });
           if (k === "prec") return upd({ prec: v === "" ? undefined : Math.max(0, Math.min(6, Math.round(+v) || 0)) });
           upd({ [k]: ["text", "pattern", "pre", "suf"].includes(k) ? v : +v || e[k] });
         }} /></Row>

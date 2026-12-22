@@ -3,7 +3,7 @@ import { register, run } from "./engine";
 import { getState, setState, setEntities, commit, log, runtime, expandGroups, layerOf } from "./store";
 import {
   uid, add, sub, mul, dist, ang, polar, rad, deg, norm, perp, dot, fmt, TAU, span, normA,
-  transform, mTranslate, mRotate, mScale, mMul, samplePts, entLength, entBox, bbox, isClosed, dimGeom, hitDist, segInter, catmull, gctx, eff, colX,
+  transform, mTranslate, mRotate, mScale, mMul, samplePts, entLength, entBox, bbox, isClosed, dimGeom, hitDist, segInter, catmull, gctx, eff, colX, polySegs, bulgeOf, distToSeg, distToArc,
 } from "./geom";
 import { num as numText } from "./dims";
 import { explodeEnt, joinEnts } from "./modify";
@@ -228,13 +228,18 @@ register("ALIGN", function* () {
   setState({ selection: [] });
 }, { alias: ["AL", "HIZALA"] });
 
+// Reversed polylines keep their arcs: piece i becomes piece n-2-i (or wraps for closed ones) with the opposite bulge.
+export function reversePts(e) {
+  const n = e.pts.length, b = e.bulges;
+  return { ...e, pts: [...e.pts].reverse(), ...(b ? { bulges: e.pts.map((_, i) => -(b[(2 * n - 2 - i) % n] || 0)) } : {}) };
+}
 register("REVERSE", function* () {
   const ids = yield* sel();
   if (!ids) return;
   const map = {};
   ids.map(byId).forEach((e) => {
     if (e.type === "line") map[e.id] = { ...e, p1: e.p2, p2: e.p1 };
-    if (e.pts) map[e.id] = { ...e, pts: [...e.pts].reverse() };
+    if (e.pts) map[e.id] = reversePts(e);
   });
   replace(map);
   log(`${Object.keys(map).length} nesnenin yönü ters çevrildi`);
@@ -253,11 +258,11 @@ register("PEDIT", function* () {
     if (o.key === "C" || o.key === "O") e = { ...cur, closed: o.key === "C" };
     else if (o.key === "S") e = { ...cur, type: "spline" };
     else if (o.key === "D") e = { ...cur, type: "polyline" };
-    else if (o.key === "R") e = { ...cur, pts: [...cur.pts].reverse() };
+    else if (o.key === "R") e = reversePts(cur);
     else if (o.key === "J") {
       const ids = yield* sel("Birleştirilecek çizgileri seçin", { fresh: true });
       if (!ids) continue;
-      const parts = [cur, ...ids.filter((i) => i !== cur.id).map(byId).filter((x) => x.type === "line" || x.type === "polyline")];
+      const parts = [cur, ...ids.filter((i) => i !== cur.id).map(byId).filter((x) => ["line", "polyline", "arc"].includes(x.type))];
       const [res] = joinEnts(parts.map((x) => ({ ...x, type: x.type === "spline" ? "polyline" : x.type })));
       setEntities((l) => [...l.filter((x) => !parts.find((p) => p.id === x.id)), { ...res, id: cur.id, layer: cur.layer, color: cur.color }]);
       log(`${parts.length - 1} nesne birleştirildi`);
@@ -289,9 +294,10 @@ register("BREAKATPOINT", function* () {
   if (e.type === "line") res = [{ ...e, id: uid(), p2: p }, { ...e, id: uid(), p1: p }];
   if (e.type === "arc") { const a = ang(e.c, p); res = [{ ...e, id: uid(), a1: a }, { ...e, id: uid(), a0: a }]; }
   if (e.type === "polyline" && !e.closed) {
-    let bi = 0, bd = Infinity;
-    for (let i = 0; i < e.pts.length - 1; i++) { const d = hitDist({ type: "line", p1: e.pts[i], p2: e.pts[i + 1] }, p); if (d < bd) { bd = d; bi = i; } }
-    res = [{ ...e, id: uid(), pts: [...e.pts.slice(0, bi + 1), p] }, { ...e, id: uid(), pts: [p, ...e.pts.slice(bi + 1)] }];
+    const S = polySegs(e), near = (q) => (q.t === "line" ? distToSeg(p, q.a, q.b) : distToArc(p, q)), bi = S.reduce((b, q, i) => (near(q) < near(S[b]) ? i : b), 0), q = S[bi], bg = e.bulges || [];
+    let b1 = 0, b2 = 0;
+    if (q.t === "arc") { const a = ang(q.c, p); b1 = bulgeOf(q.cw ? { ...q, a0: a } : { ...q, a1: a }); b2 = bulgeOf(q.cw ? { ...q, a1: a } : { ...q, a0: a }); }
+    res = [{ ...e, id: uid(), pts: [...e.pts.slice(0, bi + 1), p], bulges: [...S.slice(0, bi).map(bulgeOf), b1] }, { ...e, id: uid(), pts: [p, ...e.pts.slice(bi + 1)], bulges: [b2, ...bg.slice(bi + 1)] }];
   }
   if (!res) return log("Bu nesne noktada kırılamaz", "err");
   setEntities((l) => [...l.filter((x) => x.id !== e.id), ...res]);

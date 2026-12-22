@@ -119,6 +119,21 @@ export const arcPts = (c, r, a0, a1, n) => {
   return Array.from({ length: k + 1 }, (_, i) => polar(c, r, a0 + (s * i) / k));
 };
 
+// Polyline pieces in order: { t: "line" | "arc", p1, p2, a, b } with arcs counter-clockwise as { c, r, a0, a1 }, and
+// cw telling that the polyline runs through them backwards. bulges[i] = tan(arc angle / 4) of the piece after pts[i], as in DXF.
+export function polySegs(e) {
+  const n = e.pts.length, m = e.closed ? n : n - 1, out = [];
+  for (let i = 0; i < m; i++) {
+    const p1 = e.pts[i], p2 = e.pts[(i + 1) % n], b = e.bulges?.[i] || 0;
+    if (Math.abs(b) < 1e-9 || dist(p1, p2) < EPS) { out.push({ t: "line", a: p1, b: p2, p1, p2 }); continue; }
+    const c = add(mid(p1, p2), mul(perp(sub(p2, p1)), (1 - b * b) / (4 * b))), cw = b < 0;
+    out.push({ t: "arc", c, r: dist(c, p1), a0: ang(c, cw ? p2 : p1), a1: ang(c, cw ? p1 : p2), p1, p2, cw });
+  }
+  return out;
+}
+export const bulgeOf = (s) => (s.t === "arc" ? Math.tan(span(s.a0, s.a1) / 4) * (s.cw ? -1 : 1) : 0);
+const hasArcs = (e) => e.type === "polyline" && e.bulges?.some((b) => b);
+
 // Geometric primitives (lines and arcs) used for intersection, trim and snapping.
 export function segs(e) {
   switch (e.type) {
@@ -129,7 +144,8 @@ export function segs(e) {
     case "table": return tableLines(e).map(([a, b]) => ({ t: "line", a, b }));
     case "circle": return [{ t: "arc", c: e.c, r: e.r, a0: 0, a1: TAU, full: true }];
     case "arc": return [{ t: "arc", c: e.c, r: e.r, a0: e.a0, a1: e.a1 }];
-    case "polyline": case "spline": case "ellipse": case "wipeout": {
+    case "polyline": return polySegs(e);
+    case "spline": case "ellipse": case "wipeout": {
       const p = samplePts(e), out = [];
       for (let i = 0; i < p.length - 1; i++) out.push({ t: "line", a: p[i], b: p[i + 1] });
       return out;
@@ -147,7 +163,9 @@ export function samplePts(ent) {
   const e = eff(ent);
   switch (e.type) {
     case "line": return [e.p1, e.p2];
-    case "polyline": return e.closed ? [...e.pts, e.pts[0]] : e.pts;
+    case "polyline":
+      if (hasArcs(e)) return polySegs(e).flatMap((s, i) => { const p = s.t === "line" ? [s.p1, s.p2] : [s.p1, ...arcPts(s.c, s.r, s.a0, s.a1)[s.cw ? "reverse" : "slice"]().slice(1, -1), s.p2]; return i ? p.slice(1) : p; });
+      return e.closed ? [...e.pts, e.pts[0]] : e.pts;
     case "wipeout": return [...e.pts, e.pts[0]];
     case "spline": return catmull(e.pts, e.closed);
     case "ellipse": return ellipsePts(e);
@@ -176,16 +194,19 @@ export function textBox(ent) {
 }
 
 // Hatch strokes clipped to the even-odd area of the loops; a line through the origin keeps neighbouring hatches aligned.
-const HATCH_ANGLES = { ANSI37: [Math.PI / 4, -Math.PI / 4], NET: [0, Math.PI / 2] };
+// Pattern = line families as [angle, offsets within one spacing]
+const Q = Math.PI / 4;
+const HATCHES = { ANSI31: [[Q, [0]]], ANSI32: [[Q, [0, 0.3]]], ANSI37: [[Q, [0]], [-Q, [0]]], LINE: [[0, [0]]], NET: [[0, [0]], [Math.PI / 2, [0]]] };
+export const HATCH_NAMES = ["SOLID", ...Object.keys(HATCHES)];
 const hatchCache = new WeakMap();
 export function hatchLines(e, gap = e.scale || 2) {
   const hit = hatchCache.get(e);
   if (hit && hit.gap === gap) return hit.out;
   const out = [];
-  for (const a of HATCH_ANGLES[e.pattern] || [Math.PI / 4]) {
-    const u = [Math.cos(a), Math.sin(a)], n = [-u[1], u[0]], rows = new Map();
+  for (const [a0, offs] of HATCHES[e.pattern] || HATCHES.ANSI31) for (const o of offs) {
+    const a = a0 + (e.angle || 0), u = [Math.cos(a), Math.sin(a)], n = [-u[1], u[0]], rows = new Map();
     for (const l of e.loops) for (let i = 0; i < l.length; i++) {
-      const p = l[i], q = l[(i + 1) % l.length], sp = dot(p, n) / gap, sq = dot(q, n) / gap;
+      const p = l[i], q = l[(i + 1) % l.length], sp = dot(p, n) / gap - o, sq = dot(q, n) / gap - o;
       if (Math.abs(sp - sq) < 1e-12) continue;
       for (let k = Math.ceil(Math.min(sp, sq)); k < Math.max(sp, sq); k++) {
         const t = (k - sp) / (sq - sp), x = dot(p, u) + t * (dot(q, u) - dot(p, u));
@@ -194,7 +215,8 @@ export function hatchLines(e, gap = e.scale || 2) {
     }
     for (const [k, xs] of rows) {
       xs.sort((x, y) => x - y);
-      for (let i = 0; i + 1 < xs.length; i += 2) if (xs[i + 1] - xs[i] > 1e-9) out.push([xs[i], xs[i + 1]].map((x) => [u[0] * x + n[0] * k * gap, u[1] * x + n[1] * k * gap]));
+      const h = (k + o) * gap;
+      for (let i = 0; i + 1 < xs.length; i += 2) if (xs[i + 1] - xs[i] > 1e-9) out.push([xs[i], xs[i + 1]].map((x) => [u[0] * x + n[0] * h, u[1] * x + n[1] * h]));
     }
   }
   hatchCache.set(e, { gap, out });
@@ -247,11 +269,13 @@ export function polyArea(pts) {
   return a / 2;
 }
 export function entArea(e) {
+  if (hasArcs(e)) return Math.abs(polyArea(e.pts) + polySegs(e).reduce((n, s) => { if (s.t === "line") return n; const a = span(s.a0, s.a1); return n + ((s.cw ? -1 : 1) * s.r * s.r * (a - Math.sin(a))) / 2; }, 0));
   if (e.type === "circle") return Math.PI * e.r * e.r;
   if (e.type === "ellipse") return Math.PI * e.rx * e.ry;
   return Math.abs(polyArea(samplePts(e).slice(0, -1)));
 }
 export function entLength(e) {
+  if (e.type === "polyline") return polySegs(e).reduce((n, s) => n + (s.t === "line" ? dist(s.p1, s.p2) : s.r * span(s.a0, s.a1)), 0);
   if (e.type === "circle") return TAU * e.r;
   if (e.type === "arc") return e.r * span(e.a0, e.a1);
   const p = samplePts(e);
@@ -275,8 +299,9 @@ export function transform(e, m) {
   const det = m[0] * m[3] - m[1] * m[2], s = Math.sqrt(Math.abs(det)), rot = Math.atan2(m[1], m[0]);
   const P = (p) => apply(m, p);
   const n = { ...e };
-  for (const k of ["p", "p1", "p2", "p3", "c", "off", "q", "jog"]) if (Array.isArray(e[k])) n[k] = P(e[k]);
+  for (const k of ["p", "p1", "p2", "p3", "c", "off", "q", "jog", "seed"]) if (Array.isArray(e[k])) n[k] = P(e[k]);
   if (e.pts) n.pts = e.pts.map(P);
+  if (e.bulges && det < 0) n.bulges = e.bulges.map((b) => -b);
   if (e.loops) n.loops = e.loops.map((l) => l.map(P));
   if (e.dir) n.dir = norm(sub(P(add(e.p, e.dir)), n.p));
   if (e.type === "insert") Object.assign(n, { rot: (e.rot || 0) + rot, sx: (e.sx ?? 1) * s, sy: (e.sy ?? 1) * s * (det < 0 ? -1 : 1) });
@@ -290,6 +315,7 @@ export function transform(e, m) {
     const a0 = ang(n.c, P(polar(e.c, e.r, e.a0))), a1 = ang(n.c, P(polar(e.c, e.r, e.a1)));
     Object.assign(n, det < 0 ? { a0: a1, a1: a0 } : { a0, a1 });
   }
+  if (e.type === "hatch" && (rot || det < 0)) n.angle = det < 0 ? 2 * rot - (e.angle || 0) - Math.PI / 2 : (e.angle || 0) + rot;
   if (e.type === "sym" && e.rot) n.rot = e.rot + (det < 0 ? 0 : rot);
   if (e.r) n.r = e.r * s;
   if (e.type === "arc") {
@@ -350,7 +376,14 @@ export function snapPoints(e) {
   const P = (p, k) => out.push({ p, k });
   switch (e.type) {
     case "line": P(e.p1, "end"); P(e.p2, "end"); P(mid(e.p1, e.p2), "mid"); break;
-    case "polyline": case "leader": {
+    case "polyline": {
+      const S = polySegs(e);
+      e.pts.forEach((p) => P(p, "end"));
+      S.forEach((s) => (s.t === "line" ? P(mid(s.p1, s.p2), "mid") : P(polar(s.c, s.r, s.a0 + span(s.a0, s.a1) / 2), "mid")));
+      S.forEach((s) => s.t === "arc" && P(s.c, "cen"));
+      break;
+    }
+    case "leader": {
       const pts = e.closed ? [...e.pts, e.pts[0]] : e.pts;
       pts.forEach((p) => P(p, "end"));
       for (let i = 0; i < pts.length - 1; i++) P(mid(pts[i], pts[i + 1]), "mid");
