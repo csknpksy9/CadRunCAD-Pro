@@ -9,7 +9,7 @@ import { plot } from "./plot";
 import { doc, byId, setDoc, opts, pt, ptOr, sel, ent, txt, pick, yes, angle } from "./ask";
 
 const rect = (a, b) => [a, [b[0], a[1]], b, [a[0], b[1]]];
-const frame = (a) => ({ base: undefined, preview: (c) => [{ type: "polyline", closed: true, pts: rect(a, c), ltype: "Dashed" }] });
+const frame = (a) => ({ base: undefined, corner: true, preview: (c) => [{ type: "polyline", closed: true, pts: rect(a, c), ltype: "Dashed" }] });
 
 // ---------- layouts ----------
 const curLayout = () => activeLayout(doc()) || layoutsOf(doc())[0];

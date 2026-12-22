@@ -1,7 +1,11 @@
+import { num } from "@/cad/dims";
 import { useEffect, useRef } from "react";
 import { getState, setState, subscribe, setCursor, layerOf, layerShown, runtime, expandGroups, goSpace } from "@/cad/store";
 import { gripsOf } from "@/cad/grips";
 import { startGrip } from "@/cad/commands2dx";
+import { openValue } from "@/cad/commandsValue";
+import { sizesOf, measured } from "@/cad/drive";
+import { ValueBox } from "./ValueBox";
 import { previewDim } from "@/cad/assoc";
 import { respond, isActive, submitText, run, ucs, ucsDir, fromUcs, toUcs } from "@/cad/engine";
 import { makeView, drawEntity, drawGrips, drawSnapMarker, renderOpts, inWindow } from "@/cad/render2d";
@@ -51,6 +55,8 @@ function objectSnap(ents, w, tol, pr, on, once) {
 
 // The point meant by the cursor at w: object snap first, then a locked angle, tracking lines, grid, ortho and polar.
 function computeSnap(doc, w, v, pr, S, st) {
+  // the far corner of a rectangle: anything measured from the first corner would flatten it to a line
+  if (pr?.corner) { pr = { ...pr, base: undefined }; S = { ...S, angleLock: null }; }
   const tol = 12 / v.scale, once = S.snapOnce, on = (k) => (once ? once === k : S.snaps[k]);
   if ((S.osnap || once) && once !== "none" && pr) {
     let best = objectSnap(visible(doc), w, tol, pr, on, once);
@@ -110,7 +116,7 @@ runtime.pickBy = (m, ring) => {
 const MARK = "#0A84FF";
 
 export const Canvas2D = () => {
-  const cv = useRef(null);
+  const cv = useRef(null), box = useRef(null), me = useRef(null);
   const st = useRef({ cx: 0, cy: 0, scale: 3, mouse: null, world: [0, 0], snap: null, lines: [], acq: [], pan: null, win: null, hover: null, raf: 0, key: "model", views: {}, still: null });
 
   useEffect(() => {
@@ -159,6 +165,32 @@ export const Canvas2D = () => {
       renderOpts.sheet = false;
     };
 
+    // A single selected shape shows its sizes; a click on one opens it for editing.
+    const drawSizes = (s, v, layout) => {
+      S.tags = [];
+      const e = !s.prompt && !s.valueEdit && s.selection.length === 1 && s.doc.entities.find((x) => x.id === s.selection[0]);
+      if (!e || layerOf(s.doc, e.layer).locked) return;
+      ctx.font = '12px "IBM Plex Mono", monospace';
+      const q = boxOf(e), c = v.toS([(q[0] + q[2]) / 2, (q[1] + q[3]) / 2]);
+      for (const d of sizesOf(e)) {
+        const val = measured(d), t = `${d.kind === "diameter" ? "Ø" : d.kind === "radius" ? "R" : ""}${num(val, Math.max(2, s.doc.settings.dimprec ?? 2))}`, w = ctx.measureText(t).width + 12;
+        let [x, y] = v.toS(d.off);
+        if (d.p1) {
+          const a = v.toS(d.p1), b = v.toS(d.p2), L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          if (L < 34) continue;
+          let n = [(b[1] - a[1]) / L, (a[0] - b[0]) / L];
+          if (e.type === "line" ? n[1] > 0 : n[0] * (x - c[0]) + n[1] * (y - c[1]) < 0) n = [-n[0], -n[1]];
+          const k = 12 + (Math.abs(n[0]) * w) / 2 + Math.abs(n[1]) * 9; x += n[0] * k; y += n[1] * k;
+        } else if (d.r * v.scale < 14) y -= d.r * v.scale + 16;
+        const r = { x: x - w / 2, y: y - 9, w, h: 18, d, at: v.toW(x, y) }, on = S.mouse && S.mouse[0] >= r.x && S.mouse[0] <= r.x + w && S.mouse[1] >= r.y && S.mouse[1] <= r.y + 18;
+        if (S.tags.some((o) => o.x < r.x + w && r.x < o.x + o.w && o.y < r.y + 18 && r.y < o.y + 18)) continue;
+        S.tags.push(r);
+        ctx.fillStyle = on ? "#0A84FF" : layout ? "rgba(255,255,255,0.92)" : "rgba(17,32,48,0.92)"; ctx.fillRect(r.x, r.y, w, 18);
+        ctx.strokeStyle = "#0A84FF"; ctx.lineWidth = 1; ctx.strokeRect(r.x + 0.5, r.y + 0.5, w - 1, 17);
+        ctx.fillStyle = on ? "#ffffff" : layout ? "#0A5BB5" : "#8CC8FF"; ctx.fillText(t, r.x + 6, r.y + 13);
+      }
+    };
+
     const spaceKey = (doc) => (doc.space ? `${doc.space.kind === "vp" ? "layout" : doc.space.kind}:${doc.space.id || doc.space.name}` : "model");
     const draw = () => {
       S.raf = 0;
@@ -202,6 +234,9 @@ export const Canvas2D = () => {
         ctx.lineWidth = 1; ctx.setLineDash(crossing ? [6, 4] : []);
         ctx.fillRect(x0, y0, x1 - x0, y1 - y0); ctx.strokeRect(x0, y0, x1 - x0, y1 - y0); ctx.setLineDash([]);
       }
+      drawSizes(s, v, layout);
+      const ve = s.valueEdit;
+      if (ve && box.current) { const [x, y] = v.toS(ve.at), b = box.current; b.style.left = `${Math.max(4, Math.min(W - b.offsetWidth - 4, x - b.offsetWidth / 2))}px`; b.style.top = `${Math.max(4, Math.min(H - b.offsetHeight - 4, y - 14))}px`; }
       if (S.snap) drawSnapMarker(ctx, v, S.snap);
       // UCS icon: at the origin of a moved coordinate system, otherwise in the corner
       if (!layout) {
@@ -273,8 +308,8 @@ export const Canvas2D = () => {
     const back = () => { const b = (S.back || []).pop(); if (!b || b[0] !== S.key) return false; [, S.cx, S.cy, S.scale] = b; redraw(); return true; };
     const place = () => ({ key: S.key, cx: S.cx, cy: S.cy, scale: S.scale });
     const restore = (p) => { remember(); S.cx = p.cx; S.cy = p.cy; S.scale = p.scale; redraw(); };
-    const self = { fit, redraw, refresh: () => { S.sig = null; redraw(); }, zoom, pan, window: window_, back, place, restore, scaleTo: (k) => zoom(k / view().scale) };
-    runtime.view2d = self;
+    const self = { dropWindow: () => { S.win = null; redraw(); }, fit, redraw, refresh: () => { S.sig = null; redraw(); }, zoom, pan, window: window_, back, place, restore, scaleTo: (k) => zoom(k / view().scale) };
+    runtime.view2d = me.current = self;
     canvas.addEventListener("mouseenter", () => { runtime.view2d = self; });
 
     const pickEnt = (w, locked) => {
@@ -339,11 +374,14 @@ export const Canvas2D = () => {
       const s = getState(), pr = s.prompt, w = view().toW(...m);
       if (pr && ["point", "dist", "point3d"].includes(pr.kind)) {
         onMove(ev);
+        S.press = m;
         return respond(pr.kind === "point3d" ? { type: "point3d", p: [...S.world, 0] } : { type: "point", p: S.world });
       }
       if (pr?.kind === "entity") { const e = pickEnt(w, pr.locked); if (e) respond({ type: "entity", id: e.id, p: w, shift: ev.shiftKey }); return; }
       if (pr && pr.kind !== "select") return;
       if (S.win) return finishWindow(m);
+      if (!pr && ev.detail > 1 && s.selection.length) return; // the second press of a double click is no grip
+      if (!pr && !ev.shiftKey) { const t = (S.tags || []).find((q) => m[0] >= q.x && m[0] <= q.x + q.w && m[1] >= q.y && m[1] <= q.y + q.h); if (t) { ev.preventDefault(); return openValue(t.d, t.at); } }
       if (!pr && s.selection.length && !ev.shiftKey) {
         const tol = 6 / view().scale;
         for (const id of s.selection) {
@@ -363,6 +401,10 @@ export const Canvas2D = () => {
     };
     const onUp = (ev) => {
       if (ev.button === 1) S.pan = null;
+      // a rectangle or circle may also be drawn by holding the button down
+      const pr = getState().prompt, p = S.press;
+      if (ev.button === 0) S.press = null;
+      if (ev.button === 0 && p && (pr?.corner || pr?.drag)) { const m = local(ev); if (Math.hypot(m[0] - p[0], m[1] - p[1]) > 10) { onMove(ev); return respond({ type: "point", p: S.world }); } }
       if (ev.button === 0 && S.win && S.downAt) {
         const m = local(ev);
         if (Math.hypot(m[0] - S.downAt[0], m[1] - S.downAt[1]) > 6) finishWindow(m);
@@ -395,6 +437,7 @@ export const Canvas2D = () => {
         if (vp) goSpace({ kind: "vp", id: doc.space.id, vp: vp.id });
         return;
       }
+      if (e.type === "dim" && !layerOf(doc, e.layer).locked) { setState({ selection: [] }); return openValue(e); }
       const cmd = e.type === "sym" ? "SYMEDIT" : e.type === "table" ? "TABLEDIT" : e.type === "hatch" ? "HATCHEDIT" : e.type === "insert" ? "EATTEDIT" : ["text", "dim", "leader"].includes(e.type) ? "TEXTEDIT" : null;
       if (cmd) { setState({ selection: [] }); run(cmd); respond({ type: "entity", id: e.id, p: w }); }
     };
@@ -430,5 +473,10 @@ export const Canvas2D = () => {
     };
   }, []);
 
-  return <canvas ref={cv} tabIndex={0} data-testid="cad-canvas-2d" className="block h-full w-full outline-none" style={{ cursor: "none" }} />;
+  return (
+    <>
+      <canvas ref={cv} tabIndex={0} data-testid="cad-canvas-2d" className="block h-full w-full outline-none" style={{ cursor: "none" }} />
+      <ValueBox box={box} me={me} />
+    </>
+  );
 };

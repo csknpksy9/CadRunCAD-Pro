@@ -5,6 +5,8 @@ import { FEATURES, paramsOf } from "@/cad/commands3d";
 import { HATCH_NAMES, entArea, entLength, fmt, isClosed } from "@/cad/geom";
 import { parseTol, tolText } from "@/cad/dims";
 import { ltypesOf } from "@/cad/render2d";
+import { sizesOf, measured } from "@/cad/drive";
+import { applyValue, shownValue } from "@/cad/commandsValue";
 import { Icon } from "./Icon";
 
 const H = ({ children }) => <div className="border-b border-[#2B3240] bg-[#151820] px-3 py-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[#6B7585]">{children}</div>;
@@ -71,8 +73,11 @@ const EntityProps = () => {
       </>}
       {one && e.type === "insert" && <Row k="Blok">{e.name}{doc.blocks[e.name]?.xref ? " (dış referans)" : ""}</Row>}
       {one && e.type === "insert" && Object.entries(e.attrs || {}).map(([k, v]) => <Row key={k} k={k}><NumIn testid={`props-attr-${k}`} value={v} onChange={(x) => upd({ attrs: { ...e.attrs, [k]: x } })} /></Row>)}
+      {one && e.type === "dim" && <Row k="Ölçü değeri"><NumIn testid="props-value" value={shownValue(e)} onChange={(v) => applyValue(e, v)} /></Row>}
+      {one && ["line", "polyline", "ellipse", "spline", "insert", "image"].includes(e.type) && sizesOf(e).slice(0, 12).map((d, i) => <Row key={i} k={d.box ? (d.rotated === "h" ? "Genişlik" : "Yükseklik") : d.kind === "radius" ? `Yarıçap ${i + 1}` : e.type === "line" ? "Uzunluk" : e.type === "ellipse" ? `Eksen ${i + 1}` : `Kenar ${i + 1}`}><NumIn testid={`props-size-${i}`} value={measured(d)} onChange={(v) => applyValue(d, v)} /></Row>)}
       {one && (ENT_FIELDS[e.type] || []).map(([k, label]) => (
         <Row key={k} k={label}><NumIn testid={`props-${k}`} value={k === "tol" ? tolText(e.tol) : k === "angle" ? +(((e.angle || 0) * 180) / Math.PI).toFixed(3) : e[k] ?? ""} onChange={(v) => {
+          if (k === "r") return applyValue({ ...sizesOf(e)[0], kind: "radius" }, v);
           if (k === "tol") { const tol = parseTol(v); if (tol === undefined) return log(`Tolerans anlaşılamadı: "${v}". Örnekler: H7, H7!, ±0,1, +0,2/-0,1, lim +0,2/-0,1, [], ()`, "err"); return upd({ tol: tol || undefined }); }
           if (k === "angle") return upd({ angle: ((+v || 0) * Math.PI) / 180 });
           if (k === "pattern" && !HATCH_NAMES.includes(v.toUpperCase())) return log(`Desenler: ${HATCH_NAMES.join(", ")}`, "err");
@@ -81,7 +86,6 @@ const EntityProps = () => {
           upd({ [k]: ["text", "pattern", "pre", "suf"].includes(k) ? v : num(v) || e[k] });
         }} /></Row>
       ))}
-      {one && e.type === "line" && <Row k="Uzunluk">{fmt(entLength(e), 3)}</Row>}
       {one && (e.type === "circle" || e.type === "arc") && <Row k="Merkez">{fmt(e.c[0], 3)}, {fmt(e.c[1], 3)}</Row>}
       {one && isClosed(e) && <Row k="Alan">{fmt(entArea(e), 3)} mm²</Row>}
       {one && ["polyline", "spline", "circle", "arc", "ellipse"].includes(e.type) && <Row k="Uzunluk">{fmt(entLength(e), 3)}</Row>}

@@ -48,7 +48,7 @@ function useGlobalKeys() {
       const F = { F3: "osnap", F7: "grid", F8: "ortho", F9: "snap", F10: "polar", F11: "otrack", F12: "dyn" };
       if (F[e.key]) { e.preventDefault(); const k = F[e.key]; setState({ [k]: !getState()[k] }); log(`<${k.toUpperCase()} ${getState()[k] ? "açık" : "kapalı"}>`); return; }
       if (e.key === "F1") { e.preventDefault(); return run("HELP"); }
-      if (e.key === "Escape") { if (isActive()) cancel(); else setState({ selection: [], selectedBody: null, hlBodies: [] }); return; }
+      if (e.key === "Escape") { if (isActive()) cancel(); else { runtime.view2d?.dropWindow?.(); setState({ selection: [], selectedBody: null, hlBodies: [] }); } return; }
       if (inField) return;
       const mod = e.ctrlKey || e.metaKey;
       if (e.key === "Delete" && getState().selection.length && !isActive()) { return run("ERASE"); }
@@ -124,7 +124,7 @@ const SpaceTabs = () => {
       {layout && (
         <span className="ml-2 flex shrink-0 items-center gap-2 text-[10.5px] text-[#8C97A7]">
           <select data-testid="layout-paper-select" value={layoutSheet(doc, layout).paper} onChange={(e) => setSheet({ paper: e.target.value })} className={SMALL}>
-            {[...PAPERS, ...(PAPERS.includes(sheet.paper) ? [] : [sheet.paper])].map((p) => <option key={p}>{p}</option>)}
+            {[...new Set([...PAPERS, layoutSheet(doc, layout).paper])].map((p) => <option key={p}>{p}</option>)}
           </select>
           <button data-testid="space-paper-toggle" onClick={() => run(vp ? "PSPACE" : "MSPACE")} className="hover:text-[#00E5FF]" title="Kâğıtta çalış veya görünüm penceresinden modele gir">{vp ? "MODEL (pencere içi)" : "KÂĞIT"}</button>
           {vp && <>

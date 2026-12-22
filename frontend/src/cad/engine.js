@@ -30,6 +30,7 @@ export function run(raw) {
   lastCmd = name;
   log(`Komut: ${name}`, "cmd");
   if (cmd.mode && getState().mode !== cmd.mode) setState({ mode: cmd.mode, ribbon: cmd.mode === "3d" ? "3b" : getState().ribbon });
+  runtime.before = getState().doc.entities;
   const g = cmd.fn(api);
   if (!g || typeof g.next !== "function") return;
   gen = g;
@@ -80,12 +81,15 @@ function finish(value) {
     if (top.done && value !== undefined) top.done(value);
     return;
   }
+  const name = current;
   gen = null;
   current = null;
   setState({ prompt: null, activeCmd: null, preview: null });
+  runtime.finished?.(name);
 }
 
 export function cancel(silent) {
+  if (!silent) runtime.view2d?.dropWindow?.();
   if (stack.length && !silent) { try { gen.return(); } catch (e) { /* closing generator */ } return finish(); }
   while (stack.length) { try { gen.return(); } catch (e) { /* closing generator */ } gen = stack.pop().gen; }
   setState({ snapOnce: null, angleLock: null });

@@ -10,6 +10,7 @@ import "./commandsAnno";
 import "./commandsIso";
 import "./commandsLayout";
 import "./commandsDraft";
+import "./commandsValue";
 import "./commandsView";
 
 const toggle = (k, label) => () => { setState((s) => ({ [k]: !s[k] })); log(`<${label} ${getState()[k] ? "açık" : "kapalı"}>`); };

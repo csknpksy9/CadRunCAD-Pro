@@ -113,7 +113,7 @@ register("CIRCLE", function* () {
   const r = yield P("Merkez noktası", { options: opts("3P:3Nokta 2P:2Nokta T:TTR TT:3Teğet") });
   if (r.type === "point") {
     const c = r.p;
-    const q = yield { kind: "dist", msg: "Yarıçap", base: c, options: opts("D:Çap"), preview: (p) => [{ type: "circle", c, r: dist(c, p) }] };
+    const q = yield { kind: "dist", msg: "Yarıçap", base: c, drag: true, options: opts("D:Çap"), preview: (p) => [{ type: "circle", c, r: dist(c, p) }] };
     if (q.type === "keyword") {
       const d = yield { kind: "dist", msg: "Çap", base: c, preview: (p) => [{ type: "circle", c, r: dist(c, p) / 2 }] };
       const v = d.type === "number" ? d.v : d.type === "point" ? dist(c, d.p) * 2 : null;
@@ -217,8 +217,17 @@ register("RECTANG", function* () {
   const box = (c) => { const d = sub(c, a); return build(d[0] * Math.cos(rot) + d[1] * Math.sin(rot), -d[0] * Math.sin(rot) + d[1] * Math.cos(rot)); };
   const put = (e) => { const { id, ...x } = e; addEnts(x); };
   for (;;) {
-    const r = yield P("Diğer köşe noktası", { base: a, options: opts("D:Boyutlar A:Alan R:Döndür"), preview: (c) => [box(c)] });
-    if (r.type === "point") return put(box(r.p));
+    const r = yield P("Diğer köşe noktası (veya uzunluk yazın)", { base: a, corner: true, acceptNumber: true, options: opts("D:Boyutlar A:Alan R:Döndür"), preview: (c) => [box(c)] });
+    if (r.type === "point") {
+      const e = box(r.p), S = polySegs(e).map((s) => dist(s.p1, s.p2));
+      if (S.length < 4 || Math.min(S[0], S[1]) < 1e-6) { log("Bu nokta ilk köşeyle aynı hizada, dikdörtgen çizgiye dönüşürdü. Çapraz bir nokta gösterin ya da uzunluk yazın; ilk köşeye göre ölçü için @100,50 yazılır.", "warn"); continue; }
+      return put(e);
+    }
+    if (r.type === "number") { // typed sizes go to the side of the first corner where the cursor is
+      const c = sub(runtime.cursor || a, a), x = c[0] * Math.cos(rot) + c[1] * Math.sin(rot), y = -c[0] * Math.sin(rot) + c[1] * Math.cos(rot), h = yield* getDist("Dikdörtgen genişliği", null, doc().rectH || null);
+      if (!r.v || !h) return log("Dikdörtgen için iki ölçü gerekir", "warn");
+      return put(build(Math.abs(r.v) * (x < 0 ? -1 : 1), Math.abs(h) * (y < 0 ? -1 : 1)));
+    }
     if (r.type !== "keyword") return;
     if (r.key === "R") { const q = yield P("Döndürme açısı", { base: a, acceptNumber: true }); rot = q.type === "number" ? rad(q.v) : q.type === "point" ? ang(a, q.p) : 0; continue; }
     if (r.key === "A") { const A = yield* getDist("Alan", null, 100), w = yield* getDist("Uzunluk", null, 10); return A > 0 && w > 0 && put(build(w, A / w)); }
@@ -343,7 +352,7 @@ register("TEXT", function* () {
 register("MTEXT", function* () {
   const p = yield* pickPoint("Metin kutusunun ilk köşesi");
   if (!Array.isArray(p)) return;
-  const q = yield* pickPoint("Karşı köşe", { base: p, preview: (c) => [{ type: "polyline", pts: rectPts(p, c), closed: true, ltype: "Dashed" }] });
+  const q = yield* pickPoint("Karşı köşe", { base: p, corner: true, preview: (c) => [{ type: "polyline", pts: rectPts(p, c), closed: true, ltype: "Dashed" }] });
   if (!Array.isArray(q)) return;
   const h = doc().styles?.[doc().curStyle]?.h || doc().settings.textH;
   setState({ dialog: "text", editId: null, textDraft: styled({ type: "text", anno: true, p: [Math.min(p[0], q[0]), Math.max(p[1], q[1]) - h * gctx.anno], h, rot: 0, text: "", wrap: Math.abs(p[0] - q[0]) / gctx.anno }) });

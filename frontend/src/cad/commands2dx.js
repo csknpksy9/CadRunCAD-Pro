@@ -84,7 +84,7 @@ register("REVCLOUD", function* () {
       return pts.length > 2 ? put(pts) : undefined;
     }
     if (r.type !== "point") return;
-    const b = yield* pt("Karşı köşe", { base: r.p, preview: (c) => [{ type: "polyline", closed: true, pts: cloud(R(r.p, c), arc) }] });
+    const b = yield* pt("Karşı köşe", { base: r.p, corner: true, preview: (c) => [{ type: "polyline", closed: true, pts: cloud(R(r.p, c), arc) }] });
     return b ? put(R(r.p, b)) : undefined;
   }
 }, { alias: ["REVBULUT", "BULUT"] });

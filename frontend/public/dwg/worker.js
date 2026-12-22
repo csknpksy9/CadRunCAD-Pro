@@ -3,7 +3,10 @@ onmessage = async ({ data: { url, bytes, toDwg } }) => {
   try {
     const r = await fetch(url);
     if (!r.ok) throw new Error(`DWG çeviricisi yüklenemedi (${r.status})`);
-    const { instance } = await WebAssembly.instantiate(await r.arrayBuffer(), {});
+    // The converter only asks its surroundings for the time; references to objects of the page are plain numbers here.
+    const module = await WebAssembly.compile(await r.arrayBuffer()), env = {};
+    for (const { module: m, name } of WebAssembly.Module.imports(module)) (env[m] = env[m] || {})[name] = /_now_/.test(name) ? () => performance.now() : /throw/.test(name) ? () => { throw new Error("DWG çeviricisi durdu"); } : /accessor|performance/.test(name) ? () => 1 : () => 0;
+    const instance = await WebAssembly.instantiate(module, env);
     const { memory, alloc, convert } = instance.exports, p = alloc(bytes.length);
     new Uint8Array(memory.buffer, p, bytes.length).set(bytes);
     const o = convert(p, bytes.length, toDwg ? 1 : 0) >>> 0, [ok, n] = new Uint32Array(memory.buffer.slice(o, o + 8));
