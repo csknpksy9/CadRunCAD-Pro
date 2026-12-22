@@ -1,6 +1,6 @@
 import { Crib, autoValues, newCam, newSetup, plan, ready, suits, threadOf, toolName } from "./cam";
 import { MillStock, TurnStock, arcPoints, insertOf, pieces, profileOf } from "./camsim";
-import { demands, facing, feedForRa, turnedTo, zone } from "./tbm";
+import { demands, facing, feedForRa, onFaces, turnedTo, zone } from "./tbm";
 
 const ref = (f) => ({ f, i: 0, n: 1, p: [0, 0, 0] });
 const hole = (d, depth, id, o = {}) => ({ k: "hole", d, depth, through: true, x: 0, y: 0, refs: [ref(`${id}/s/0.1`)], sink: null, bore: null, ...o });
@@ -117,4 +117,12 @@ test("a tool for an operation added by hand suits the hole and the work", () => 
   expect(suits("face", new Crib([face])).id).toBe("f");
   expect(suits("helix", new Crib([big]), { dia: 11 }).d).toBe(6);
   expect(suits("helix", new Crib([big]), { dia: 30 }).id).toBe("b");
+});
+
+test("sizes given on edges reach the faces beside them", () => {
+  const F = [{ f: "p/end", i: 0, n: 1, p: [0, 0, 25], fr: { n: [0, 0, 1] } }, { f: "h/s/a", i: 0, n: 1, p: [9, 0, 12], r: 5 }, { f: "p/s/a", i: 0, n: 1, p: [0, 0, 12], fr: { n: [-1, 0, 0] } }, { f: "p/s/b", i: 0, n: 1, p: [80, 0, 12], fr: { n: [1, 0, 0] } }];
+  const [d, w, r] = onFaces([{ k: "dia", v: 10, refs: [{ e: ["h/s/a", "p/end"], i: 0, p: [9, 5, 25] }] }, { k: "dist", v: 80, refs: [{ e: ["p/end", "p/s/a"], i: 0 }, { e: ["p/end", "p/s/b"], i: 0 }] }, { k: "rough", ra: 1.6, refs: [{ f: "p/end", i: 0 }] }], F);
+  expect(d.refs.map((q) => q.f)).toEqual(["h/s/a"]);
+  expect(w.refs.map((q) => q.f)).toEqual(["p/s/a", "p/s/b"]);
+  expect(r.refs[0].f).toBe("p/end");
 });

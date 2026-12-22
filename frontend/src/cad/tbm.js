@@ -37,9 +37,24 @@ export function facing(a, b) {
   return d > -0.999 || Math.abs(g) < 1e-6 ? 0 : g > 0 ? -1 : 1; // -1: a slot
 }
 
+// Sizes may hang on edges { e: [face, face] }: the faces that they mean, so that machining finds them
+export function onFaces(pmi, faces) {
+  const far = (f, p) => Math.hypot(...[0, 1, 2].map((i) => f.p[i] - (p?.[i] ?? f.p[i]))), of = (r, ok = () => true) => (r.f ? [r] : faces.filter((f) => r.e?.includes(f.f) && ok(f)).sort((a, b) => far(a, r.p) - far(b, r.p)).map((f) => ({ f: f.f, i: f.i, n: f.n, p: f.p })));
+  const whole = (r) => faces.find((f) => same(f, r));
+  return (pmi || []).map((q) => {
+    if (!q.refs?.some((r) => r.e)) return q;
+    if (q.k === "dia" || q.k === "rad") { const R = q.k === "dia" ? q.v / 2 : q.v; return { ...q, refs: q.refs.flatMap((r) => (r.f ? [r] : of(r, (f) => Math.abs((f.r || 0) - R) < 1e-3).slice(0, 1))) }; }
+    if (q.k === "dist" && q.refs.length === 2) {
+      const apart = (a, b) => Math.abs([0, 1, 2].reduce((s, i) => s + (b.p[i] - a.p[i]) * a.fr.n[i], 0));
+      for (const a of of(q.refs[0])) for (const b of of(q.refs[1])) if (facing(whole(a), whole(b)) && Math.abs(apart(whole(a), whole(b)) - q.v) < 1e-3) return { ...q, refs: [a, b] };
+    }
+    return q; // a surface finish on an edge says nothing about a face
+  });
+}
 // What the plan needs to know. rows: recognised features; faces: every face of the bodies { f, i, p, fr, … }.
 // → the same options as plan() takes, and a table for the screen: [{ what, tol, way }]
-export function demands(rows, pmi, cam, faces = []) {
+export function demands(rows, sizes, cam, faces = []) {
+  const pmi = onFaces(sizes, faces);
   const R = rulesOf(cam), ways = new Map(), table = [], used = new Set(), face = (r) => faces.find((f) => same(f, r));
   const roughOn = (refs) => (pmi || []).filter((q) => q.k === "rough" && q.ra > 0 && touches(q, refs)).sort((a, b) => a.ra - b.ra)[0];
   const finishFor = (ra) => R.finish.find((q) => ra <= q.to + 1e-9) || R.finish[R.finish.length - 1];
@@ -84,7 +99,8 @@ export function demands(rows, pmi, cam, faces = []) {
   return { ways, walls, outside, surface, table, used };
 }
 // Outside diameters when turning: one allowance for the whole shape, when their tolerances agree on one
-export function turnedTo(pmi, cam, faces) {
+export function turnedTo(sizes, cam, faces) {
+  const pmi = onFaces(sizes, faces);
   const R = rulesOf(cam), L = (pmi || []).filter((q) => q.k === "dia" && q.tol).map((q) => ({ q, z: zone(q, q.v, false), f: faces.find((f) => (q.refs || []).some((r) => same(f, r))) })).filter((x) => x.z), M = L.map((x) => middle(x.z) / 2), ra = (pmi || []).filter((q) => q.k === "rough" && q.ra > 0).sort((a, b) => a.ra - b.ra)[0];
   const alike = M.length && Math.max(...M) - Math.min(...M) < 1e-3, out = {};
   if (R.mid && alike && Math.abs(M[0]) > 5e-4) out.allow = +M[0].toFixed(4);

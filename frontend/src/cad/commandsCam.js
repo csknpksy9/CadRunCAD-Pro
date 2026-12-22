@@ -113,7 +113,7 @@ export async function makePlan(sid, tbm) {
   log(`${s.name}: ${ops.length} işlem oluşturuldu`, "result");
   ops.forEach((q, i) => log(`${i + 1}. ${opName(q)}: ${toolName(tools.find((t) => t.id === q.tool))}`));
   [...notes, ...extra].forEach((n) => log(n, "warn"));
-  if (table) setState({ camTbm: { setup: sid, table, left: (d.pmi || []).filter((q) => q.tol || q.k === "rough").length - new Set(table.map((q) => q.id)).size } });
+  if (table) setState({ camTbm: { setup: sid, table, left: (d.pmi || []).filter((q) => (q.tol && !["ted", "ref"].includes(q.tol.t)) || q.k === "rough").length - new Set(table.map((q) => q.id)).size } });
   return { ops, table };
 }
 register("CAMPLAN", async () => {
@@ -220,14 +220,14 @@ register("CAMTBMLIST", async () => {
   try {
     const rows = await find(s), c = cam(), d = doc(), D = demands(rows, d.pmi, c, facesNow());
     if (s.kind === "turn") D.table.push(...turnedTo(d.pmi, c, facesNow()).table); else { D.walls(rows.filter((r) => r.k === "pocket" || r.k === "step")); D.outside(); const f = rows.find((r) => r.k === "surface"); if (f) D.surface(f, new Crib(c.tools, ownTools()).most("ball", (t) => t.d <= 10)); }
-    const left = (d.pmi || []).filter((q) => (q.tol || q.k === "rough") && !D.table.some((t) => t.id === q.id)).length;
+    const left = (d.pmi || []).filter((q) => ((q.tol && !["ted", "ref"].includes(q.tol.t)) || q.k === "rough") && !D.table.some((t) => t.id === q.id)).length;
     setState({ camTbm: { setup: s.id, table: D.table, left }, dialog: "camtbm" });
   } catch (e) { log(`Toleranslar okunamadı: ${why(e)}`, "err"); }
 }, { alias: ["TOLERANSTANI"] });
 register("CAMTBM", async () => {
   const s = needSetup();
   if (!s) return;
-  if (!(doc().pmi || []).some((q) => q.tol || q.k === "rough")) return log("Modelde tolerans yok. Önce modele toleranslı ölçü verin", "err");
+  if (!(doc().pmi || []).some((q) => (q.tol && !["ted", "ref"].includes(q.tol.t)) || q.k === "rough")) return log("Modelde tolerans yok. Önce modele toleranslı ölçü verin", "err");
   if (s.ops.length && !window.confirm(`${s.name} içindeki ${s.ops.length} işlem silinip toleranslara göre yeniden oluşturulsun mu? (Ctrl+Z ile geri alınabilir)`)) return;
   try { if (await makePlan(s.id, true)) setState({ dialog: "camtbm" }); } catch (e) { log(`Plan oluşturulamadı: ${why(e)}`, "err"); }
 }, { alias: ["TOLERANSLIPLAN", "TBM"] });
