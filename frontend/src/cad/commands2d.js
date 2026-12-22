@@ -197,7 +197,7 @@ register("TEXT", function* () {
   const rr = yield { kind: "number", msg: "Döndürme açısı <0>" };
   const rot = rr.type === "number" ? rad(rr.v) : 0;
   const t = yield { kind: "text", msg: "Metni girin" };
-  if (t.s?.trim()) addEnts({ type: "text", p, h, rot, text: t.s });
+  if (t.s?.trim()) addEnts({ type: "text", anno: true, p, h, rot, text: t.s });
 }, { alias: ["DT", "DTEXT", "METIN"] });
 
 register("MTEXT", function* () {
@@ -207,7 +207,7 @@ register("MTEXT", function* () {
   if (!Array.isArray(q)) return;
   const t = yield { kind: "text", msg: "Metni girin (satır sonu için | kullanın)" };
   const h = doc().settings.textH;
-  if (t.s?.trim()) addEnts({ type: "text", p: [Math.min(p[0], q[0]), Math.max(p[1], q[1]) - h], h, rot: 0, text: t.s.split("|").join("\n") });
+  if (t.s?.trim()) addEnts({ type: "text", anno: true, p: [Math.min(p[0], q[0]), Math.max(p[1], q[1]) - h], h, rot: 0, text: t.s.split("|").join("\n") });
 }, { alias: ["MT", "T"] });
 
 register("HATCH", function* () {
@@ -217,7 +217,7 @@ register("HATCH", function* () {
   if (r.type !== "point") return;
   const res = findBoundary(r.p);
   if (!res) return log("Kapalı sınır bulunamadı", "err");
-  addEnts({ type: "hatch", pattern, scale: doc().settings.hatchScale, loops: res });
+  addEnts({ type: "hatch", anno: true, pattern, scale: doc().settings.hatchScale, loops: res });
 }, { alias: ["H", "BH", "TARAMA"] });
 
 export function findBoundary(pt) {
@@ -434,8 +434,8 @@ function* dimLinear(kind) {
     if (!Array.isArray(p2)) return;
   } else return;
   const th = doc().settings.dimtxt;
-  const r = yield P("Ölçü çizgisi konumu", { preview: (c) => [{ type: "dim", kind, p1, p2, off: c, th }] });
-  if (r.type === "point") addEnts({ type: "dim", kind, p1, p2, off: r.p, th, layer: doc().layers.find((l) => l.name === "Ölçü") ? "Ölçü" : doc().currentLayer });
+  const r = yield P("Ölçü çizgisi konumu", { preview: (c) => [{ type: "dim", anno: true, kind, p1, p2, off: c, th }] });
+  if (r.type === "point") addEnts({ type: "dim", anno: true, kind, p1, p2, off: r.p, th, layer: doc().layers.find((l) => l.name === "Ölçü") ? "Ölçü" : doc().currentLayer });
 }
 register("DIMLINEAR", () => dimLinear("linear"), { alias: ["DLI", "DIM"] });
 register("DIMALIGNED", () => dimLinear("aligned"), { alias: ["DAL"] });
@@ -445,8 +445,8 @@ function* dimRad(kind) {
   const e = r.id && byId(r.id);
   if (!e || (e.type !== "circle" && e.type !== "arc")) return log("Daire veya yay seçin", "err");
   const th = doc().settings.dimtxt;
-  const q = yield P("Ölçü çizgisi konumu", { preview: (c) => [{ type: "dim", kind, c: e.c, r: e.r, off: c, th }] });
-  if (q.type === "point") addEnts({ type: "dim", kind, c: e.c, r: e.r, off: q.p, th });
+  const q = yield P("Ölçü çizgisi konumu", { preview: (c) => [{ type: "dim", anno: true, kind, c: e.c, r: e.r, off: c, th }] });
+  if (q.type === "point") addEnts({ type: "dim", anno: true, kind, c: e.c, r: e.r, off: q.p, th });
 }
 register("DIMRADIUS", () => dimRad("radius"), { alias: ["DRA"] });
 register("DIMDIAMETER", () => dimRad("diameter"), { alias: ["DDI"] });
@@ -461,19 +461,19 @@ register("DIMANGULAR", function* () {
   const far = (e, k) => (dist(e.p1, X) > dist(e.p2, X) ? e.p1 : e.p2);
   const p1 = dist(a.p, X) > 1e-6 ? a.p : far(e1), p2 = dist(b.p, X) > 1e-6 ? b.p : far(e2);
   const th = doc().settings.dimtxt;
-  const q = yield P("Ölçü yayı konumu", { preview: (c) => [{ type: "dim", kind: "angular", c: X, p1, p2, off: c, th }] });
-  if (q.type === "point") addEnts({ type: "dim", kind: "angular", c: X, p1, p2, off: q.p, th });
+  const q = yield P("Ölçü yayı konumu", { preview: (c) => [{ type: "dim", anno: true, kind: "angular", c: X, p1, p2, off: c, th }] });
+  if (q.type === "point") addEnts({ type: "dim", anno: true, kind: "angular", c: X, p1, p2, off: q.p, th });
 }, { alias: ["DAN"] });
 
 register("LEADER", function* () {
   const pts = [];
   for (;;) {
-    const r = yield P(pts.length ? "Sonraki nokta (Enter ile metne geç)" : "Ok başı noktası", { base: pts[pts.length - 1], preview: (c) => (pts.length ? [{ type: "leader", pts: [...pts, c] }] : []) });
+    const r = yield P(pts.length ? "Sonraki nokta (Enter ile metne geç)" : "Ok başı noktası", { base: pts[pts.length - 1], preview: (c) => (pts.length ? [{ type: "leader", anno: true, pts: [...pts, c] }] : []) });
     if (r.type === "point") pts.push(r.p); else break;
   }
   if (pts.length < 2) return;
   const t = yield { kind: "text", msg: "Açıklama metni" };
-  addEnts({ type: "leader", pts, text: t.s || "", th: doc().settings.dimtxt });
+  addEnts({ type: "leader", anno: true, pts, text: t.s || "", th: doc().settings.dimtxt });
 }, { alias: ["LE", "QLEADER", "MLEADER"] });
 
 // ---------- INQUIRY ----------

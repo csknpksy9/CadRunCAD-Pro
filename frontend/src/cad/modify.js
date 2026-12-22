@@ -1,5 +1,5 @@
 // Editing algorithms: trim, extend, offset, fillet, chamfer, break, join, explode, profile chaining.
-import {
+import { eff,
   add, sub, mul, dot, cross, dist, norm, perp, ang, polar, normA, span, angleIn, TAU, EPS,
   segs, segInter, entInter, uid, samplePts, dimGeom, isClosed, circleFrom3, expandInsert, tableLines,
 } from "./geom";
@@ -8,7 +8,8 @@ const base = (e) => ({ layer: e.layer, color: e.color });
 const lineT = (e, p) => { const d = sub(e.p2, e.p1); return dot(sub(p, e.p1), d) / (dot(d, d) || 1); };
 const arcT = (e, p) => normA(ang(e.c, p) - e.a0);
 
-export function explodeEnt(e) {
+export function explodeEnt(ent) {
+  const e = eff(ent);
   if (e.type === "polyline" || e.type === "leader") {
     const p = e.closed ? [...e.pts, e.pts[0]] : e.pts, out = [];
     for (let i = 0; i < p.length - 1; i++) out.push({ ...base(e), id: uid(), type: "line", p1: p[i], p2: p[i + 1] });

@@ -69,7 +69,7 @@ export const Canvas2D = () => {
       const s = getState(), { doc } = s, v = view();
       renderOpts.lw = s.lwDisplay;
       if (s.space === "layout") {
-        renderSheet(ctx, W, H, doc, s.paper || "A3", true);
+        renderSheet(ctx, W, H, doc);
         ctx.fillStyle = "#C9D1D9"; ctx.font = '11px "IBM Plex Sans", sans-serif';
         ctx.fillText("Pafta görünümü (salt okunur). Düzenlemek için Model sekmesine geçin · PLOT ile PDF/PNG alın", 14, H - 14);
         return;

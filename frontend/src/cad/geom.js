@@ -1,4 +1,6 @@
 // 2D geometry kernel: entity sampling, hit-testing, transforms, intersections, snaps.
+import { textWidth } from "./font";
+
 export const EPS = 1e-9;
 export const TAU = Math.PI * 2;
 export const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
@@ -20,8 +22,21 @@ export const deg = (r) => (r * 180) / Math.PI;
 export const rad = (d) => (d * Math.PI) / 180;
 export const fmt = (v, d = 4) => (Math.abs(v) < 1e-10 ? 0 : +v.toFixed(d)).toString();
 
-// block definitions resolver (set by the store on every document change)
-export const gctx = { blocks: {} };
+// Document context (set by the store on every document change): block definitions, and `anno`,
+// the model units per paper millimetre at the drawing scale (10 at 1:10).
+export const gctx = { blocks: {}, anno: 1 };
+// Annotative entities store paper sizes; eff() returns them sized for the model at the current scale.
+const ANNO_KEYS = ["h", "th", "cw", "rh", "scale"];
+const effCache = new WeakMap();
+export function eff(e) {
+  if (!e.anno || gctx.anno === 1) return e;
+  const hit = effCache.get(e);
+  if (hit && hit.k === gctx.anno) return hit.n;
+  const n = { ...e, anno: false };
+  for (const k of ANNO_KEYS) if (e[k]) n[k] = e[k] * gctx.anno;
+  effCache.set(e, { k: gctx.anno, n });
+  return n;
+}
 export const mMul = (m1, m2) => [m1[0] * m2[0] + m1[2] * m2[1], m1[1] * m2[0] + m1[3] * m2[1], m1[0] * m2[2] + m1[2] * m2[3], m1[1] * m2[2] + m1[3] * m2[3], m1[0] * m2[4] + m1[2] * m2[5] + m1[4], m1[1] * m2[4] + m1[3] * m2[5] + m1[5]];
 const expCache = new WeakMap();
 export function expandInsert(e) {
@@ -39,7 +54,8 @@ export function expandInsert(e) {
   expCache.set(e, { b, list });
   return list;
 }
-export function tableLines(e) {
+export function tableLines(ent) {
+  const e = eff(ent);
   const W = e.cw * e.cols, H = e.rh * e.rows, out = [];
   for (let i = 0; i <= e.rows; i++) out.push([[e.p[0], e.p[1] - i * e.rh], [e.p[0] + W, e.p[1] - i * e.rh]]);
   for (let j = 0; j <= e.cols; j++) out.push([[e.p[0] + j * e.cw, e.p[1]], [e.p[0] + j * e.cw, e.p[1] - H]]);
@@ -117,7 +133,8 @@ export function segs(e) {
   }
 }
 
-export function samplePts(e) {
+export function samplePts(ent) {
+  const e = eff(ent);
   switch (e.type) {
     case "line": return [e.p1, e.p2];
     case "polyline": return e.closed ? [...e.pts, e.pts[0]] : e.pts;
@@ -133,16 +150,47 @@ export function samplePts(e) {
     case "xline": case "ray": return [e.p];
     case "insert": { const l = expandInsert(e).flatMap(samplePts); return l.length ? l : [e.p]; }
     case "table": return [e.p, [e.p[0] + e.cw * e.cols, e.p[1] - e.rh * e.rows]];
-    case "dim": return dimGeom(e).lines.flat();
+    case "dim": {
+      const g = dimGeom(e), w = textWidth(g.text.s, e.th || 2.5), x0 = g.text.align === "left" ? 0 : -w / 2;
+      const u = [Math.cos(g.text.rot || 0), Math.sin(g.text.rot || 0)];
+      const T = [[x0, 0], [x0 + w, 0], [x0 + w, e.th || 2.5], [x0, e.th || 2.5]].map(([x, y]) => [g.text.p[0] + x * u[0] - y * u[1], g.text.p[1] + x * u[1] + y * u[0]]);
+      return [...g.lines.flat(), ...g.arcs.flatMap((a) => arcPts(a.c, a.r, a.a0, a.a1)), ...T];
+    }
     default: return [];
   }
 }
 
-export function textBox(e) {
-  const lines = String(e.text || "").split("\n");
-  const w = Math.max(...lines.map((l) => l.length)) * e.h * 0.62, y0 = -(lines.length - 1) * e.h * 1.4;
+export function textBox(ent) {
+  const e = eff(ent), lines = String(e.text || "").split("\n");
+  const w = textWidth(e.text || "", e.h), x0 = { center: -w / 2, right: -w }[e.align] || 0, y0 = -(lines.length - 1) * e.h * 1.4;
   const c = Math.cos(e.rot || 0), s = Math.sin(e.rot || 0);
-  return [[0, y0], [w, y0], [w, e.h], [0, e.h]].map(([x, y]) => [e.p[0] + x * c - y * s, e.p[1] + x * s + y * c]);
+  return [[x0, y0], [x0 + w, y0], [x0 + w, e.h], [x0, e.h]].map(([x, y]) => [e.p[0] + x * c - y * s, e.p[1] + x * s + y * c]);
+}
+
+// Hatch strokes clipped to the even-odd area of the loops; a line through the origin keeps neighbouring hatches aligned.
+const HATCH_ANGLES = { ANSI37: [Math.PI / 4, -Math.PI / 4], NET: [0, Math.PI / 2] };
+const hatchCache = new WeakMap();
+export function hatchLines(e, gap = e.scale || 2) {
+  const hit = hatchCache.get(e);
+  if (hit && hit.gap === gap) return hit.out;
+  const out = [];
+  for (const a of HATCH_ANGLES[e.pattern] || [Math.PI / 4]) {
+    const u = [Math.cos(a), Math.sin(a)], n = [-u[1], u[0]], rows = new Map();
+    for (const l of e.loops) for (let i = 0; i < l.length; i++) {
+      const p = l[i], q = l[(i + 1) % l.length], sp = dot(p, n) / gap, sq = dot(q, n) / gap;
+      if (Math.abs(sp - sq) < 1e-12) continue;
+      for (let k = Math.ceil(Math.min(sp, sq)); k < Math.max(sp, sq); k++) {
+        const t = (k - sp) / (sq - sp), x = dot(p, u) + t * (dot(q, u) - dot(p, u));
+        rows.has(k) ? rows.get(k).push(x) : rows.set(k, [x]);
+      }
+    }
+    for (const [k, xs] of rows) {
+      xs.sort((x, y) => x - y);
+      for (let i = 0; i + 1 < xs.length; i += 2) if (xs[i + 1] - xs[i] > 1e-9) out.push([xs[i], xs[i + 1]].map((x) => [u[0] * x + n[0] * k * gap, u[1] * x + n[1] * k * gap]));
+    }
+  }
+  hatchCache.set(e, { gap, out });
+  return out;
 }
 
 export function bbox(pts) {
@@ -338,8 +386,8 @@ export function tangentPts(e, base) {
 }
 
 // --- dimension geometry
-export function dimGeom(e) {
-  const T = e.th || 2.5, out = { lines: [], arrows: [], text: { p: [0, 0], s: "", rot: 0 }, arcs: [] };
+export function dimGeom(ent) {
+  const e = eff(ent), T = e.th || 2.5, out = { lines: [], arrows: [], text: { p: [0, 0], s: "", rot: 0 }, arcs: [] };
   const dec = e.prec ?? 2;
   if (e.kind === "linear" || e.kind === "aligned") {
     let dir;

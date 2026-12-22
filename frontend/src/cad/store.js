@@ -2,11 +2,11 @@ import { useSyncExternalStore } from "react";
 import { gctx } from "./geom";
 
 export const DEFAULT_LAYERS = [
-  { name: "0", color: "#ffffff", ltype: "Continuous", on: true, locked: false },
-  { name: "Konstrüksiyon", color: "#64d2ff", ltype: "Dashed", on: true, locked: false },
-  { name: "Ölçü", color: "#30d158", ltype: "Continuous", on: true, locked: false },
-  { name: "Gizli", color: "#ffd60a", ltype: "Hidden", on: true, locked: false },
-  { name: "Eksen", color: "#ff3b30", ltype: "Center", on: true, locked: false },
+  { name: "0", color: "#ffffff", ltype: "Continuous", on: true, locked: false, lw: 0.5 },
+  { name: "Konstrüksiyon", color: "#64d2ff", ltype: "Dashed", on: true, locked: false, lw: 0.25 },
+  { name: "Ölçü", color: "#30d158", ltype: "Continuous", on: true, locked: false, lw: 0.25 },
+  { name: "Gizli", color: "#ffd60a", ltype: "Hidden", on: true, locked: false, lw: 0.25 },
+  { name: "Eksen", color: "#ff3b30", ltype: "Center", on: true, locked: false, lw: 0.25 },
 ];
 
 export const newDoc = () => ({
@@ -47,6 +47,7 @@ export const getState = () => state;
 export function setState(patch) {
   state = { ...state, ...(typeof patch === "function" ? patch(state) : patch) };
   gctx.blocks = state.doc.blocks || {};
+  gctx.anno = 1 / (state.doc.sheet?.scale || 1);
   subs.forEach((f) => f());
 }
 export const subscribe = (f) => { subs.add(f); return () => subs.delete(f); };

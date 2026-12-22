@@ -115,10 +115,10 @@ register("TABLE", function* () {
   if (cols < 1 || rows < 1) return;
   const cw = (yield* num("Sütun genişliği", 30)) || 30, rh = (yield* num("Satır yüksekliği", 8)) || 8;
   const h = Math.min(doc().settings.textH, rh * 0.6);
-  const p = yield* pt("Tablo sol üst köşesi", { preview: (c) => [{ type: "table", p: c, rows, cols, cw, rh, h, cells: [] }] });
+  const p = yield* pt("Tablo sol üst köşesi", { preview: (c) => [{ type: "table", anno: true, p: c, rows, cols, cw, rh, h, cells: [] }] });
   if (!p) return;
   const cells = Array.from({ length: rows }, (_, i) => Array.from({ length: cols }, (_, j) => (i === 0 ? `Başlık ${j + 1}` : "")));
-  addEnts({ type: "table", p, rows, cols, cw, rh, h, cells });
+  addEnts({ type: "table", anno: true, p, rows, cols, cw, rh, h, cells });
   log("Tablo eklendi. Hücre düzenlemek için tabloya çift tıklayın veya TABLEDIT kullanın.", "result");
 }, { alias: ["TB", "TABLO"] });
 
@@ -171,9 +171,9 @@ register("DIMORDINATE", function* () {
   const p = yield* pt("Detay noktasını belirtin");
   if (!p) return;
   const th = doc().settings.dimtxt;
-  const q = yield* pt("Kılavuz bitiş noktası", { base: p, preview: (c) => [{ type: "leader", pts: [p, c], text: Math.abs(c[0] - p[0]) > Math.abs(c[1] - p[1]) ? `Y=${fmt(p[1], 2)}` : `X=${fmt(p[0], 2)}`, th }] });
+  const q = yield* pt("Kılavuz bitiş noktası", { base: p, preview: (c) => [{ type: "leader", anno: true, pts: [p, c], text: Math.abs(c[0] - p[0]) > Math.abs(c[1] - p[1]) ? `Y=${fmt(p[1], 2)}` : `X=${fmt(p[0], 2)}`, th }] });
   if (!q) return;
-  addEnts({ type: "leader", pts: [p, q], text: Math.abs(q[0] - p[0]) > Math.abs(q[1] - p[1]) ? `Y=${fmt(p[1], 2)}` : `X=${fmt(p[0], 2)}`, th });
+  addEnts({ type: "leader", anno: true, pts: [p, q], text: Math.abs(q[0] - p[0]) > Math.abs(q[1] - p[1]) ? `Y=${fmt(p[1], 2)}` : `X=${fmt(p[0], 2)}`, th });
 }, { alias: ["DOR", "DIMORD"] });
 
 register("DIMCENTER", function* () {
@@ -492,12 +492,9 @@ register("PAN", () => log("Kaydırmak için orta fare tuşunu basılı tutup sü
 register("MODELSPACE", () => setState({ space: "model", mode: "2d" }), { alias: ["MODEL2B", "MS"] });
 register("LAYOUT", () => setState({ space: "layout", mode: "2d" }), { alias: ["LAYOUT1", "PS", "PAFTA"] });
 register("LWDISPLAY", () => { setState({ lwDisplay: !getState().lwDisplay }); log(`<Çizgi kalınlığı gösterimi ${getState().lwDisplay ? "açık" : "kapalı"}>`); }, { alias: ["LWT", "LINEWEIGHT"] });
-register("PLOT", function* () {
-  const f = yield { kind: "point", msg: "Çıktı biçimi [PDF / PNG] <PDF>", options: opts("PDF:PDF PNG:PNG") };
-  const paper = yield { kind: "point", msg: "Kağıt boyutu [A4 / A3 / A2 / A1] <A3>", options: opts("A4:A4 A3:A3 A2:A2 A1:A1") };
-  plot(f.type === "keyword" ? f.key : "PDF", paper.type === "keyword" ? paper.key : "A3");
-}, { alias: ["PRINT", "CIKTI", "EXPORTPDF"] });
-register("EXPORTPNG", () => plot("PNG", "A3"), { alias: ["PNGOUT", "PNG"] });
+register("PLOT", () => setState({ dialog: "plot", mode: "2d" }), { alias: ["PRINT", "CIKTI", "PAGESETUP", "TITLEBLOCK", "ANTET"] });
+register("EXPORTPDF", () => plot("PDF"), {});
+register("EXPORTPNG", () => plot("PNG"), { alias: ["PNGOUT", "PNG"] });
 register("EXPORTSVG", () => exportSVG(), { alias: ["SVGOUT", "SVG"] });
 
 // grip editing (started from the canvas when a grip of a selected object is clicked)

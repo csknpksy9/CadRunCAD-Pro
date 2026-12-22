@@ -1,5 +1,5 @@
 // DXF R12 (AC1009) writer. Anything R12 cannot hold exactly is reported in `notes`, never dropped silently.
-import { samplePts, dimGeom, deg, normA, isClosed, tableLines } from "./geom";
+import { eff, samplePts, dimGeom, deg, normA, isClosed, tableLines } from "./geom";
 import { explodeEnt } from "./modify";
 
 const ACI = [[1, 255, 0, 0], [2, 255, 255, 0], [3, 0, 255, 0], [4, 0, 255, 255], [5, 0, 0, 255], [6, 255, 0, 255], [7, 255, 255, 255], [8, 128, 128, 128], [30, 255, 127, 0]];
@@ -64,7 +64,8 @@ export function toDXF(doc) {
     if (just) { g(72, just); xy(q, 1); }
   });
 
-  const write = (e) => {
+  const write = (ent) => {
+    const e = eff(ent);
     switch (e.type) {
       case "line": line(e, e.p1, e.p2); break;
       case "circle": head("CIRCLE", e); xy(e.c); g(40, e.r); break;

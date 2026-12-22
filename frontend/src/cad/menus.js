@@ -3,7 +3,7 @@ export const MENUS = [
   { id: "dosya", label: "Dosya", items: [
     { l: "Yeni", c: "NEW", k: "Ctrl+N" }, { l: "Aç...", c: "OPEN", k: "Ctrl+O" }, { l: "Projelerim (Bulut)", c: "PROJECTS" }, "-",
     { l: "Yeni Sekme", c: "NEWTAB" }, { l: "Kaydet", c: "QSAVE", k: "Ctrl+S" }, { l: "Farklı Kaydet (.ocad)", c: "SAVEAS" }, { l: "Çizimi Yeniden Adlandır", c: "RENAME" }, "-",
-    { l: "Dışa Aktar → STEP (.stp)", c: "EXPORTSTEP", strong: true }, { l: "Dışa Aktar → DXF", c: "EXPORTDXF" }, { l: "Dışa Aktar → STL", c: "EXPORTSTL" }, { l: "Dışa Aktar → IGES", c: "EXPORTIGES" }, { l: "Dışa Aktar → SVG", c: "EXPORTSVG" }, "-", { l: "Çizdir (PDF/PNG)...", c: "PLOT", k: "Ctrl+P" }, { l: "Pafta Önizleme", c: "LAYOUT" }, "-",
+    { l: "Dışa Aktar → STEP (.stp)", c: "EXPORTSTEP", strong: true }, { l: "Dışa Aktar → DXF", c: "EXPORTDXF" }, { l: "Dışa Aktar → STL", c: "EXPORTSTL" }, { l: "Dışa Aktar → IGES", c: "EXPORTIGES" }, { l: "Dışa Aktar → SVG", c: "EXPORTSVG" }, "-", { l: "Sayfa Yapısı, Antet ve Çizdir...", c: "PLOT", k: "Ctrl+P" }, { l: "Pafta Önizleme", c: "LAYOUT" }, "-",
     { l: "İçe Aktar (STEP, IGES, STL, OBJ, DXF, SVG...)", c: "IMPORT" }, "-", { l: "Native Masaüstü Sürüm", c: "NATIVE" },
   ] },
   { id: "duzen", label: "Düzen", items: [
@@ -90,7 +90,7 @@ export const RIBBON = {
     { title: "Seçim", tools: [["SELECTALL", "Select All", "MousePointerSquareDashed", 1], ["SELECTSIMILAR", "Select Similar", "MousePointer2"]] },
   ] },
   cikti: { label: "Çıktı", panels: [
-    { title: "Çizdir", tools: [["PLOT", "Plot (PDF)", "Printer", 1], ["EXPORTPNG", "PNG", "Image", 1], ["LAYOUT", "Pafta Önizleme", "FileText", 1]] },
+    { title: "Çizdir", tools: [["PLOT", "Sayfa ve Çizdir", "Printer", 1], ["EXPORTPDF", "PDF", "FileText", 1], ["EXPORTPNG", "PNG", "Image", 1], ["LAYOUT", "Pafta Önizleme", "FileText", 1]] },
     { title: "Dışa Aktar", tools: [["EXPORTDXF", "DXF", "FileCode2", 1], ["EXPORTSVG", "SVG", "FileImage", 1]] },
   ] },
   express: { label: "Express Tools", panels: [

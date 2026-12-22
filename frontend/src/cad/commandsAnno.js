@@ -8,7 +8,7 @@ const doc = () => getState().doc;
 const byId = (id) => doc().entities.find((e) => e.id === id);
 const th = () => doc().settings.dimtxt;
 const dimLayer = () => (doc().layers.find((l) => l.name === "Ölçü") ? "Ölçü" : doc().currentLayer);
-const mkDim = (e) => ({ id: uid(), layer: dimLayer(), color: "BYLAYER", type: "dim", th: th(), ...e });
+const mkDim = (e) => ({ id: uid(), layer: dimLayer(), color: "BYLAYER", type: "dim", anno: true, th: th(), ...e });
 const mk = (e) => ({ id: uid(), layer: doc().currentLayer, color: doc().curColor || "BYLAYER", ...e });
 const addEnts = (...es) => setEntities((l) => [...l, ...es]);
 const replace = (map) => setEntities((l) => l.map((e) => map[e.id] || e));
@@ -239,7 +239,7 @@ register("DATAEXTRACTION", function* () {
   const p = yield* pt("Tablo ekleme noktası");
   if (!p) return;
   const h = doc().settings.textH;
-  addEnts(mk({ type: "table", p, cols: 2, rows: rows.length + 1, cw: 40, rh: h * 2.4, h, cells: [["Nesne", "Adet"], ...rows.map(([k, v]) => [k, String(v)])] }));
+  addEnts(mk({ type: "table", anno: true, p, cols: 2, rows: rows.length + 1, cw: 40, rh: h * 2.4, h, cells: [["Nesne", "Adet"], ...rows.map(([k, v]) => [k, String(v)])] }));
 }, { alias: ["DX", "VERICIKAR"] });
 
 register("MEASUREANGLE", function* () {
