@@ -1,11 +1,12 @@
 // Paper-space rendering for the layout tab and plotting (vector PDF, PNG, SVG).
 import { makeView, drawEntity, renderOpts, widthOf } from "./render2d";
-import { getState, log, entColor } from "./store";
+import { getState, log, entColor, layerOf, layerShown } from "./store";
 import { entBox, bbox, samplePts, fmt, expandInsert, gctx, eff } from "./geom";
 import { download } from "./io";
 import { explodeEnt } from "./modify";
 import { isAnno } from "./symbols";
-import { sheetOf, sheetGeom, placement, drawSheetFurniture, scaleLabel, visibleEnts as visible } from "./sheet";
+import { sheetGeom, placement, drawSheetFurniture, scaleLabel, visibleEnts as visible } from "./sheet";
+import { layoutsOf, layoutEnts, layoutSheet, activeLayout, pack } from "./spaces";
 import { PdfContext } from "./pdfctx";
 import { FONT, CAP } from "./font";
 
@@ -14,25 +15,25 @@ function extents(doc) {
   return pts.length ? bbox(pts) : [0, 0, 100, 100];
 }
 
-// Draws the sheet into a context whose unit is one paper millimetre.
-export function drawSheet(ctx, doc, sheet = sheetOf(doc)) {
-  const { W, H, frame: f } = sheetGeom(sheet), pl = placement(doc, sheet), { ext: b, area: a } = pl;
+const current = (doc) => activeLayout(doc) || layoutsOf(doc)[0];
+// Draws a layout into a context whose unit is one paper millimetre: its viewports and paper objects, then frame and title block.
+export function drawSheet(ctx, doc, sheet = layoutSheet(doc), layout = current(doc)) {
+  const { W, H, frame: f } = sheetGeom(sheet), keep = gctx.anno;
   ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, W, H);
-  const v = makeView((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, sheet.scale, a.w, a.h);
-  const keep = gctx.anno;
   ctx.save();
-  ctx.beginPath(); ctx.rect(f.x, f.y, f.w, f.h); ctx.clip();
-  ctx.translate(a.x, a.y);
+  if (sheet.frame !== false) { ctx.beginPath(); ctx.rect(f.x, f.y, f.w, f.h); ctx.clip(); }
   Object.assign(renderOpts, { paper: true, mono: sheet.mono });
-  gctx.anno = 1 / sheet.scale;
-  try { visible(doc).forEach((e) => drawEntity(ctx, v, doc, e)); } finally { Object.assign(renderOpts, { paper: false, mono: false }); gctx.anno = keep; }
+  gctx.anno = 1;
+  try {
+    const v = makeView(W / 2, H / 2, 1, W, H);
+    layoutEnts(doc, layout, sheet).forEach((e) => { const l = layerOf(doc, e.layer); if (layerShown(l) && l.plot !== false) drawEntity(ctx, v, doc, e); });
+  } finally { Object.assign(renderOpts, { paper: false, mono: false }); gctx.anno = keep; }
   ctx.restore();
   drawSheetFurniture(ctx, sheet);
-  return pl;
 }
 
 // Fits the sheet into a pixel area of a canvas (layout tab and plot preview).
-export function renderSheet(ctx, W, H, doc, sheet = sheetOf(doc)) {
+export function renderSheet(ctx, W, H, doc, sheet = layoutSheet(doc)) {
   const g = sheetGeom(sheet), k = Math.min(W / g.W, H / g.H) * 0.94, ox = (W - g.W * k) / 2, oy = (H - g.H * k) / 2;
   ctx.fillStyle = "#3A3F4B"; ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = "rgba(0,0,0,0.4)"; ctx.fillRect(ox + 4, oy + 4, g.W * k, g.H * k);
@@ -40,13 +41,14 @@ export function renderSheet(ctx, W, H, doc, sheet = sheetOf(doc)) {
   try { return drawSheet(ctx, doc, sheet); } finally { ctx.restore(); }
 }
 
-export async function sheetPDF(doc, sheet, fontBase64) {
-  const { jsPDF } = await import("jspdf");
-  const { W, H } = sheetGeom(sheet);
-  const pdf = new jsPDF({ orientation: W > H ? "landscape" : "portrait", unit: "mm", format: [W, H], compress: true, putOnlyUsedFonts: true });
+// One PDF page for every [sheet, layout] pair
+export async function sheetPDF(doc, sheet, fontBase64, pages = [[sheet, current(doc)]]) {
+  const { jsPDF } = await import("jspdf"), size = (s) => { const { W, H } = sheetGeom(s); return [[W, H], W > H ? "landscape" : "portrait"]; };
+  const [format, orientation] = size(pages[0][0]);
+  const pdf = new jsPDF({ orientation, unit: "mm", format, compress: true, putOnlyUsedFonts: true });
   pdf.addFileToVFS("osifont.ttf", fontBase64); pdf.addFont("osifont.ttf", FONT, "normal");
   pdf.setProperties({ title: sheet.title, subject: sheet.number || "", author: sheet.creator || "", creator: "OpenCAD Pro" });
-  drawSheet(new PdfContext(pdf), doc, sheet);
+  pages.forEach(([s, l], i) => { if (i) pdf.addPage(...size(s)); drawSheet(new PdfContext(pdf), doc, s, l); });
   return pdf;
 }
 
@@ -58,9 +60,9 @@ async function fontData() {
   return btoa(s);
 }
 
-export async function plot(format = "PDF") {
-  const { doc } = getState(), sheet = sheetOf(doc), { W, H } = sheetGeom(sheet);
-  const name = `${(doc.name || "cizim").replace(/\s+/g, "_")}_${sheet.paper}`;
+export async function plot(format = "PDF", all = false) {
+  const { doc } = getState(), sheet = layoutSheet(doc), { W, H } = sheetGeom(sheet), pages = all ? layoutsOf(doc).map((l) => [layoutSheet(doc, l), l]) : undefined;
+  const name = `${(doc.name || "cizim").replace(/\s+/g, "_")}_${all ? "tum-paftalar" : sheet.paper}`;
   try {
     if (format === "PNG") {
       const dpmm = W * H > 3e5 ? 8 : 12, c = document.createElement("canvas"); // about 200 or 300 dpi
@@ -71,14 +73,14 @@ export async function plot(format = "PDF") {
       drawSheet(ctx, doc, sheet);
       const blob = await new Promise((r) => c.toBlob(r, "image/png"));
       await download(blob, `${name}.png`);
-    } else await download((await sheetPDF(doc, sheet, await fontData())).output("blob"), `${name}.pdf`);
+    } else await download((await sheetPDF(doc, sheet, await fontData(), pages)).output("blob"), `${name}.pdf`);
   } catch (e) { console.error(e); return log(`Çıktı oluşturulamadı: ${e.message}`, "err"); }
-  log(`${sheet.paper} ${format} çıktısı oluşturuldu (ölçek ${scaleLabel(sheet.scale)})`, "result");
-  if (!placement(doc, sheet).fits) log("Çizim bu ölçekte kâğıda sığmıyor veya antetle çakışıyor. Daha küçük ölçek ya da daha büyük kâğıt seçin.", "warn");
+  log(all ? `${pages.length} pafta tek PDF'e yazıldı` : `${sheet.paper} ${format} çıktısı oluşturuldu (ölçek ${scaleLabel(sheet.scale)})`, "result");
+  if (!all && layoutEnts(doc, current(doc), sheet).some((e) => e.auto) && !placement(doc, sheet).fits) log("Çizim bu ölçekte kâğıda sığmıyor veya antetle çakışıyor. Daha küçük ölçek ya da daha büyük kâğıt seçin.", "warn");
 }
 
 export function exportSVG() {
-  const { doc } = getState();
+  const doc = pack(getState().doc);
   const b = extents(doc), pad = 5, W = b[2] - b[0] + pad * 2, H = b[3] - b[1] + pad * 2;
   const Y = (y) => fmt(b[3] + pad - y, 4), X = (x) => fmt(x - b[0] + pad, 4);
   const out = [];

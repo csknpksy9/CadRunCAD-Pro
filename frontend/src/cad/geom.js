@@ -3,6 +3,7 @@ import { textWidth } from "./font";
 import { linearDir } from "./dims";
 import { annoGeom, isAnno, arrowPoly } from "./symbols";
 import { nurbsPts, splineNurbs, ellipseAt, ellipseOpen, ellipseEnd, curveOf, curveParam, curveLength } from "./nurbs";
+import { vpOutline } from "./spaces";
 import PATTERNS from "./patterns.json";
 
 export const EPS = 1e-9;
@@ -147,7 +148,7 @@ export function segs(e) {
     case "circle": return [{ t: "arc", c: e.c, r: e.r, a0: 0, a1: TAU, full: true }];
     case "arc": return [{ t: "arc", c: e.c, r: e.r, a0: e.a0, a1: e.a1 }];
     case "polyline": return polySegs(e);
-    case "spline": case "ellipse": case "wipeout": {
+    case "spline": case "ellipse": case "wipeout": case "viewport": {
       const p = samplePts(e), out = [];
       for (let i = 0; i < p.length - 1; i++) out.push({ t: "line", a: p[i], b: p[i + 1] });
       return out;
@@ -174,6 +175,7 @@ export function samplePts(ent) {
     case "circle": return arcPts(e.c, e.r, 0, TAU, 96);
     case "arc": return arcPts(e.c, e.r, e.a0, e.a1);
     case "point": return [e.p];
+    case "viewport": return [...vpOutline(e), vpOutline(e)[0]];
     case "text": return textBox(e);
     case "hatch": return e.loops.flat();
     case "xline": case "ray": return [e.p];
@@ -252,6 +254,8 @@ export function bbox(pts) {
   return [x0, y0, x1, y1];
 }
 export const entBox = (e) => bbox(samplePts(e));
+const boxCache = new WeakMap();
+export const boxOf = (e) => { const an = e.anno || e.type === "insert" ? gctx.anno : 0, hit = boxCache.get(e); if (hit && hit.an === an && hit.bl === (e.type === "insert" ? gctx.blocks : 0)) return hit; const b = entBox(e); b.an = an; b.bl = e.type === "insert" ? gctx.blocks : 0; boxCache.set(e, b); return b; };
 
 export function distToSeg(p, a, b) {
   const d = sub(b, a), l2 = dot(d, d);
@@ -341,6 +345,8 @@ export function transform(e, m) {
   if (e.cv) n.cv = e.cv.map(P);
   if (e.org) n.org = P(e.org);
   if (e.bulges && det < 0) n.bulges = e.bulges.map((b) => -b);
+  if (e.clip) n.clip = e.clip.map(P);
+  if (e.type === "viewport") Object.assign(n, { w: e.w * s, h: e.h * s });
   if (e.loops) n.loops = e.loops.map((l) => l.map(P));
   if (e.dir) n.dir = norm(sub(P(add(e.p, e.dir)), n.p));
   if (e.type === "insert") Object.assign(n, { rot: (e.rot || 0) + rot, sx: (e.sx ?? 1) * s, sy: (e.sy ?? 1) * s * (det < 0 ? -1 : 1) });
@@ -442,6 +448,7 @@ export function snapPoints(e) {
       [0, 1, 2, 3].forEach((i) => { const t = (i * Math.PI) / 2; if (!ellipseOpen(e) || angleIn(t, e.t0, e.t1)) P(ellipseAt(e, t), "quad"); });
       break;
     case "point": P(e.p, "node"); break;
+    case "viewport": vpOutline(e).forEach((p) => P(p, "end")); P(e.p, "cen"); break;
     case "insert": P(e.p, "ins"); expandInsert(e).forEach((c) => out.push(...snapPoints(c))); break;
     case "table": tableLines(e).forEach(([a, b]) => { P(a, "end"); P(b, "end"); }); break;
     case "ray": P(e.p, "end"); break;

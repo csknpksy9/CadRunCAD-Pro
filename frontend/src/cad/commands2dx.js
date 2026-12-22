@@ -1,6 +1,7 @@
 // Extended 2D command set: blocks, groups, clipboard, layer tools, advanced draw/modify/dims, output.
 import { register, run } from "./engine";
-import { getState, setState, setEntities, commit, log, runtime, expandGroups, layerOf, selectable } from "./store";
+import { getState, setState, setEntities, commit, log, runtime, expandGroups, layerOf, selectable, goSpace } from "./store";
+import { layoutsOf } from "./spaces";
 import {
   uid, add, sub, mul, dist, ang, polar, rad, deg, norm, perp, dot, fmt, TAU, span, normA,
   transform, mTranslate, mRotate, mScale, mMul, samplePts, entLength, entBox, bbox, isClosed, dimGeom, hitDist, segInter, catmull, gctx, eff, colX, polySegs, bulgeOf, distToSeg, distToArc,
@@ -484,7 +485,8 @@ register("LAYMRG", function* () {
 // ---------- VIEW & OUTPUT ----------
 register("VPORTS", function* () {
   const o = yield { kind: "point", msg: "Görünüm alanı sayısı [1 / 2 dikey] <2>", options: opts("1:Tek 2:İki") };
-  setState({ vports: o.type === "keyword" && o.key === "1" ? 1 : 2, mode: "2d", space: "model" });
+  if (getState().space === "layout") goSpace(null);
+  setState({ vports: o.type === "keyword" && o.key === "1" ? 1 : 2, mode: "2d" });
 }, { alias: ["VIEWPORTS", "GORUNUMALANI"] });
 register("ZOOMIN", () => runtime.view2d?.zoom(1.5), { alias: ["ZI"] });
 register("ZOOMOUT", () => runtime.view2d?.zoom(1 / 1.5), { alias: ["ZO"] });
@@ -493,8 +495,8 @@ register("PAN", function* () {
   const b = a && (yield* pt("İkinci nokta", { base: a }));
   if (b) runtime.view2d?.pan(sub(b, a));
 }, { alias: ["P"] });
-register("MODELSPACE", () => setState({ space: "model", mode: "2d" }), { alias: ["MODEL2B", "MS"] });
-register("LAYOUT", () => setState({ space: "layout", mode: "2d" }), { alias: ["LAYOUT1", "PS", "PAFTA"] });
+register("MODELSPACE", () => goSpace(null), { alias: ["MODEL2B"] });
+register("LAYOUT", () => goSpace({ kind: "layout", id: layoutsOf(doc())[0].id }), { alias: ["LAYOUT1", "PAFTA"] });
 register("LWDISPLAY", () => { setState({ lwDisplay: !getState().lwDisplay }); log(`<Çizgi kalınlığı gösterimi ${getState().lwDisplay ? "açık" : "kapalı"}>`); }, { alias: ["LWT", "LINEWEIGHT"] });
 register("PLOT", () => setState({ dialog: "plot", mode: "2d" }), { alias: ["PRINT", "CIKTI", "PAGESETUP", "TITLEBLOCK", "ANTET"] });
 register("EXPORTPDF", () => plot("PDF"), {});

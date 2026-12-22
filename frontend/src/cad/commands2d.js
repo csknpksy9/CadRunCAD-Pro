@@ -1,6 +1,6 @@
 // AutoCAD-style 2D drawing, modify, dimension and inquiry commands.
 import { register } from "./engine";
-import { getState, setState, setEntities, log, runtime, layerOf } from "./store";
+import { getState, setState, setEntities, log, runtime, layerOf, layerShown } from "./store";
 import {
   uid, add, sub, mul, dist, mid, ang, polar, rad, deg, norm, perp, dot, fmt, TAU,
   arcFrom3, circleFrom3, transform, mTranslate, mRotate, mScale, mMirror, entArea, entLength,
@@ -19,7 +19,7 @@ const mk = (e) => {
 };
 const addEnts = (...es) => setEntities((list) => [...list, ...es.map(mk)]);
 // what a trim or extend may stop at: visible geometry, not dimensions, symbols or text
-const cutters = () => doc().entities.filter((e) => !["dim", "sym", "leader", "text", "hatch", "table"].includes(e.type) && layerOf(doc(), e.layer).on !== false);
+const cutters = () => doc().entities.filter((e) => !["dim", "sym", "leader", "text", "hatch", "table", "viewport", "image"].includes(e.type) && layerShown(layerOf(doc(), e.layer)));
 const byId = (id) => doc().entities.find((e) => e.id === id);
 const P = (msg, o = {}) => ({ kind: "point", msg, ...o });
 const opts = (s) => s.split(" ").map((x) => { const [key, label] = x.split(":"); return { key, label }; });
@@ -241,7 +241,7 @@ register("HATCH", function* () {
 }, { alias: ["H", "BH", "TARAMA"] });
 
 export function findBoundary(pt, withIds) {
-  const res = boundaryAt(pt, doc().entities.filter((e) => doc().layers.find((l) => l.name === e.layer)?.on !== false));
+  const res = boundaryAt(pt, doc().entities.filter((e) => layerShown(layerOf(doc(), e.layer))));
   return res && (withIds ? res : res.loops);
 }
 

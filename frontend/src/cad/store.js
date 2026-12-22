@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { gctx } from "./geom";
 import { syncDims } from "./assoc";
+import { settle, paperDims, enter, activeLayout, activeVp, layoutsOf, autoViewport, layoutSheet } from "./spaces";
 
 export const DEFAULT_LAYERS = [
   { name: "0", color: "#ffffff", ltype: "Continuous", on: true, locked: false, lw: 0.5 },
@@ -29,7 +30,9 @@ let state = {
   selectedBody: null,
   mode: "2d",
   ribbon: "giris",
-  osnap: true, ortho: false, grid: true, polar: false, snap: false,
+  osnap: true, ortho: false, grid: true, polar: false, snap: false, otrack: true, dyn: true, polarInc: 15,
+  snaps: { end: true, mid: true, cen: true, quad: true, int: true, perp: true, tan: true, node: true, ins: true, ext: true, gcen: false, near: false, par: false },
+  snapOnce: null, angleLock: null, removing: false,
   bodies: [], buildErrors: [], building: false,
   log: [{ t: "OpenCAD Pro hazır. Komut yazın veya menüden seçin (YARDIM için ?).", k: "info" }],
   prompt: null,
@@ -47,8 +50,11 @@ const subs = new Set();
 export const getState = () => state;
 export function setState(patch) {
   state = { ...state, ...(typeof patch === "function" ? patch(state) : patch) };
+  if (state.mode === "3d" && state.doc.space) state = { ...state, doc: enter(state.doc, null), selection: [] }; // solids are built from the model
   gctx.blocks = state.doc.blocks || {};
-  gctx.anno = 1 / (state.doc.sheet?.scale || 1);
+  const sp = state.doc.space?.kind;
+  state.space = sp === "layout" || sp === "vp" ? "layout" : "model";
+  gctx.anno = sp === "layout" ? 1 : 1 / (activeVp(state.doc)?.scale || state.doc.sheet?.scale || 1);
   gctx.dec = state.doc.settings.dimdsep || ",";
   gctx.prec = state.doc.settings.dimprec ?? 2;
   subs.forEach((f) => f());
@@ -60,7 +66,9 @@ export function commit(fn) {
   past.push(state.doc);
   if (past.length > 200) past.shift();
   future.length = 0;
-  const doc = fn(state.doc), entities = syncDims(state.doc.entities, doc.entities);
+  const doc = fn(state.doc), prev = state.doc.entities, same = (doc.space?.id || doc.space?.name) === (state.doc.space?.id || state.doc.space?.name);
+  let entities = doc.entities;
+  if (same) { if (doc.space?.kind === "layout") entities = paperDims(prev, settle(prev, entities)); entities = syncDims(prev, entities); }
   setState({ doc: entities === doc.entities ? doc : { ...doc, entities }, dirty: true });
 }
 export const updateDoc = (patch) => commit((d) => ({ ...d, ...patch }));
@@ -88,11 +96,26 @@ export function log(t, k = "info") {
   setState((s) => ({ log: [...s.log.slice(-300), { t, k }] }));
 }
 
-export const layerOf = (doc, name) => doc.layers.find((l) => l.name === name) || doc.layers[0];
+const layerMaps = new WeakMap();
+export function layerOf(doc, name) {
+  let m = layerMaps.get(doc.layers);
+  if (!m) layerMaps.set(doc.layers, (m = new Map(doc.layers.map((l) => [l.name, l]))));
+  return m.get(name) || doc.layers[0];
+}
+export const layerShown = (l) => l.on !== false && !l.frozen;
+// Goes to the model (null), a layout, a viewport of a layout or a block definition.
+export function goSpace(space) { setState((s) => ({ doc: enter(s.doc, space), selection: [], mode: "2d" })); }
+// Changes the page setup of the open layout, and with it the viewports that still follow it.
+export function setSheet(patch) {
+  const d = state.doc, l = activeLayout(d), first = !l || l.id === layoutsOf(d)[0].id;
+  let n = first ? { ...d, sheet: { ...d.sheet, ...patch } } : { ...d, layouts: d.layouts.map((x) => (x.id === l.id ? { ...x, sheet: { ...x.sheet, ...patch } } : x)) };
+  if (n.space?.kind === "layout") { const sheet = layoutSheet(n); n = { ...n, entities: n.entities.map((e) => (e.auto ? autoViewport(n, sheet, e) : e)) }; }
+  setState({ doc: n, dirty: true });
+}
 export const entColor = (doc, e) => (e.color && e.color !== "BYLAYER" ? e.color : layerOf(doc, e.layer).color);
 
 // Objects the user can pick: on a visible, unlocked layer.
-export const selectable = () => state.doc.entities.filter((e) => { const l = layerOf(state.doc, e.layer); return l.on !== false && !l.locked; });
+export const selectable = () => state.doc.entities.filter((e) => { const l = layerOf(state.doc, e.layer); return layerShown(l) && !l.locked; });
 
 export function expandGroups(ids) {
   const ents = state.doc.entities, set = new Set(ids);

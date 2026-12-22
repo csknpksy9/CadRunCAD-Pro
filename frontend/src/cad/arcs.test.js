@@ -1,4 +1,4 @@
-import { polySegs, entArea, entLength, transform, mMirror, mRotate, hitDist, hatchLines, dist } from "./geom";
+import { polySegs, entArea, entLength, transform, mMirror, mRotate, hitDist, hatchLines, dist, samplePts } from "./geom";
 import { filletAny, filletPoly, sharedCorner, breakEnt, offsetEnt, explodeEnt, joinEnts, profilesFrom, trimEnt } from "./modify";
 import { reversePts } from "./commands2dx";
 import { commit, getState, resetDoc, newDoc } from "./store";

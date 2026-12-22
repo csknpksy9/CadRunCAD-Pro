@@ -1,16 +1,25 @@
-import { samplePts, arcPts, TAU, expandInsert, tableLines, tableTexts, hatchLines, polySegs, eff } from "./geom";
+import { boxOf, gctx, samplePts, arcPts, TAU, expandInsert, tableLines, tableTexts, hatchLines, polySegs, eff } from "./geom";
 import { annoGeom, arrowPoly } from "./symbols";
 import { gripsOf } from "./grips";
-import { entColor, layerOf } from "./store";
+import { entColor, layerOf, layerShown } from "./store";
+import { modelEnts, vpToPaper, vpToModel, vpOutline } from "./spaces";
 import { FONT, CAP } from "./font";
 
 // paper: the context is in paper millimetres (sheets and plots) instead of screen pixels.
-export const renderOpts = { lw: false, paper: false, mono: false };
+// sheet: a layout on screen, white paper drawn in pixels.
+export const renderOpts = { lw: false, paper: false, mono: false, sheet: false };
 
-const DASH = { Continuous: [], Dashed: [10, 6], Hidden: [5, 4], Center: [18, 4, 4, 4], Phantom: [18, 4, 4, 4, 4, 4], Dot: [2, 4] };
+const DASH = { Continuous: [], Dashed: [10, 6], Hidden: [5, 4], Center: [18, 4, 4, 4], Phantom: [18, 4, 4, 4, 4, 4], Dot: [2, 4], DashedSpaced: [10, 14], LongShort: [18, 4, 7, 4], DashDot: [10, 4, 2, 4], DashDotDot: [10, 4, 2, 4, 2, 4], DashDashDot: [10, 4, 10, 4, 2, 4] };
 // ISO 128-2 line types as multiples of the line width: dash 12d, long dash 24d, dot 0.5d, gap 3d
-const ISO_DASH = { Dashed: [12, 3], Hidden: [12, 3], Center: [24, 3, 0.5, 3], Phantom: [24, 3, 0.5, 3, 0.5, 3], Dot: [0.5, 3] };
+const ISO_DASH = { Dashed: [12, 3], Hidden: [12, 3], Center: [24, 3, 0.5, 3], Phantom: [24, 3, 0.5, 3, 0.5, 3], Dot: [0.5, 3], DashedSpaced: [12, 18], LongShort: [24, 3, 6, 3], DashDot: [12, 3, 0.5, 3], DashDotDot: [12, 3, 0.5, 3, 0.5, 3], DashDashDot: [12, 3, 12, 3, 0.5, 3] };
 export const LTYPES = Object.keys(DASH);
+export const ltypesOf = (doc) => [...LTYPES, ...Object.keys(doc.ltypes || {}).filter((n) => !DASH[n])];
+// Dashes in context units. Line types loaded from a file are lengths in mm (times LTSCALE), the built-in ones follow the line width.
+function dashOf(doc, name, lw, v, k) {
+  const own = !DASH[name] && doc.ltypes?.[name];
+  if (own) { const d = own.map((x) => Math.max(Math.abs(x) * k * v.scale * gctx.anno, renderOpts.paper ? 0.1 : 1)); return d.reduce((a, b) => a + b, 0) < (renderOpts.paper ? 0.3 : 4) ? [] : d; }
+  return renderOpts.paper ? (ISO_DASH[name] || []).map((x) => x * lw * k) : (DASH[name] || []).map((x) => x * k);
+}
 export const DEFAULT_LW = 0.25;
 const px = () => (renderOpts.paper ? 0.25 : 1); // one "screen pixel" of symbol size in context units
 
@@ -67,20 +76,41 @@ function hatch(ctx, v, e, color) {
   ctx.stroke();
 }
 
+// The view of paper v as seen in the model through a viewport
+export const viewThrough = (v, vp) => ({ scale: v.scale * vp.scale, cx: vp.vc[0], cy: vp.vc[1], w: v.w, h: v.h, toS: (p) => v.toS(vpToPaper(vp, p)), toW: (x, y) => vpToModel(vp, v.toW(x, y)) });
+function viewport(ctx, v, doc, e, color, opt) {
+  const outline = () => { ctx.beginPath(); path(ctx, v, vpOutline(e)); ctx.closePath(); }, keep = gctx.anno, hidden = new Set(e.frozen || []), vv = viewThrough(v, e);
+  if (e.on !== false && !opt.outline) {
+    ctx.save(); outline(); ctx.clip();
+    gctx.anno = 1 / e.scale;
+    const B = vpOutline(e).map((p) => vpToModel(e, p)), X = B.map((p) => p[0]), Y = B.map((p) => p[1]), win = [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)];
+    try { for (const m of modelEnts(doc)) { const l = layerOf(doc, m.layer); if (layerShown(l) && !hidden.has(l.name) && !(renderOpts.paper && l.plot === false) && inWindow(m, win)) drawEntity(ctx, vv, doc, m); } } finally { gctx.anno = keep; ctx.restore(); }
+  }
+  if (renderOpts.paper) return;
+  ctx.strokeStyle = opt.color || (opt.active ? "#0A84FF" : color === "#000000" ? "#8C97A7" : color); ctx.lineWidth = opt.active ? 3 : opt.width || 1; ctx.setLineDash(opt.dash || []);
+  outline(); ctx.stroke();
+}
+// False only for objects that lie wholly outside the shown area
+export function inWindow(e, [x0, y0, x1, y1]) {
+  if (e.type === "xline" || e.type === "ray") return true;
+  const b = boxOf(e);
+  return b[2] >= x0 && b[0] <= x1 && b[3] >= y0 && b[1] <= y1;
+}
+
 export function drawEntity(ctx, v, doc, ent, opt = {}) {
   const e = eff(ent), u = px();
   const layer = layerOf(doc, e.layer);
   let color = opt.color || entColor(doc, e);
-  if (renderOpts.paper && (renderOpts.mono || /^#f{3,6}$/i.test(color))) color = "#000000";
+  if ((renderOpts.paper && renderOpts.mono) || ((renderOpts.paper || renderOpts.sheet) && /^#f{3,6}$/i.test(color))) color = "#000000";
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
-  const ltype = e.ltype || layer.ltype, lw = widthOf(doc, e);
+  const ltype = e.ltype && e.ltype !== "BYLAYER" ? e.ltype : layer.ltype, lw = widthOf(doc, e), lts = (e.lts || 1) * (doc.settings.ltscale || 1);
   if (renderOpts.paper) {
-    const dash = (ISO_DASH[ltype] || []).map((k) => k * lw);
+    const dash = dashOf(doc, ltype, lw, v, lts);
     ctx.lineWidth = lw; ctx.setLineDash(dash); ctx.lineCap = dash.length ? "butt" : "round"; ctx.lineJoin = "round";
   } else {
     ctx.lineWidth = opt.width || (renderOpts.lw ? Math.max(1, lw * 4) : 1);
-    ctx.setLineDash(opt.dash || DASH[ltype] || []);
+    ctx.setLineDash(opt.dash || dashOf(doc, ltype, lw, v, lts));
   }
   switch (e.type) {
     case "point": {
@@ -92,11 +122,12 @@ export function drawEntity(ctx, v, doc, ent, opt = {}) {
     case "text": text(ctx, v, e.p, e.text, e.h, e.rot, e.align || "left"); break;
     case "wipeout": {
       ctx.beginPath(); path(ctx, v, e.pts); ctx.closePath();
-      ctx.fillStyle = renderOpts.paper ? "#ffffff" : "#0B0D10"; ctx.fill();
+      ctx.fillStyle = renderOpts.paper || renderOpts.sheet ? "#ffffff" : "#0B0D10"; ctx.fill();
       if (e.frame !== false && !renderOpts.paper) { ctx.strokeStyle = "#3E485C"; ctx.stroke(); }
       break;
     }
     case "hatch": hatch(ctx, v, e, color); break;
+    case "viewport": viewport(ctx, v, doc, e, color, opt); break;
     case "dim": case "leader": case "sym": {
       const g = annoGeom(e.th ? e : { ...e, th: doc.settings.dimtxt }), w = ctx.lineWidth;
       ctx.beginPath(); g.lines.forEach((l) => path(ctx, v, l)); ctx.stroke();

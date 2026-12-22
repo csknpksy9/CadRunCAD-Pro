@@ -3,6 +3,7 @@ import axios from "axios";
 import * as THREE from "three";
 import { uid } from "./geom";
 import { toDXF } from "./dxf";
+import { pack } from "./spaces";
 import { getState, setState, log, setEntities, setFeatures, runtime } from "./store";
 
 export const API = `${process.env.REACT_APP_BACKEND_URL || ""}/api`;
@@ -50,8 +51,7 @@ export function exportDXF() {
 }
 
 export function projectData() {
-  const { doc } = getState();
-  return { app: "OpenCAD Pro", version: 1, ...doc };
+  return { app: "OpenCAD Pro", version: 1, ...pack(getState().doc) };
 }
 
 function objectToPositions(obj, yUp) {
