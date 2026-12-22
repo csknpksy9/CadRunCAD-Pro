@@ -15,9 +15,9 @@ async function until(fn, what, ms = 60000) {
   throw new Error(`TIMEOUT: ${what}`);
 }
 
-async function start() {
+async function start(...files) {
   const t0 = Date.now();
-  const proc = spawn(exe, [], { env: { ...process.env, OPENCAD_DEBUG_PORT: "9222", OPENCAD_TEST_SAVE_DIR: out }, stdio: "inherit" });
+  const proc = spawn(exe, files, { env: { ...process.env, OPENCAD_DEBUG_PORT: "9222", OPENCAD_TEST_SAVE_DIR: out }, stdio: "inherit" });
   const browser = await until(() => puppeteer.connect({ browserURL: "http://127.0.0.1:9222", defaultViewport: null }), "program window", 120000);
   const page = await until(async () => (await browser.pages()).find((p) => p.url().startsWith("http://127.0.0.1")), "program page");
   await page.waitForSelector("[data-testid=cmd-input]", { timeout: 60000 });
@@ -64,6 +64,9 @@ try {
   await cmd("BOX", "0,0,0", "60", "40", "20");
   await until(async () => (await text(page)).includes("48000 mm³"), "solid volume");
   check(true, "3D engine built a 60×40×20 box (48000 mm³)");
+  await cmd("EXPORT3MF");
+  await until(async () => fs.readdirSync(out).some((f) => f.endsWith(".3mf")), "3MF file");
+  check(true, "3MF saved");
   await cmd("STEP");
   const step = await until(async () => fs.readdirSync(out).find((f) => f.endsWith(".step")), "STEP file");
   check(fs.readFileSync(path.join(out, step), "latin1").startsWith("ISO-10303-21"), "STEP saved");
@@ -71,6 +74,24 @@ try {
   await cmd("REC", "200,0", "240,30", "EXTRUDE", "10");
   await until(async () => (await text(page)).includes("12000 mm³"), "sketch and extrusion");
   check(true, "a sketch on a plane extruded to 40×30×10 (12000 mm³)");
+  const sag = await page.evaluate(async () => {
+    const ask = async (path, body) => (await fetch(`/api/cae/${path}`, body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
+    const line = (id, x1, y1, x2, y2) => ({ id, t: "line", p1: [x1, y1], p2: [x2, y2] });
+    const features = [
+      { id: "s", type: "sketch", params: { plane: { std: "XY" }, curves: [line("a", 0, 0, 100, 0), line("b", 100, 0, 100, 10), line("c", 100, 10, 0, 10), line("d", 0, 10, 0, 0)] } },
+      { id: "e", type: "extrude", params: { sketch: "s", h: 10, op: "new" } }];
+    const face = (f) => [{ f, i: 0, n: 1 }];
+    const { job } = await ask("run", { features, study: { type: "static", bodies: { e: { E: 210000, nu: 0.3, rho: 7.85, sy: 250 } }, mesh: { level: "medium", curved: 1 },
+      fixtures: [{ id: "x", name: "x", kind: "fixed", refs: face("e/s/d") }], loads: [{ id: "y", name: "y", kind: "force", refs: face("e/s/b"), v: 100, how: "dir", dir: { axis: "Z" } }] } });
+    for (let i = 0; i < 240; i++) {
+      const j = await ask(`job/${job}`);
+      if (j.state === "done") return j.result.summary.disp;
+      if (j.state !== "waiting" && j.state !== "running") return j.text;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    return "no answer";
+  });
+  check(Math.abs(sag - 0.1905) < 0.004, `strength analysis of a cantilever, by hand 0.1905 mm: ${sag}`); // F l³ / 3 E I
   check(external.size === 0, `no outside connections (${[...external]})`);
   await cmd("2D", "EXPORTPDF");
   await until(async () => fs.readdirSync(out).some((f) => f.endsWith(".pdf")), "PDF file");
@@ -88,6 +109,22 @@ try {
   for (let i = 0; i < 3; i++) { await stop(app); app = await start(); }
   await until(async () => (await text(app.page)).includes("Kutu1"), "autosaved drawing after quick restarts");
   check(true, "drawing is still there after quick restarts");
+  // "open with": the file opens beside the drawing that was left there
+  await stop(app);
+  app = await start(path.join(out, fs.readdirSync(out).find((f) => f.endsWith(".step"))));
+  await until(async () => /öbür sekmede/.test(await text(app.page)) && (await text(app.page)).includes("48000 mm³"), "STEP file the program was started with");
+  check(true, "a STEP file given at the start is opened");
+  await stop(app);
+  app = await start(path.join(out, fs.readdirSync(out).find((f) => f.endsWith(".pdf"))));
+  await until(async () => /\.pdf açıldı/.test(await text(app.page)), "PDF file the program was started with");
+  check(true, "a PDF given at the start is opened as a drawing");
+  const data = path.join(import.meta.dirname, "..", "backend", "tests", "data");
+  for (const f of ["plaka.sldprt", "pim.prt"]) {
+    await stop(app);
+    app = await start(path.join(data, f));
+    await until(async () => (await text(app.page)).includes(`${f.split(".")[0]} oluşturuldu`), `${f} the program was started with`);
+    check(true, `${f} is opened`);
+  }
 } finally {
   app.proc.kill();
   await Promise.race([app.browser.disconnect(), sleep(3000)]);

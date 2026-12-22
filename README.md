@@ -1,6 +1,6 @@
 # OpenCAD Pro
 
-Tarayıcıda çalışan, açık kaynaklı 2B çizim ve 3B katı modelleme programı. Aynı program masaüstünde de çalışır. Hedef, analiz (CAE) ve CAM bölümlerini eklemek. Analiz ve CAM henüz yoktur.
+Tarayıcıda çalışan, açık kaynaklı 2B çizim ve 3B katı modelleme programı. Aynı program masaüstünde de çalışır. Parça ve montajlarda dayanım, titreşim, burkulma ve ısı analizi yapar. CAM bölümü henüz yoktur.
 
 ## Kurulum
 
@@ -12,6 +12,10 @@ python3 -m venv .venv
 cd frontend && yarn install && yarn build && cd ..
 cd backend && ../.venv/bin/uvicorn server:app --port 8001
 ```
+
+SolidWorks, CATIA ve NX dosyalarını açmak için ek olarak Rust 1.89 veya sonrasıyla `sh backend/cadmpeg.sh` çalıştırın (15-30 dakika sürer). Windows kurulumunda bu parça hazırdır.
+
+Linux'ta analiz ağı için ek olarak `libglu1-mesa libxft2 libxcursor1 libxinerama1` paketleri gerekir.
 
 Ardından http://localhost:8001 adresini açın.
 
@@ -27,6 +31,33 @@ Kendiniz derlemek için, `frontend` klasöründe `yarn build` çalıştırdıkta
 pip install -r desktop/requirements.txt
 pyinstaller desktop/opencad.spec      # sonuç: dist/OpenCAD Pro
 ```
+
+## Dosya türleri
+
+| | Açar | Kaydeder |
+| --- | --- | --- |
+| 2B | OCAD, DWG, DXF, DWT, DWS, yedekler (BAK, SV$), PDF, AI (PDF uyumlu), SVG, PLT/HPGL, nokta listesi (CSV, TXT, XYZ), PNG/JPG/BMP/GIF/WebP | OCAD, DWG ve DWT (2000-2018), DXF (R12-2018), PDF, SVG, PLT, PNG |
+| 3B | STEP (parça ve montaj), IGES, BREP, FreeCAD (FCStd) | STEP, IGES, BREP |
+| Başka programların 3B dosyaları | SolidWorks (SLDPRT, SLDASM), CATIA V5 (CATPart), NX (PRT), Parasolid (X_T, X_B), Inventor, Solid Edge, Rhino, ACIS | |
+| Üçgen ağ | STL, 3MF, OBJ, PLY, GLTF/GLB, AMF, DAE, FBX, 3DS, WRL, VTK, OFF | STL, 3MF, OBJ, PLY, GLB |
+
+Başka programların dosyaları üreticilerin yayımlamadığı biçimlerdir; [cadmpeg](https://crates.io/crates/cadmpeg) ile okunur ve her dosya açılmayabilir. Ölçülü katılar gelir, komut geçmişi (ağaç) gelmez.
+
+- Gerçek bir SolidWorks montajıyla denendi. NX ve Parasolid yalnız üretilmiş deneme dosyalarıyla, CATIA yalnız tek yüzeylik örneklerle denendi. Inventor, Solid Edge, Rhino ve ACIS denenmedi.
+- Montajın parçaları ayrı dosyalardaysa montajla birlikte seçilmeli ya da hepsi bir ZIP'e konmalıdır.
+- Açılmayanlar: CATIA montajı (CATProduct) ve çizimleri, SolidWorks çizimi (SLDDRW), eski NX biçimleri. Bunlar STEP, DWG ya da DXF olarak alınmalıdır.
+
+## Analiz
+
+**Simülasyon** sekmesi 3B parçayı veya montajı sonlu elemanlarla (on düğümlü dörtyüzlü) çözer:
+
+- Statik dayanım: yer değiştirme, gerilme, emniyet katsayısı, mesnet tepkileri, montajda yapışık veya sürtünmesiz temas
+- Doğal frekans, titreşen yük, burkulma, yorulma, kalıcı ve zamana bağlı ısı, ısıl gerilme
+- Sonuçta renkli görünüm, şekil büyütme, canlandırma, kesit, değer okuma ve HTML rapor
+
+**Analiz Hazırlığı** sekmesi geometriyi denetler, küçük delik ve kavisleri ayıklar, yük bölgesi için yüzleri böler.
+
+Sınırlar: hesap doğrusaldır; plastik şekil değiştirme, büyük yer değiştirme, sürtünme, çarpma, kabuk ve kiriş elemanları yoktur. Hazır malzeme değerleri tipik değerlerdir; kendi malzemenizin değerlerini girin. Sonuçlar elle hesaplanabilen örneklerle doğrulanır (`backend/tests/test_simulate.py`), ama tasarım onayının yerini tutmaz.
 
 ## İsteğe bağlı bulut kaydı
 
@@ -49,7 +80,7 @@ cd backend && ../.venv/bin/python -m pytest     # sunucu 8001 portunda açıkken
 ## Klasörler
 
 - `frontend/src/cad`: çizim çekirdeği, komutlar, dosya okuma ve yazma
-- `backend`: OpenCASCADE ile katı model, STEP/IGES/DXF okuma, 3B modelden 2B görünüş ve kesit çıkarma
+- `backend`: OpenCASCADE ile katı model, STEP/IGES/DXF okuma, 3B modelden 2B görünüş ve kesit çıkarma, analiz (`simulate.py`, `fem.py`, `meshing.py`)
 - `dwg`: DWG dosyalarını DXF'e ve geri çeviren Rust kodu, derlenmişi `frontend/public/dwg` içinde
 - `desktop`: masaüstü penceresi, kurulum dosyası ve paket denemesi
 - `backend/native`: dondurulmuş, ayrı C++/Qt denemesi
@@ -64,5 +95,9 @@ Programla birlikte gelen başkalarına ait parçalar kendi lisanslarıyla dağı
 | --- | --- | --- |
 | [acadrust](https://crates.io/crates/acadrust) | DWG okuma ve yazma | MPL-2.0 |
 | [ACadSharp](https://github.com/DomCR/ACadSharp) | acadrust'ın dayandığı DWG kodu | MIT |
+| [cadmpeg](https://crates.io/crates/cadmpeg) | SolidWorks, CATIA, NX dosyalarını okuma (ayrı program olarak) | Apache-2.0 |
 | [ezdxf](https://github.com/mozman/ezdxf) | DXF okuma ve yazma, tarama desenleri | MIT |
+| [pdfminer.six](https://github.com/pdfminer/pdfminer.six) | PDF okuma | MIT |
+| [Gmsh](https://gmsh.info) | analiz ağı | GPL-2.0 veya sonrası |
+| [PyAMG](https://github.com/pyamg/pyamg) | analiz denklemlerinin çözümü | MIT |
 | [Liberation](https://github.com/liberationfonts/liberation-fonts) yazı tipleri | metin stilleri | SIL OFL 1.1 |

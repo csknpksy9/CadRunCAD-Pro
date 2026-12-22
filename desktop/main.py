@@ -41,6 +41,14 @@ def listen() -> socket.socket:
 class Api:
     """Called from the page as window.pywebview.api."""
 
+    def __init__(self, files=()):
+        self._files = list(files)
+
+    def start_files(self):
+        """The files the program was started with (double click, "open with"), given out once."""
+        out, self._files = [{"name": os.path.basename(p), "data": base64.b64encode(Path(p).read_bytes()).decode()} for p in self._files if os.path.isfile(p)], []
+        return out
+
     def save_file(self, name, content):
         import webview
         try:
@@ -88,7 +96,7 @@ def main():
     debug_port = os.environ.get("OPENCAD_DEBUG_PORT")
     if debug_port:
         webview.settings["REMOTE_DEBUGGING_PORT"] = int(debug_port)
-    webview.create_window("OpenCAD Pro", url, js_api=Api(), width=1440, height=900, min_size=(1000, 640), maximized=not debug_port, background_color="#0B0D10")
+    webview.create_window("OpenCAD Pro", url, js_api=Api(sys.argv[1:]), width=1440, height=900, min_size=(1000, 640), maximized=not debug_port, background_color="#0B0D10")
     webview.start(private_mode=False, storage_path=str(data / "web"))
     # The window is gone. Leave at once: a slow shutdown would keep the port, and a quick restart would then
     # open on another address where the autosaved drawing is not found.

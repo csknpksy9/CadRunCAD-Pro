@@ -6,6 +6,7 @@ fastapi==0.110.1
 gmsh==4.15.2
 motor==3.7.1
 pyamg==5.4.1
+pdfminer.six==20260107
 PyJWT==2.15.1
 pytest-xdist==3.8.0
 pytest==9.2.0
