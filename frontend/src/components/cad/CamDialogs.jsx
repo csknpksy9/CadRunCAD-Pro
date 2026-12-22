@@ -113,7 +113,7 @@ const Sheet = () => {
   return (
     <DialogContent className={`${DLG} max-w-[860px]`} data-testid="camsheet-modal">
       <Head title="Ayar sayfası">Tezgahın başında gerekenler: takımlar, ham parça, sıfır noktası ve işlem sırası.</Head>
-      <iframe title="Ayar sayfası" id="camsheet-frame" srcDoc={html} className="h-[430px] w-full rounded bg-white" />
+      <iframe title="Ayar sayfası" tabIndex={-1} id="camsheet-frame" srcDoc={html} className="h-[430px] w-full rounded bg-white" />
       <div className="flex gap-2"><button className={MAIN} onClick={() => document.getElementById("camsheet-frame").contentWindow.print()}>Yazdır</button><button data-testid="camsheet-save" className={PLAIN} onClick={() => download(html, `${doc.name}_ayar.html`, "text/html")}>Dosya olarak indir</button></div>
     </DialogContent>
   );

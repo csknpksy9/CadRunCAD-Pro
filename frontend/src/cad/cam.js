@@ -189,7 +189,7 @@ export function plan(rows, setup, cam, o = {}) {
   if (steps.length || free) {
     const floors = [...pockets, ...steps].map((r) => r.z), big = crib.most("flat", (t) => t.d <= 16 && (!pockets.length || t.d <= Math.max(...pockets.map((r) => r.room)) * 0.7)) || crib.most("flat");
     const bot = floors.length && !free ? Math.min(...floors) : undefined;
-    add("rough", big, { allow: 0.3, ...(bot != null ? { bot: R2(bot, 3) } : {}) });
+    add("rough", big, { allow: 0.3, ...(free ? { ap: R2(Math.max(0.5, big.d * 0.15)) } : {}), ...(bot != null ? { bot: R2(bot, 3) } : {}) });
     const need = pockets.filter((r) => r.room * 0.95 < big.d);
     if (need.length) { const t = crib.most("flat", (q) => need.every((r) => fits(r)(q)) && q.d < big.d); if (t) add("rough", t, { allow: 0.3, rest: 1, name: "Kalanı boşaltma", ...(bot != null ? { bot: R2(bot, 3) } : {}) }); else notes.push("En dar cebe uygun takım kitaplıkta yok"); }
   } else for (const [d, L] of groupBy(pockets, (r) => crib.all.filter((t) => t.k === "flat" && t.d <= r.room * 0.7 && t.d <= 16).reduce((m, t) => Math.max(m, t.d), 0))) {

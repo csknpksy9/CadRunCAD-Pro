@@ -69,6 +69,14 @@ class Mill:
             self._blocked[k] = g
         return self._blocked[k]
 
+    def over(self, x, y, z):
+        """To above a surface: rapid only as far down as the operations before are known to have cleared."""
+        disc, h = Point(x, y).buffer(self.r), self.job.top_now
+        for zc, g in self.op.get("cleared") or []:
+            if zc < h and g.covers(disc):
+                h = zc
+        self.path.over(x, y, max(z, h + 1))
+
     def in_air(self, p):
         return self.stock.is_empty or self.stock.distance(Point(p)) >= self.r - 1e-3
 
@@ -230,6 +238,11 @@ class Mill:
         raw = grow(self.stock, -1e-3)
         return [q for q in polys(A) if q.area > 1e-6 and grow(q, self.r - 1e-3).intersection(raw).area > 1e-3]
 
+    def swept(self, comps):
+        """What a tool has cut away whose centre went everywhere in some regions, and the air beside the stock."""
+        g = grow(union(comps), self.r + 1e-3)
+        return union([g, grow(g.union(self.stock), 50).difference(self.stock)])
+
     def pocket(self):
         """Clears down to the picked floors."""
         F = self.faces()
@@ -248,8 +261,10 @@ class Mill:
                 top, zprev = self.top(), self.top()
                 n0 = len(self.path.moves)
                 for z in self.levels(top, zf + self.allowz):
-                    for comp in self.regions(z, grow(part, 5e-3)):
+                    done = self.regions(z, grow(part, 5e-3))
+                    for comp in done:
                         self.clear(comp, z, zprev, top)
+                    self.path.cleared.append((z, self.swept(done)))
                     zprev = z
                 if len(self.path.moves) == n0:
                     self.path.note("Seçilen ceplerden birine bu takım sığmıyor")
@@ -266,11 +281,14 @@ class Mill:
         window = self.mesh.region(self.faces()) if self.op.get("refs") else None
         zprev = top
         for z in Z:
+            done = []
             for comp in self.regions(z, grow(window, self.r) if window is not None else None):
                 b = comp.bounds
                 if max(b[2] - b[0], b[3] - b[1]) < self.r and not comp.intersects(self.S.boundary):
                     continue  # hardly wider than the tool: a hole for the drill
                 self.clear(comp, z, zprev, top)
+                done.append(comp)
+            self.path.cleared.append((z, self.swept(done)))
             zprev = z
         if not self.path.moves:
             raise ValueError("Kaldırılacak malzeme kalmıyor; ham parçayı veya yükseklikleri denetleyin")
@@ -520,7 +538,7 @@ class Mill:
                 L[:, 2] += a
                 p.surface(L[1:], self.f)
             else:
-                p.over(P[0, 0], P[0, 1], P[0, 2] + 2)
+                self.over(P[0, 0], P[0, 1], P[0, 2] + 2)
                 p.feed(*P[0], self.fz)
             p.surface(P[1:], self.f)
 
@@ -543,11 +561,11 @@ class Mill:
                 else:
                     lead = self.leads(q, comp, -1 if self.op.get("way") == "conv" else 1)
                     if lead:
-                        p.over(*lead[0][0], z + 2)
+                        self.over(*lead[0][0], z + 2)
                         p.feed(*lead[0][0], z, self.fz)
                         p.follow(lead[0], z, self.f)
                     else:
-                        p.over(*a, z + 2)
+                        self.over(*a, z + 2)
                         p.feed(*a, z, self.fz)
                 p.follow(q.coords, z, self.f)
         if not done:

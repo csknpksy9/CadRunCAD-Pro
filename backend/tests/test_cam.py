@@ -110,6 +110,14 @@ def test_freeform_surface():
     assert d[r < 8].max() < 0.03 and d[r < 12].max() < 0.12
 
 
+def test_finishing_goes_down_rapidly_only_where_roughing_has_cleared():
+    z = [q for q in J.recognise(DOME, MILL)["features"] if q["k"] == "step"][0]["z"]
+    fine = op("b", "parallel", "b6", ae=1.5, bot=z, a1=55)  # many separate rows
+    cut(DOME, [op("a", "rough", "e10", ap=7, ae=5, allow=0.3, bot=z), fine], c=0.35)
+    b, _ = cut(DOME, [fine], c=0.35)
+    assert b.gouge() < 0.04
+
+
 def test_a_tool_that_does_not_fit_says_so():
     r = J.compute(PART, MILL, [op("a", "pocket", "f50", refs=floor(), ap=2, ae=20), op("b", "helix", "e10", refs=feature("hole")[0]["refs"]), op("c", "pocket", "e10", refs=[{"f": "gone/x"}])], TOOLS)["ops"]
     assert "sığmıyor" in r["a"]["error"] and "frezeleyemez" in r["b"]["error"] and "modelde yok" in r["c"]["error"]

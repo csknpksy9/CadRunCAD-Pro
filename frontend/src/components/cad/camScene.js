@@ -37,10 +37,10 @@ export function camScene(scene) {
     for (const q of r.avoid || []) for (let i = 0; i + 3 < q.length; i += 2) for (const z of [z0, z1]) V.push(q[i], q[i + 1], z, q[i + 2], q[i + 3], z);
     if (V.length) baseG.add(line(V, "#FF5A5A"));
   };
-  const drawPaths = (s, r, setup) => {
+  const drawPaths = (s, r, setup, only) => {
     clear(pathG);
     if (!r?.ops || !s.camShow.paths) return;
-    const one = s.camSel?.setup === setup.id && s.camSel.op, turn = setup.kind === "turn", P = [], C = [];
+    const one = only || (s.camSel?.setup === setup.id && s.camSel.op), turn = setup.kind === "turn", P = [], C = [];
     setup.ops.forEach((o, i) => {
       const q = r.ops[o.id], c = new THREE.Color(OP_COLORS[i % OP_COLORS.length]);
       if (o.off || !q?.moves || (one && one !== o.id)) return;
@@ -161,7 +161,7 @@ export function camScene(scene) {
   };
   const showTool = (me) => {
     if (!me.cur) return;
-    if (me.of !== me.cur) { if (me.tool) { simG.remove(me.tool); me.tool.traverse((x) => { x.geometry?.dispose(); x.material?.dispose(); }); } me.of = me.cur; me.tool = toolMesh(me.cur.t, me.cur.op, me.turn); simG.add(me.tool); }
+    if (me.of !== me.cur) { drawPaths(getState(), me.r, me.setup, me.cur.o.id); if (me.tool) { simG.remove(me.tool); me.tool.traverse((x) => { x.geometry?.dispose(); x.material?.dispose(); }); } me.of = me.cur; me.tool = toolMesh(me.cur.t, me.cur.op, me.turn); simG.add(me.tool); }
     me.tool.position.set(...me.pos); me.tool.visible = !me.done;
   };
   const compare = (me) => {
@@ -209,7 +209,7 @@ export function camScene(scene) {
     if (!changed) return !!sim && on;
     was = now;
     if (g.visible) place(r.frame);
-    drawBase(s, r, setup || {}); drawPaths(s, r, setup || { ops: [] });
+    drawBase(s, r, setup || {}); drawPaths(s, r, setup || { ops: [] }, !again && sim?.cur?.o.id);
     if (again) { clear(simG); sim = on && s.camSim && r?.ops ? begin(s) : null; if (sim) setTimeout(() => sim && tell(sim, true), 0); }
     pathG.visible = !sim || s.camShow.paths;
     return !!sim && on;

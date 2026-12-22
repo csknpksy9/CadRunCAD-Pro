@@ -166,22 +166,22 @@ def job_of(feats, setup):
     return key, keep(_jobs, key, lambda: Job(cad_engine.build_state(feats), setup), 6)
 
 
-def one(key, job, op, tool, top, before):
+def one(key, job, op, tool, top, before, cleared=(), after=""):
     """→ {moves, notes, cycle, time, cut} or {error}"""
     def make():
         job.top_now = top
         try:
             if tool is None:
                 raise ValueError("İşlem için bir takım seçin")
-            p = (Turn if job.kind == "turn" and op["k"] in Turn.KINDS else Mill)(job, {**op, **({"rest_r": before} if before else {})}, tool).run()
-            return {"moves": p.moves, "notes": p.notes, "cycle": p.cycle, **measure(p.moves, op, job.kind)}
+            p = (Turn if job.kind == "turn" and op["k"] in Turn.KINDS else Mill)(job, {**op, **({"rest_r": before} if before else {}), "cleared": cleared}, tool).run()
+            return {"moves": p.moves, "notes": p.notes, "cycle": p.cycle, "cleared": p.cleared, **measure(p.moves, op, job.kind)}
         except ValueError as e:
             return {"error": str(e)}
         except Exception as e:
             logging.exception("cam %s", op.get("k"))
             return {"error": f"Bu değerlerle takım yolu hesaplanamadı ({type(e).__name__})"}
     skip = ("id", "name", "off", "s", "cool", "note")
-    return keep(_paths, text(key, {k: v for k, v in op.items() if k not in skip or (k == "s" and op["k"] in ("drill",))}, tool, round(top, 6), before), make, 200)
+    return keep(_paths, text(key, {k: v for k, v in op.items() if k not in skip or (k == "s" and op["k"] in ("drill",))}, tool, round(top, 6), before, after), make, 200)
 
 
 RAPID = 15000.0  # mm/min, for the time only
@@ -218,14 +218,19 @@ def compute(feats, setup, ops, tools):
             key, job = job_of(feats, setup)
         except ValueError as e:
             return {"error": str(e), "ops": {}}
-        by, out, top, last = {t["id"]: t for t in tools}, {}, job.top, {}
+        by, out, top, last, cleared, after = {t["id"]: t for t in tools}, {}, job.top, {}, [], []
         for op in ops:
             if op.get("off"):
                 continue
             tool, before = by.get(op.get("tool")), None
             if op.get("rest"):
                 before = min((r for r in last.values() if tool and r > float(tool.get("d") or 0) / 2 + 1e-6), default=None)
-            r = one(key, job, op, tool, top, before)
+            follows = op["k"] in ("parallel", "waterline")
+            r = one(key, job, op, tool, top, before, cleared if follows else (), text(after) if follows else "")
+            if r.get("cleared"):
+                cleared = cleared + r["cleared"]
+                after.append([{k: v for k, v in op.items() if k not in ("id", "name", "s", "note")}, tool, top, before])
+            r = {k: v for k, v in r.items() if k != "cleared"}
             out[op["id"]] = r
             if "error" not in r and op["k"] == "face" and job.kind == "mill":
                 zs = [m[3] for m in r["moves"] if m[0] == 1]

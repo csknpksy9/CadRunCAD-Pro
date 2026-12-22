@@ -19,6 +19,7 @@ R3 = lambda v: round(float(v), 4) + 0.0  # noqa: E731
 class Path:
     def __init__(self, clear, gap=1.0):
         self.moves, self.clear, self.gap, self.notes, self.cycle = [], float(clear), float(gap), [], None
+        self.cleared = []  # [(z, region)]: nothing is left above z there
 
     @property
     def at(self):
