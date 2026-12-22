@@ -90,7 +90,10 @@ def main():
         webview.settings["REMOTE_DEBUGGING_PORT"] = int(debug_port)
     webview.create_window("OpenCAD Pro", url, js_api=Api(), width=1440, height=900, min_size=(1000, 640), maximized=not debug_port, background_color="#0B0D10")
     webview.start(private_mode=False, storage_path=str(data / "web"))
-    engine.should_exit = True
+    # The window is gone. Leave at once: a slow shutdown would keep the port, and a quick restart would then
+    # open on another address where the autosaved drawing is not found.
+    logging.shutdown()
+    os._exit(0)
 
 
 if __name__ == "__main__":

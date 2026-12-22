@@ -31,7 +31,9 @@ async function stop({ proc, browser }) {
   const done = new Promise((r) => proc.once("exit", r));
   await browser.disconnect();
   execFileSync("taskkill", ["/PID", String(proc.pid)], { stdio: "inherit" });
+  const t0 = Date.now();
   const closed = await Promise.race([done.then(() => true), sleep(20000)]);
+  console.log(`closed in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   if (!closed) proc.kill();
   check(closed, "program ends when its window is closed");
   await sleep(1000);
