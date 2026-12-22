@@ -34,6 +34,7 @@ export function run(raw) {
   if (gen && cmd.transparent) { log(`'${name}`, "cmd"); return nest(cmd.fn, name); }
   if (gen) cancel(true);
   lastCmd = name;
+  runtime.ran?.(name);
   log(`Komut: ${name}`, "cmd");
   if (cmd.mode && getState().mode !== cmd.mode) setState({ mode: cmd.mode, ribbon: cmd.mode === "3d" ? "3b" : getState().ribbon });
   runtime.before = getState().doc.entities;

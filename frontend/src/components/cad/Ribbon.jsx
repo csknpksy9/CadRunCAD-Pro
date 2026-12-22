@@ -1,6 +1,7 @@
 import { idSet, entById } from "@/cad/lookup";
 import { useEffect, useState } from "react";
 import { RIBBON } from "@/cad/menus";
+import { setPredict } from "@/cad/predict";
 import { setTab, tabOn } from "@/cad/tabs";
 import { run } from "@/cad/engine";
 import { useStore, setState, getState, setEntities } from "@/cad/store";
@@ -71,6 +72,7 @@ const Tool = ({ t }) => {
 
 // Which tabs are shown
 const TabMenu = ({ x, own, tab, close }) => {
+  const predict = useStore((s) => s.predict);
   useEffect(() => {
     const out = (e) => { if (!e.target.closest?.("[data-testid=tab-menu],[data-testid=ribbon-tabs-menu]")) close(); }, key = (e) => e.key === "Escape" && close();
     window.addEventListener("mousedown", out); window.addEventListener("keydown", key);
@@ -83,6 +85,7 @@ const TabMenu = ({ x, own, tab, close }) => {
         const on = tabOn(k, own);
         return <button key={k} data-testid={`tab-toggle-${k}`} onClick={() => flip(k)} className="flex w-full items-center gap-2 px-3 py-[5px] text-left hover:bg-[#00E5FF]/15 hover:text-white"><span className={`grid h-4 w-4 place-items-center rounded-sm border ${on ? "border-[#00E5FF] text-[#00E5FF]" : "border-[#4A5568]"}`}>{on && <Icon name="Check" size={12} />}</span>{r.label}</button>;
       })}
+      <button data-testid="tab-toggle-predict" onClick={() => setPredict(!predict)} className="mt-1 flex w-full items-center gap-2 border-t border-[#2F3746] px-3 py-[5px] text-left hover:bg-[#00E5FF]/15 hover:text-white"><span className={`grid h-4 w-4 place-items-center rounded-sm border ${predict ? "border-[#00E5FF] text-[#00E5FF]" : "border-[#4A5568]"}`}>{predict && <Icon name="Check" size={12} />}</span>Komut Tahmini</button>
     </div>
   );
 };

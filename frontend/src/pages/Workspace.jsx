@@ -5,6 +5,7 @@ import { MenuBar } from "@/components/cad/MenuBar";
 import { Ribbon } from "@/components/cad/Ribbon";
 import { ToolPalette } from "@/components/cad/ToolPalette";
 import { Canvas2D } from "@/components/cad/Canvas2D";
+import { PredictBar } from "@/components/cad/PredictBar";
 import { Viewport3D } from "@/components/cad/Viewport3D";
 import { CommandLine } from "@/components/cad/CommandLine";
 import { StatusBar } from "@/components/cad/StatusBar";
@@ -206,6 +207,7 @@ export default function Workspace() {
         {mode === "2d" && <ToolPalette list={PALETTE_MODIFY} side="right" />}
         <RightPanel />
       </div>
+      <PredictBar />
       <CommandLine />
       <StatusBar />
       <Dialogs />
