@@ -45,9 +45,9 @@ function computeSnap(doc, w, v, pr, S) {
 }
 
 function inRect(e, r, crossing) {
-  const b = boxOf(e);
-  if (b[0] >= r[0] && b[2] <= r[2] && b[1] >= r[1] && b[3] <= r[3]) return true;
-  if (!crossing || b[2] < r[0] || b[0] > r[2] || b[3] < r[1] || b[1] > r[3]) return false;
+  const b = boxOf(e), endless = e.type === "xline" || e.type === "ray";
+  if (!endless && b[0] >= r[0] && b[2] <= r[2] && b[1] >= r[1] && b[3] <= r[3]) return true;
+  if (!crossing || (!endless && (b[2] < r[0] || b[0] > r[2] || b[3] < r[1] || b[1] > r[3]))) return false;
   if (samplePts(e).some((p) => p[0] >= r[0] && p[0] <= r[2] && p[1] >= r[1] && p[1] <= r[3])) return true;
   const edges = [[[r[0], r[1]], [r[2], r[1]]], [[r[2], r[1]], [r[2], r[3]]], [[r[2], r[3]], [r[0], r[3]]], [[r[0], r[3]], [r[0], r[1]]]];
   return segs(e).some((s) => edges.some(([a, bb]) => segInter(s, { t: "line", a, b: bb }).length));
@@ -147,19 +147,21 @@ export const Canvas2D = () => {
     };
     S.cx = 100; S.cy = 60; S.scale = Math.max(1, canvas.clientWidth / 320);
     const zoom = (k) => { S.scale *= k; redraw(); };
-    const self = { fit, redraw, zoom };
+    const pan = (d) => { S.cx -= d[0]; S.cy -= d[1]; redraw(); };
+    const self = { fit, redraw, zoom, pan };
     runtime.view2d = self;
     canvas.addEventListener("mouseenter", () => { runtime.view2d = self; });
 
-    const pickEnt = (w) => {
+    const pickEnt = (w, locked) => {
       const s = getState(), tol = 7 / S.scale;
       let best = null, bd = tol;
       for (const e of visible(s.doc)) {
-        if (layerOf(s.doc, e.layer).locked) continue;
+        if (!locked && layerOf(s.doc, e.layer).locked) continue;
         const b = boxOf(e);
-        if (e.type !== "xline" && (w[0] < b[0] - tol || w[0] > b[2] + tol || w[1] < b[1] - tol || w[1] > b[3] + tol)) continue;
-        const d = hitDist(e, w);
-        if (d <= bd && (!best || d < bd || e.type !== "hatch")) { bd = d; best = e; }
+        if (e.type !== "xline" && e.type !== "ray" && (w[0] < b[0] - tol || w[0] > b[2] + tol || w[1] < b[1] - tol || w[1] > b[3] + tol)) continue;
+        // a hatch gives way to anything else within reach, such as its own boundary
+        const h = hitDist(e, w), d = e.type === "hatch" && h <= tol ? tol : h;
+        if (d < bd || (d === bd && (!best || e.type !== "hatch"))) { bd = d; best = e; }
       }
       return best;
     };
@@ -191,18 +193,18 @@ export const Canvas2D = () => {
     const onDown = (ev) => {
       canvas.focus();
       const m = local(ev);
-      if (ev.button === 1) { S.pan = m; ev.preventDefault(); return; }
+      if (ev.button === 1) { S.pan = S.midAt = m; ev.preventDefault(); return; }
       if (ev.button !== 0) return;
       const s = getState(), pr = s.prompt, w = view().toW(...m);
       if (pr && ["point", "dist", "point3d"].includes(pr.kind)) {
         onMove(ev);
         return respond(pr.kind === "point3d" ? { type: "point3d", p: [...S.world, 0] } : { type: "point", p: S.world });
       }
-      if (pr?.kind === "entity") { const e = pickEnt(w); if (e) respond({ type: "entity", id: e.id, p: w }); return; }
+      if (pr?.kind === "entity") { const e = pickEnt(w, pr.locked); if (e) respond({ type: "entity", id: e.id, p: w }); return; }
       if (pr && pr.kind !== "select") return;
       if (s.space === "layout") return;
       if (S.win) return finishWindow(m);
-      if (!pr && s.selection.length) {
+      if (!pr && s.selection.length && !ev.shiftKey) {
         const tol = 6 / S.scale;
         for (const id of s.selection) {
           const ent = s.doc.entities.find((x) => x.id === id);
@@ -236,7 +238,12 @@ export const Canvas2D = () => {
     };
     const onCtx = (ev) => { ev.preventDefault(); if (isActive() || !getState().selection.length) submitText(""); };
     const onLeave = () => { S.mouse = null; S.snap = null; redraw(); };
-    const onDbl = (ev) => { if (ev.button === 1) fit(); };
+    // double middle click fits the view; the click that ends a pan does not count
+    const onDbl = (ev) => {
+      if (ev.button !== 1) return;
+      const m = local(ev), still = S.midAt && Math.hypot(m[0] - S.midAt[0], m[1] - S.midAt[1]) < 4, t = Date.now();
+      if (still && t - (S.midT || 0) < 450) { S.midT = 0; fit(); } else S.midT = still ? t : 0;
+    };
     const onDblClick = (ev) => {
       if (isActive()) return;
       const w = view().toW(...local(ev)), e = pickEnt(w);

@@ -1,12 +1,13 @@
 // Extended 2D command set: blocks, groups, clipboard, layer tools, advanced draw/modify/dims, output.
 import { register, run } from "./engine";
-import { getState, setState, setEntities, commit, log, runtime, expandGroups, layerOf } from "./store";
+import { getState, setState, setEntities, commit, log, runtime, expandGroups, layerOf, selectable } from "./store";
 import {
   uid, add, sub, mul, dist, ang, polar, rad, deg, norm, perp, dot, fmt, TAU, span, normA,
   transform, mTranslate, mRotate, mScale, mMul, samplePts, entLength, entBox, bbox, isClosed, dimGeom, hitDist, segInter, catmull, gctx, eff, colX, polySegs, bulgeOf, distToSeg, distToArc,
 } from "./geom";
 import { num as numText } from "./dims";
 import { explodeEnt, joinEnts } from "./modify";
+import { pointsAlong, setPathLength, breakPath, pieceAt } from "./paths";
 import { findBoundary } from "./commands2d";
 import { plot, exportSVG } from "./plot";
 
@@ -71,17 +72,6 @@ register("REVCLOUD", function* () {
   if (b) addEnts({ type: "polyline", closed: true, pts: cloud(R(b), arc) });
 }, { alias: ["REVBULUT", "BULUT"] });
 
-function pointsAlong(e, step, count) {
-  const pts = samplePts(e), out = [];
-  const L = entLength(e), d = count ? L / count : step;
-  let acc = 0, next = d;
-  for (let i = 0; i < pts.length - 1 && out.length < 5000; i++) {
-    const s = dist(pts[i], pts[i + 1]);
-    while (next <= acc + s + 1e-9 && next < L - 1e-9) { out.push(add(pts[i], mul(sub(pts[i + 1], pts[i]), (next - acc) / (s || 1)))); next += d; }
-    acc += s;
-  }
-  return out;
-}
 register("DIVIDE", function* () {
   const r = yield* ent("Bölünecek nesneyi seçin");
   if (!r) return;
@@ -180,8 +170,8 @@ register("DIMORDINATE", function* () {
 
 register("DIMCENTER", function* () {
   const r = yield* ent("Daire veya yay seçin");
-  const e = r && byId(r.id);
-  if (!e || !e.c) return;
+  const e = r && pieceAt(byId(r.id), r.p);
+  if (!e || !e.c || !e.r) return log("Daire veya yay seçin", "err");
   const s = e.r * 0.15, L = e.r * 1.15;
   addEnts(...[[[-s, 0], [s, 0]], [[0, -s], [0, s]], [[-L, 0], [-2 * s, 0]], [[2 * s, 0], [L, 0]], [[0, -L], [0, -2 * s]], [[0, 2 * s], [0, L]]].map(([a, b]) => ({ type: "line", p1: add(e.c, a), p2: add(e.c, b), ltype: "Center" })));
 }, { alias: ["DCE", "CENTERMARK"] });
@@ -205,7 +195,9 @@ register("LENGTHEN", function* () {
     } else if (e.type === "arc") {
       const atEnd = dist(r.p, polar(e.c, e.r, e.a1)) < dist(r.p, polar(e.c, e.r, e.a0)), sp = Math.min(newL / e.r, TAU - 1e-6);
       replace({ [e.id]: atEnd ? { ...e, a1: e.a0 + sp } : { ...e, a0: e.a1 - sp } });
-    } else log("Yalnızca çizgi ve yay desteklenir", "err");
+    } else if (e.type === "polyline" && !e.closed) {
+      replace({ [e.id]: setPathLength(e, dist(r.p, e.pts[e.pts.length - 1]) < dist(r.p, e.pts[0]), newL) });
+    } else log("Çizgi, yay veya açık çoklu çizgi seçin", "err");
   }
 }, { alias: ["LEN", "UZUNLUK"] });
 
@@ -293,12 +285,7 @@ register("BREAKATPOINT", function* () {
   let res = null;
   if (e.type === "line") res = [{ ...e, id: uid(), p2: p }, { ...e, id: uid(), p1: p }];
   if (e.type === "arc") { const a = ang(e.c, p); res = [{ ...e, id: uid(), a1: a }, { ...e, id: uid(), a0: a }]; }
-  if (e.type === "polyline" && !e.closed) {
-    const S = polySegs(e), near = (q) => (q.t === "line" ? distToSeg(p, q.a, q.b) : distToArc(p, q)), bi = S.reduce((b, q, i) => (near(q) < near(S[b]) ? i : b), 0), q = S[bi], bg = e.bulges || [];
-    let b1 = 0, b2 = 0;
-    if (q.t === "arc") { const a = ang(q.c, p); b1 = bulgeOf(q.cw ? { ...q, a0: a } : { ...q, a1: a }); b2 = bulgeOf(q.cw ? { ...q, a1: a } : { ...q, a0: a }); }
-    res = [{ ...e, id: uid(), pts: [...e.pts.slice(0, bi + 1), p], bulges: [...S.slice(0, bi).map(bulgeOf), b1] }, { ...e, id: uid(), pts: [p, ...e.pts.slice(bi + 1)], bulges: [b2, ...bg.slice(bi + 1)] }];
-  }
+  if (["polyline", "spline"].includes(e.type)) res = breakPath(e, p, p);
   if (!res) return log("Bu nesne noktada kırılamaz", "err");
   setEntities((l) => [...l.filter((x) => x.id !== e.id), ...res]);
 }, { alias: ["BREAKAT"] });
@@ -324,7 +311,7 @@ register("SELECTSIMILAR", function* () {
   const ids = yield* sel("Örnek nesneleri seçin");
   if (!ids) return;
   const keys = new Set(ids.map(byId).map((e) => `${e.type}|${e.layer}`));
-  const out = doc().entities.filter((e) => keys.has(`${e.type}|${e.layer}`)).map((e) => e.id);
+  const out = selectable().filter((e) => keys.has(`${e.type}|${e.layer}`)).map((e) => e.id);
   setState({ selection: out });
   log(`${out.length} benzer nesne seçildi`, "result");
 }, { alias: ["BENZERSEC"] });
@@ -439,7 +426,7 @@ register("PASTEORIG", () => {
 
 // ---------- LAYER TOOLS ----------
 const setLayers = (fn) => setDoc((d) => ({ layers: d.layers.map(fn) }));
-function* layerOfPick(msg) { const r = yield* ent(msg); return r ? byId(r.id).layer : null; }
+function* layerOfPick(msg, o) { const r = yield* ent(msg, o); return r ? byId(r.id).layer : null; }
 register("LAYMCH", function* () {
   const ids = yield* sel("Katmanı değiştirilecek nesneleri seçin");
   if (!ids) return;
@@ -460,7 +447,7 @@ register("LAYOFF", function* () {
 }, { alias: ["LAYFRZ"] });
 register("LAYON", () => { setLayers((l) => ({ ...l, on: true })); log("Tüm katmanlar açıldı", "result"); }, { alias: ["LAYTHW"] });
 register("LAYLCK", function* () { const L = yield* layerOfPick("Kilitlenecek katmandaki nesneyi seçin"); if (L) { setLayers((l) => (l.name === L ? { ...l, locked: true } : l)); log(`"${L}" kilitlendi`); } }, {});
-register("LAYULK", function* () { const L = yield* layerOfPick("Kilidi açılacak katmandaki nesneyi seçin"); if (L) { setLayers((l) => (l.name === L ? { ...l, locked: false } : l)); log(`"${L}" kilidi açıldı`); } }, {});
+register("LAYULK", function* () { const L = yield* layerOfPick("Kilidi açılacak katmandaki nesneyi seçin", { locked: true }); if (L) { setLayers((l) => (l.name === L ? { ...l, locked: false } : l)); log(`"${L}" kilidi açıldı`); } }, {});
 register("LAYISO", function* () {
   const ids = yield* sel("Yalıtılacak katmanlardaki nesneleri seçin");
   if (!ids) return;
@@ -496,7 +483,11 @@ register("VPORTS", function* () {
 }, { alias: ["VIEWPORTS", "GORUNUMALANI"] });
 register("ZOOMIN", () => runtime.view2d?.zoom(1.5), { alias: ["ZI"] });
 register("ZOOMOUT", () => runtime.view2d?.zoom(1 / 1.5), { alias: ["ZO"] });
-register("PAN", () => log("Kaydırmak için orta fare tuşunu basılı tutup sürükleyin; yakınlaştırmak için tekerleği kullanın."), { alias: ["P"] });
+register("PAN", function* () {
+  const a = yield* pt("Taban noktası (orta fare tuşunu basılı tutarak da kaydırabilirsiniz)");
+  const b = a && (yield* pt("İkinci nokta", { base: a }));
+  if (b) runtime.view2d?.pan(sub(b, a));
+}, { alias: ["P"] });
 register("MODELSPACE", () => setState({ space: "model", mode: "2d" }), { alias: ["MODEL2B", "MS"] });
 register("LAYOUT", () => setState({ space: "layout", mode: "2d" }), { alias: ["LAYOUT1", "PS", "PAFTA"] });
 register("LWDISPLAY", () => { setState({ lwDisplay: !getState().lwDisplay }); log(`<Çizgi kalınlığı gösterimi ${getState().lwDisplay ? "açık" : "kapalı"}>`); }, { alias: ["LWT", "LINEWEIGHT"] });

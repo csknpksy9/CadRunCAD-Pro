@@ -1,13 +1,14 @@
 // AutoCAD-style 2D drawing, modify, dimension and inquiry commands.
 import { register } from "./engine";
-import { getState, setState, setEntities, log, runtime } from "./store";
+import { getState, setState, setEntities, log, runtime, layerOf } from "./store";
 import {
   uid, add, sub, mul, dist, mid, ang, polar, rad, deg, norm, perp, dot, fmt, TAU,
   arcFrom3, circleFrom3, transform, mTranslate, mRotate, mScale, mMirror, entArea, entLength,
   isClosed, samplePts, pointInPoly, entBox, segs, segInter,
 } from "./geom";
 import { trimEnt, extendEnt, offsetEnt, filletLines, filletAny, filletPoly, sharedCorner, boundaryAt, breakEnt, explodeEnt, joinEnts, ttrCircle } from "./modify";
-import { gctx, polySegs, hitDist, HATCH_NAMES } from "./geom";
+import { pieceAt } from "./paths";
+import { gctx, polySegs, bulgeOf, hitDist, HATCH_NAMES } from "./geom";
 
 const doc = () => getState().doc;
 const mk = (e) => {
@@ -17,6 +18,8 @@ const mk = (e) => {
   return o;
 };
 const addEnts = (...es) => setEntities((list) => [...list, ...es.map(mk)]);
+// what a trim or extend may stop at: visible geometry, not dimensions, symbols or text
+const cutters = () => doc().entities.filter((e) => !["dim", "sym", "leader", "text", "hatch", "table"].includes(e.type) && layerOf(doc(), e.layer).on !== false);
 const byId = (id) => doc().entities.find((e) => e.id === id);
 const P = (msg, o = {}) => ({ kind: "point", msg, ...o });
 const opts = (s) => s.split(" ").map((x) => { const [key, label] = x.split(":"); return { key, label }; });
@@ -153,7 +156,7 @@ register("POLYGON", function* () {
   if (n < 3) return;
   const c = yield* pickPoint("Çokgen merkezi");
   if (!Array.isArray(c)) return;
-  const o = yield P("Seçenek", { options: opts("I:Çember içine C:Çember dışına"), msg: "[Çember içine (I) / dışına (C)] <I>" });
+  const o = yield P("Seçenek", { options: opts("I:İçine C:Dışına"), msg: "[Çember içine (I) / dışına (C)] <I>" });
   const circ = o.type === "keyword" && o.key === "C";
   const build = (p) => {
     const R = dist(c, p), a0 = ang(c, p), k = circ ? R / Math.cos(Math.PI / n) : R, off = circ ? Math.PI / n : 0;
@@ -316,7 +319,7 @@ function* trimExtend(isTrim) {
     const r = yield* pickEnt(`${isTrim ? "Budanacak" : "Uzatılacak"} nesneyi seçin (Enter ile bitir)`);
     if (!r.id) return;
     const e = byId(r.id);
-    const all = doc().entities;
+    const all = cutters();
     if (isTrim) {
       const res = trimEnt(e, r.p, all);
       if (!res) { log("Bu nesne budanamaz", "err"); continue; }
@@ -411,8 +414,8 @@ register("EXPLODE", function* () {
 register("JOIN", function* () {
   const sel = yield* selectIds("Birleştirilecek çizgi/çoklu çizgileri seçin");
   if (!sel) return;
-  const ents = sel.ids.map(byId).filter((e) => e.type === "line" || e.type === "polyline");
-  if (ents.length < 2) return log("En az iki bağlı çizgi seçin", "err");
+  const ents = sel.ids.map(byId).filter((e) => ["line", "polyline", "arc"].includes(e.type) && !e.closed);
+  if (ents.length < 2) return log("En az iki bağlı çizgi, yay veya açık çoklu çizgi seçin", "err");
   const res = joinEnts(ents);
   setEntities((l) => [...l.filter((e) => !ents.find((x) => x.id === e.id)), ...res]);
   setState({ selection: [] });
@@ -441,7 +444,12 @@ register("STRETCH", function* () {
     if (all.every(inW)) return transform(e, mTranslate(d[0], d[1]));
     const n = { ...e };
     if (e.type === "line") { if (inW(e.p1)) n.p1 = add(e.p1, d); if (inW(e.p2)) n.p2 = add(e.p2, d); }
-    if (e.type === "polyline") n.pts = e.pts.map((p) => (inW(p) ? add(p, d) : p));
+    if (e.pts) n.pts = e.pts.map((p) => (inW(p) ? add(p, d) : p));
+    if (e.type === "arc") {
+      const ends = [polar(e.c, e.r, e.a0), polar(e.c, e.r, e.a1)].map((p) => (inW(p) ? add(p, d) : p)), [s] = polySegs({ pts: ends, bulges: [bulgeOf({ ...e, t: "arc" })] });
+      if (s.t === "arc") Object.assign(n, { c: s.c, r: s.r, a0: s.a0, a1: s.a1 });
+    }
+    if (e.type === "dim") for (const k of ["p1", "p2", "off"]) if (e[k] && inW(e[k])) n[k] = add(e[k], d);
     return n;
   });
   const r = yield P("İkinci nokta", { base: b, preview: (c) => stretch(sub(c, b)) });
@@ -458,8 +466,8 @@ function* dimLinear(kind) {
   let p1, p2;
   if (a.type === "enter") {
     const r = yield* pickEnt("Ölçülendirilecek çizgiyi seçin");
-    const e = r.id && byId(r.id);
-    if (!e || e.type !== "line") return;
+    const e = r.id && pieceAt(byId(r.id), r.p);
+    if (!e || e.type !== "line") return log("Çizgi veya düz kenar seçin", "err");
     [p1, p2] = [e.p1, e.p2];
   } else if (a.type === "point") {
     p1 = a.p;
@@ -475,7 +483,7 @@ register("DIMALIGNED", () => dimLinear("aligned"), { alias: ["DAL"] });
 
 function* dimRad(kind) {
   const r = yield* pickEnt("Yay veya daire seçin");
-  const e = r.id && byId(r.id);
+  const e = r.id && pieceAt(byId(r.id), r.p);
   if (!e || (e.type !== "circle" && e.type !== "arc")) return log("Daire veya yay seçin", "err");
   const th = doc().settings.dimtxt;
   const q = yield P("Ölçü çizgisi konumu", { preview: (c) => [{ type: "dim", anno: true, kind, c: e.c, r: e.r, off: c, th }] });
@@ -487,7 +495,7 @@ register("DIMDIAMETER", () => dimRad("diameter"), { alias: ["DDI"] });
 register("DIMANGULAR", function* () {
   const a = yield* pickEnt("İlk çizgiyi seçin");
   const b = a.id && (yield* pickEnt("İkinci çizgiyi seçin"));
-  const e1 = a.id && byId(a.id), e2 = b?.id && byId(b.id);
+  const e1 = a.id && pieceAt(byId(a.id), a.p), e2 = b?.id && pieceAt(byId(b.id), b.p);
   if (!e1 || !e2 || e1.type !== "line" || e2.type !== "line") return log("İki çizgi seçin", "err");
   const X = segInter({ t: "line", a: e1.p1, b: e1.p2 }, { t: "line", a: e2.p1, b: e2.p2 }, true, true)[0];
   if (!X) return log("Çizgiler paralel", "err");
