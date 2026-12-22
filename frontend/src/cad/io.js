@@ -5,7 +5,7 @@ import { uid } from "./geom";
 import { toDXF } from "./dxf";
 import { exportDoc } from "./exportdoc";
 import { toDoc } from "./importdoc";
-import { pack } from "./spaces";
+import { pack, everyEnt } from "./spaces";
 import { getState, setState, log, setEntities, setFeatures, resetDoc, newDoc, commit, runtime } from "./store";
 
 export const API = `${process.env.REACT_APP_BACKEND_URL || ""}/api`;
@@ -24,6 +24,59 @@ export function pickFile(accept) {
     i.onchange = () => res(i.files[0] || null);
     i.click();
   });
+}
+
+export function pickFiles(accept) {
+  return new Promise((res) => {
+    const i = document.createElement("input");
+    i.type = "file"; i.accept = accept; i.multiple = true;
+    i.onchange = () => res([...i.files]);
+    i.click();
+  });
+}
+
+// ---------- pictures: DWG and DXF only name the files of their pictures, so the files travel beside the drawing in a ZIP ----------
+const zipper = () => import("three/examples/jsm/libs/fflate.module.js");
+const TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", bmp: "image/bmp", webp: "image/webp", svg: "image/svg+xml" };
+const extOf = (n) => n.split(".").pop().toLowerCase();
+const baseOf = (n) => n.split(/[\\/]/).pop();
+// The files inside a ZIP, and all other files as they are
+async function unpack(files) {
+  const out = [];
+  for (const f of files) {
+    if (extOf(f.name) !== "zip") { out.push(f); continue; }
+    const { unzipSync } = await zipper();
+    for (const [n, b] of Object.entries(unzipSync(new Uint8Array(await f.arrayBuffer())))) if (b.length && !/(^|\/)(\.|__MACOSX)/.test(n)) out.push(new File([b], baseOf(n), { type: TYPES[extOf(n)] || "" }));
+  }
+  return out;
+}
+const allEnts = (d) => [d.entities, ...(d.layouts || []).map((l) => l.entities || []), ...Object.values(d.blocks || {}).map((b) => b.entities)].flat();
+// Finds the files of the pictures that a drawing only names
+export async function linkImages(doc, files) {
+  const need = new Set(allEnts(doc).filter((e) => e.type === "image" && !e.src).map((e) => (e.file || "").toLowerCase())), sources = new Map(), F = (await unpack(files)).filter((f) => TYPES[extOf(f.name)]);
+  const put = async (n, f) => { try { sources.set(n, (await readImage(f)).src); } catch { log(`${f.name} okunamadı`, "warn"); } };
+  for (const f of F) if (need.has(f.name.toLowerCase())) await put(f.name.toLowerCase(), f);
+  if (need.size === 1 && !sources.size && F.length === 1) await put([...need][0], F[0]);
+  return { sources, found: sources.size, missing: [...need].filter((n) => !sources.has(n)) };
+}
+// The pictures of a drawing with the names their files get: Map from data to { name, px, bytes }
+async function picturesOf(doc) {
+  const out = new Map(), used = new Set();
+  for (const e of allEnts(doc)) if (e.type === "image" && e.src && !out.has(e.src)) {
+    const i = new Image(); i.src = e.src; await i.decode().catch(() => {});
+    let blob = await (await fetch(e.src)).blob(), ext = { "image/jpeg": "jpg", "image/gif": "gif", "image/bmp": "bmp", "image/png": "png" }[blob.type];
+    const px = [i.naturalWidth || e.px?.[0] || 1000, i.naturalHeight || e.px?.[1] || 1000];
+    if (!ext) { // a kind of picture that drawing programs do not read
+      const c = document.createElement("canvas"); [c.width, c.height] = px; c.getContext("2d").drawImage(i, 0, 0, ...px);
+      blob = await new Promise((r) => c.toBlob(r, "image/png")); ext = "png";
+    }
+    const stem = safe((e.file || "resim").replace(/\.[^.]+$/, ""));
+    let name = `${stem}.${ext}`;
+    for (let k = 2; used.has(name.toLowerCase()); k++) name = `${stem}_${k}.${ext}`;
+    used.add(name.toLowerCase());
+    out.set(e.src, { name, px, bytes: new Uint8Array(await blob.arrayBuffer()) });
+  }
+  return out;
 }
 
 const safe = (s) => (s || "model").replace(/[^\w\-ğüşöçıİĞÜŞÖÇ ]/g, "").trim().replace(/\s+/g, "_") || "model";
@@ -55,24 +108,40 @@ function convert(bytes, toDwg) {
 }
 
 // → { doc, notes }
-export async function readDrawing(file) {
+export async function readDrawing(file, beside = []) {
   const ext = file.name.split(".").pop().toLowerCase(), name = file.name.replace(/\.[^.]+$/, "");
   if (ext === "ocad" || ext === "json") { const { cloudId, ...doc } = JSON.parse(await file.text()); return { doc: { ...newDoc(), ...doc }, notes: [] }; }
+  if (ext === "zip") {
+    const F = await unpack([file]), main = F.find((f) => /\.(dwg|dxf|ocad)$/i.test(f.name));
+    if (!main) throw new Error("ZIP içinde DWG, DXF veya .ocad dosyası yok");
+    return readDrawing(main, F.filter((f) => f !== main));
+  }
   let data = file;
   if (ext === "dwg") data = new Blob([await convert(new Uint8Array(await file.arrayBuffer()), false)]);
   const fd = new FormData(); fd.append("file", data, "a.dxf");
   const r = await axios.post(`${API}/dxf/import`, fd);
-  return toDoc(r.data, name);
+  const got = toDoc(r.data, name);
+  if (!allEnts(got.doc).some((e) => e.type === "image")) return got;
+  const { sources, missing } = await linkImages(got.doc, beside);
+  if (missing.length) got.notes = [...got.notes, `${missing.length} resmin dosyası (${missing.slice(0, 5).join(", ")}): IMAGERELINK ile seçin`];
+  return { ...got, doc: everyEnt(got.doc, (e) => (e.type === "image" && sources.has((e.file || "").toLowerCase()) ? { ...e, src: sources.get(e.file.toLowerCase()) } : e)) };
 }
 
 export async function saveDrawing(doc, fmt) {
-  const name = `${safe(doc.name)}.${fmt}`, notes = [];
+  let name = `${safe(doc.name)}.${fmt}`;
+  const notes = [], drawing = name;
   if (fmt === "ocad") { download(JSON.stringify({ app: "OpenCAD Pro", version: 1, ...pack(doc) }), name, "application/json"); return log(`${name} indirildi`, "result"); }
   setState({ building: true });
   try {
-    const r = await axios.post(`${API}/dxf/export`, exportDoc(doc, notes), { responseType: "arraybuffer" });
+    const pics = await picturesOf(pack(doc)), r = await axios.post(`${API}/dxf/export`, exportDoc(doc, pics), { responseType: "arraybuffer" });
     let data = new Uint8Array(r.data);
     if (fmt === "dwg") data = await convert(data, true);
+    if (pics.size) {
+      const { zipSync } = await zipper();
+      data = zipSync({ [drawing]: data, ...Object.fromEntries([...pics.values()].map((p) => [p.name, [p.bytes, { level: 0 }]])) });
+      name = `${safe(doc.name)}_${fmt}.zip`;
+      notes.push(`${pics.size} resim çizimin yanında ayrı dosyadır. Alıcı ZIP'i bir klasöre açıp ${drawing} dosyasını açmalı.`);
+    }
     download(new Blob([data]), name);
     log(`${name} indirildi (${pack(doc).entities.length} nesne)`, "result");
   } catch (e) {
@@ -97,7 +166,7 @@ export async function readImage(file) {
   const src = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(file); });
   const i = new Image();
   await new Promise((res, rej) => { i.onload = res; i.onerror = () => rej(new Error("resim biçimi tanınmadı")); i.src = src; });
-  return { src, w: i.naturalWidth || 100, h: i.naturalHeight || 100 };
+  return { src, name: file.name, w: i.naturalWidth || 100, h: i.naturalHeight || 100 };
 }
 
 export function projectData() {
@@ -154,9 +223,9 @@ async function loadSVG(file) {
   return ents;
 }
 
-export const IMPORT_ACCEPT = ".step,.stp,.iges,.igs,.brep,.stl,.obj,.3mf,.gltf,.glb,.ply,.dwg,.dxf,.svg,.ocad,.json";
+export const IMPORT_ACCEPT = ".step,.stp,.iges,.igs,.brep,.stl,.obj,.3mf,.gltf,.glb,.ply,.dwg,.dxf,.zip,.svg,.ocad,.json";
 
-export async function importFile(file, open = false) {
+export async function importFile(file, open = false, beside = []) {
   if (!file) return;
   const ext = file.name.split(".").pop().toLowerCase();
   const base = file.name.replace(/\.[^.]+$/, "");
@@ -176,10 +245,10 @@ export async function importFile(file, open = false) {
       addFeature("mesh", { positions, format: ext.toUpperCase(), triangles: tris }, base);
       log(`${tris} üçgenli mesh yüklendi. STEP'e yüzey kabuğu olarak aktarılır (katı değildir).`, "warn");
       setState({ zoomFit3d: Date.now() });
-    } else if (ext === "dxf" || ext === "dwg") {
+    } else if (["dxf", "dwg", "zip"].includes(ext)) {
       if (open && getState().dirty && !window.confirm("Kaydedilmemiş değişiklikler kaybolacak. Dosya açılsın mı?")) return;
       log(`${file.name} okunuyor...`);
-      const { doc, notes } = await readDrawing(file);
+      const { doc, notes } = await readDrawing(file, beside);
       if (open) resetDoc(doc);
       else {
         const { mergeDefs } = await import("./commandsDraft"), known = getState().doc.layers.length;

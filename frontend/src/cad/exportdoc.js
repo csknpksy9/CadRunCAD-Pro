@@ -21,7 +21,7 @@ function shape(ent) {
     case "spline": { const n = splineNurbs(e); return { ...base, pts: undefined, ...n, closed: isClosed(e), own: ent.pts && ent.pts.length < 200 ? { pts: ent.pts, closed: ent.closed } : null }; }
     case "hatch": return { ...base, fam: e.pattern === "SOLID" ? [] : hatchFamilies(e), own: { pattern: ent.pattern, scale: ent.scale, angle: ent.angle, anno: ent.anno, pat: ent.pat, org: ent.org, grad: ent.grad } };
     case "dim": return { ...base, geo: parts(ent), own: slim(ent), dir: e.kind === "linear" ? linearDir(e) : e.kind === "aligned" ? norm(sub(e.p2, e.p1)) : undefined, tip: e.r != null ? polar(e.c, e.r, ang(e.c, e.off)) : undefined };
-    case "image": return { ...base, src: undefined, own: null };
+    case "image": { const q = pictures.get(e.src); return { ...base, src: undefined, own: null, file: q?.name || e.file, px: q?.px || e.px }; }
     case "table": return { ...base, geo: parts(ent), own: slim(ent) };
     default: return isAnno(e) ? { ...base, geo: parts(ent), own: slim(ent) } : e;
   }
@@ -54,11 +54,11 @@ function furniture(sheet) {
   return r.out.map((e) => ({ layer: "0", color: "#ffffff", ...e }));
 }
 
-export function exportDoc(open, notes = []) {
+let pictures = new Map();
+// pics: what is known of the pictures of the drawing, by their data: { name, px: [width, height] }
+export function exportDoc(open, pics = new Map()) {
+  pictures = pics;
   const doc = bakeDyn(pack(open)), keep = gctx.anno, vp = activeVp(open), anno = 1 / (vp?.scale || doc.sheet?.scale || layoutSheet(doc).scale || 1);
-  const count = (l) => l.filter((e) => e.type === "image").length;
-  const images = count(doc.entities) + (doc.layouts || []).reduce((n, l) => n + count(l.entities || []), 0);
-  if (images) notes.push(`${images} resmin yalnızca çerçevesi yazıldı (DWG ve DXF resmi dosyanın içinde taşımaz)`);
   try {
     gctx.anno = doc.sheet?.scale ? 1 / doc.sheet.scale : doc.entities.some((e) => e.anno) ? anno : 1;
     const entities = doc.entities.map(shape), model = gctx.anno, blocks = {};

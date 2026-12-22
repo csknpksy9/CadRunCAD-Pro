@@ -13,6 +13,7 @@ import { entBox } from "@/cad/geom";
 import { plot, renderSheet } from "@/cad/plot";
 import { PAPERS, SCALES, FIELDS, scaleLabel, fitScale, placement } from "@/cad/sheet";
 import { FORMS, fromForm } from "@/cad/symbols";
+import { SheetSetDialog } from "./SheetSetDialog";
 import { ParamDialog } from "./ParamDialog";
 import { placeSymbol } from "@/cad/commandsIso";
 import { setEntities } from "@/cad/store";
@@ -268,14 +269,14 @@ const HELP = [
   ["Değiştir", "MOVE (M), COPY (CO), ROTATE (RO), SCALE (SC), MIRROR (MI), MOCORO, ERASE (E), OOPS, OFFSET (O), TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), ARRAY (AR: dikdörtgen, polar, yol), EXPLODE (X), JOIN (J), BREAK (BR), BREAKATPOINT, STRETCH (S), LENGTHEN (LEN), ALIGN (AL), PEDIT (PE), SPLINEDIT (SPE), REVERSE, OVERKILL, MATCHPROP (MA), CHPROP, SETBYLAYER · seçili nesnenin mavi tutamaçlarına tıklayarak uzatma"],
   ["Bölge", "REGION, REGIONUNION, REGIONSUBTRACT, REGIONINTERSECT, REGIONPROPS (alan, ağırlık merkezi, atalet)"],
   ["Seçim", "Seçim sorulurken W, C, WP, CP, F, ALL, L, P, R, A yazılabilir · Shift çıkarır · Ctrl üst üste nesneleri gezer · QSELECT (FILTER), SELECTSIMILAR, GROUP (G), UNGROUP, HIDEOBJECTS, ISOLATEOBJECTS, UNISOLATEOBJECTS"],
-  ["Blok", "BLOCK (B), INSERT (I), BEDIT (BE), BCLOSE, BPARAMETER, BVALUE, BPARAMDEL, RESETBLOCK, ATTDEF (ATT), EATTEDIT, WBLOCK (W), INSERTFILE, BURST, NCOPY, XREF (XR), XATTACH, XCLIP, IMAGEATTACH, BASE, PURGE (PU) · Pano: COPYCLIP, CUTCLIP, COPYBASE, PASTECLIP, PASTEBLOCK, PASTEORIG"],
+  ["Blok", "BLOCK (B), INSERT (I), BEDIT (BE), BCLOSE, BPARAMETER, BVALUE, BPARAMDEL, RESETBLOCK, ATTDEF (ATT), EATTEDIT, WBLOCK (W), INSERTFILE, BURST, NCOPY, XREF (XR), XATTACH, XCLIP, IMAGEATTACH, IMAGERELINK, BASE, PURGE (PU) · Pano: COPYCLIP, CUTCLIP, COPYBASE, PASTECLIP, PASTEBLOCK, PASTEORIG"],
   ["Katman", "LAYER (LA), LAYMCH, LAYMCUR, LAYISO, LAYUNISO, LAYOFF, LAYON, LAYFRZ, LAYTHW, LAYLCK, LAYULK, LAYMRG, LAYDEL, LAYWALK, LAYERSTATE, COPYTOLAYER, LINETYPE (LT), LTSCALE (LTS)"],
   ["Ölçüyle boyutlandırma", "Ölçüye çift tıklayın ya da bir şekli seçip üzerindeki mavi sayıya tıklayın, yeni değeri yazıp Enter'a basın: şekil o ölçüye gelir. Komutu DIMVALUE (DV). Yeni ölçüde kutunun kendiliğinden açılması DIMASK ile kapatılır."],
   ["Parametrik", "AUTOCONSTRAIN, CONSTRAINTINFER, GEOMCONSTRAINT (GCON), GCCOINCIDENT, GCCOLLINEAR, GCCONCENTRIC, GCFIX, GCPARALLEL, GCPERPENDICULAR, GCHORIZONTAL, GCVERTICAL, GCTANGENT, GCSMOOTH, GCSYMMETRIC, GCEQUAL, DCLINEAR, DCALIGNED, DCRADIUS, DCDIAMETER, DCANGULAR, DCCONVERT, PARAMETERS (PAR), CONSTRAINTBAR (CBAR), DELCONSTRAINT (DELCON)"],
   ["Ölçü", "DIM, DIMLINEAR (DLI), DIMALIGNED (DAL), DIMRADIUS (DRA), DIMDIAMETER (DDI), DIMANGULAR (DAN), DIMARC, DIMJOGGED, DIMORDINATE (DOR), DIMCONTINUE (DCO), DIMBASELINE (DBA), QDIM, DIMCENTER (DCE), DIMSPACE, DIMBREAK, DIMEDIT (DED), DIMTEDIT, DIMREASSOCIATE, DIMSTYLE (D), LEADER (LE)"],
   ["Teknik resim", "DIMTOL (boyut toleransı ve geçme), FITS (ISO 286 sorgusu), TOLERANCE (TOL, geometrik tolerans), DATUM, ROUGHNESS (yüzey), WELD (KAYNAK), EDGE (kenar), THREAD (diş), BALLOON (poz), PARTSLIST (parça listesi), SECTIONMARK (kesit çizgisi), BREAKLINE (kırılma)"],
   ["Görünüşler", "VIEWBASE (3B modelden ön, üst, yan ve izometrik görünüş), SECTIONVIEW (kesit), DETAILVIEW (detay), VIEWUPDATE (model değişince güncelle)"],
-  ["Çıktı", "PLOT (Ctrl+P: kâğıt A4-A0, ölçek, antet), EXPORTPDF, EXPORTPNG, EXPORTSVG, PUBLISH (tüm paftalar)"],
+  ["Çıktı", "SHEETSET (SSM: pafta seti), SHEETLIST, PLOT (Ctrl+P: kâğıt A4-A0, ölçek, antet), EXPORTPDF, EXPORTPNG, EXPORTSVG, PUBLISH (tüm paftalar)"],
   ["Pafta", "LAYOUT, LAYOUTNEW, LAYOUTCOPY, LAYOUTRENAME, LAYOUTDELETE, MVIEW (MV: 1-4 pencere, çokgen, nesne), VPSCALE, VPLOCK, VPCLIP, VPLAYER (pencerede dondur), VPONOFF, MSPACE, PSPACE, CHSPACE, MODELSPACE · pencereye çift tık içine girer, dışına çift tık çıkar"],
   ["3B", "BOX, CYLINDER, SPHERE, CONE, TORUS, WEDGE, EXTRUDE (EXT), REVOLVE (REV), UNION (UNI), SUBTRACT (SU), INTERSECT (IN), FILLETEDGE, CHAMFEREDGE, HOLE, SHELL, PATTERN3D, MOVE3D, ROTATE3D, MIRROR3D, MASSPROP"],
   ["Dosya", "NEW, OPEN, QSAVE, SAVEAS, PROJECTS, IMPORT, EXPORTDWG (DWG), EXPORTDXF (DXF), EXPORTSTEP (STEP), EXPORTSTL (STL), EXPORTIGES"],
@@ -314,6 +315,7 @@ export const Dialogs = () => {
       {d === "dsettings" && <SettingsDialog />}
       {d === "qselect" && <QSelectDialog />}
       {d === "attrs" && <AttrDialog />}
+      {d === "sheetset" && <SheetSetDialog />}
       {d === "params" && <ParamDialog />}
       {d === "help" && <HelpDialog />}
       {d === "about" && <AboutDialog />}

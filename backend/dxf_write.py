@@ -54,7 +54,7 @@ class Writer:
         self.d = data
         self.doc = ezdxf.new("R2010", setup=False)
         self.doc.appids.add(APP)
-        self.names, self.lt, self.n = {}, {}, 0
+        self.names, self.lt, self.pictures, self.n = {}, {}, {}, 0
         self.tables()
 
     def tables(self):
@@ -248,8 +248,16 @@ class Writer:
 
     def w_image(self, sp, e, a):
         c, s, k = math.cos(e.get("rot") or 0), math.sin(e.get("rot") or 0), -1 if e.get("fl") else 1
-        P = lambda x, y: (e["p"][0] + x * c - k * y * s, e["p"][1] + x * s + k * y * c)
-        return sp.add_lwpolyline([P(0, 0), P(e["w"], 0), P(e["w"], e["h"]), P(0, e["h"])], close=True, dxfattribs=a)
+        (W, H), name = e.get("px") or (1000, 1000), e.get("file") or "resim.png"
+        if (name, W, H) not in self.pictures:
+            self.pictures[name, W, H] = self.doc.add_image_def(name, (W, H), name=self.clean(name.rsplit(".", 1)[0]) if (W, H) else None)
+        x = sp.add_image(self.pictures[name, W, H], e["p"], (e["w"], e["h"]), dxfattribs=a)
+        u, v = e["w"] / W, e["h"] / H
+        x.dxf.u_pixel, x.dxf.v_pixel = (u * c, u * s, 0), (-k * v * s, k * v * c, 0)
+        if e.get("clip"):  # in pixels from the upper left corner
+            local = [((p[0] - e["p"][0]) * c + (p[1] - e["p"][1]) * s, (-(p[0] - e["p"][0]) * s + (p[1] - e["p"][1]) * c) * k) for p in e["clip"]]
+            x.set_boundary_path([(q[0] / u - 0.5, H - q[1] / v - 0.5) for q in local])
+        return x
 
     # ---------- blocks ----------
     def w_insert(self, sp, e, a):

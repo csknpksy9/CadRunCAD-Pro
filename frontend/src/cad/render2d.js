@@ -113,9 +113,21 @@ function strips(ctx, v, e) {
   ctx.restore();
 }
 const pictures = new Map();
+// Pictures that were not on the screen yet are loaded before printing
+export const picturesReady = (ents) => Promise.all([...new Set(ents.filter((e) => e.type === "image" && e.src).map((e) => e.src))].map((src) => {
+  let i = pictures.get(src);
+  if (!i) { i = new Image(); i.src = src; pictures.set(src, i); }
+  return i.complete ? null : i.decode().catch(() => {});
+}));
 function image(ctx, v, e, opt) {
   const c = imageCorners(e).map(v.toS), box = () => { ctx.beginPath(); [...c, c[0]].forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p))); };
   if (opt.outline) { box(); ctx.stroke(); return; }
+  if (!e.src) { // the file of the picture is not here: a crossed frame with its name
+    box(); ctx.moveTo(...c[0]); ctx.lineTo(...c[2]); ctx.moveTo(...c[1]); ctx.lineTo(...c[3]); ctx.stroke();
+    const w = Math.hypot(c[1][0] - c[0][0], c[1][1] - c[0][1]), t = `Resim yok: ${e.file || "?"}`, s = Math.min(12, (w / t.length) * 1.6);
+    if (s > 4) { ctx.font = `${s}px "IBM Plex Sans", sans-serif`; ctx.fillStyle = ctx.strokeStyle; ctx.fillText(t, c[0][0] + 6, c[0][1] - 6); }
+    return;
+  }
   let img = pictures.get(e.src);
   if (!img) { img = new Image(); img.onload = () => runtime.view2d?.refresh?.(); img.src = e.src; pictures.set(e.src, img); }
   if (img.complete && img.naturalWidth) {

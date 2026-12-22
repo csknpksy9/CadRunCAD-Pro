@@ -7,6 +7,7 @@ import { uid, dist, ang, mid, bbox, boxOf, samplePts, transform, isClosed, fmt, 
 import { SCALES, scaleLabel, placement, sheetGeom } from "./sheet";
 import { layerShown, layerOf } from "./store";
 import { plot } from "./plot";
+import { listCells } from "./sheetset";
 import { doc, byId, setDoc, opts, pt, ptOr, sel, ent, txt, pick, yes, angle } from "./ask";
 
 const rect = (a, b) => [a, [b[0], a[1]], b, [a[0], b[1]]];
@@ -42,6 +43,14 @@ register("LAYOUTDELETE", function* () {
   if (layoutsOf(doc()).length < 2) return log("Son pafta silinemez", "err");
   if (yield* yes(`"${l.name}" paftası silinsin mi?`)) inLayouts((L) => { const rest = L.filter((x) => x.id !== l.id); return L[0].id === l.id ? [{ ...rest[0], sheet: undefined }, ...rest.slice(1)] : rest; });
 }, {});
+register("SHEETSET", () => setState({ dialog: "sheetset" }), { alias: ["SSM", "PAFTASETI", "NEWSHEETSET", "OPENSHEETSET"] });
+register("SHEETLIST", function* () {
+  const set = getState().sheetset;
+  if (!set?.sheets.length) return log("Önce SHEETSET ile sete pafta ekleyin", "err");
+  const cells = listCells(set), h = doc().settings.textH, make = (p) => ({ id: uid(), layer: doc().currentLayer, color: "BYLAYER", type: "table", anno: true, p, rows: cells.length, cols: 4, cw: 40, cws: [22, 80, 46, 32], rh: h * 2.8, h, cells });
+  const p = yield* pt("Pafta listesinin sol üst köşesi", { preview: (c) => [make(c)] });
+  if (p) commit((d) => ({ ...d, entities: [...d.entities, make(p)] }));
+}, { alias: ["PAFTALISTESI"] });
 register("PUBLISH", () => plot("PDF", true), { alias: ["YAYINLA", "BATCHPLOT"] });
 
 // ---------- viewports ----------

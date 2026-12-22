@@ -19,7 +19,7 @@ NAMES = {v[0]: k for k, v in LTYPES.items()}
 ISO = {"02": "Dashed", "03": "DashedSpaced", "04": "LongDashDot", "05": "Phantom", "07": "Dot", "08": "LongShort", "10": "DashDot", "11": "DashDashDot", "12": "DashDotDot"}
 ARROWS = {"": "", "OPEN": "open", "OPEN30": "open", "OPEN90": "open", "OBLIQUE": "tick", "ARCHTICK": "tick", "DOT": "dot", "DOTSMALL": "dot", "NONE": "none"}
 LOST = {
-    "3DSOLID": "3B katı", "BODY": "3B gövde", "REGION": "bölge", "SURFACE": "yüzey", "OLE2FRAME": "gömülü OLE nesnesi", "IMAGE": "resim", "PDFUNDERLAY": "PDF altlığı",
+    "3DSOLID": "3B katı", "BODY": "3B gövde", "REGION": "bölge", "SURFACE": "yüzey", "OLE2FRAME": "gömülü OLE nesnesi", "PDFUNDERLAY": "PDF altlığı",
     "DWFUNDERLAY": "DWF altlığı", "DGNUNDERLAY": "DGN altlığı", "LIGHT": "ışık", "ACAD_PROXY_ENTITY": "başka bir programın özel nesnesi", "TOLERANCE": "geometrik tolerans",
 }
 
@@ -389,8 +389,15 @@ class Reader:
         return {**b, "type": "wipeout", "pts": pts}
 
     def r_IMAGE(self, e, b, own):
-        self.note(LOST["IMAGE"])
-        return self.poly(b, [xy(p) for p in e.boundary_path_wcs()], [], [], True)
+        u, v, n, d = e.dxf.u_pixel, e.dxf.v_pixel, e.dxf.image_size, e.image_def
+        name = re.split(r"[\\/]", S(d.dxf.filename))[-1] if d else ""
+        out = {**b, "type": "image", "p": xy(e.dxf.insert), "w": u.magnitude * n.x, "h": v.magnitude * n.y, "rot": math.atan2(u.y, u.x), "file": name, "px": [round(n.x), round(n.y)]}
+        if u.x * v.y - u.y * v.x < 0:
+            out["fl"] = True
+        if e.dxf.clipping and e.dxf.count_boundary_points > 2 or e.dxf.clipping_boundary_type == 1 and e.dxf.clipping:
+            c = [xy(p) for p in e.boundary_path_wcs()]
+            out["clip"] = c[:-1] if c[0] == c[-1] else c
+        return out
 
     # ---------- blocks ----------
     def r_INSERT(self, e, b, own):

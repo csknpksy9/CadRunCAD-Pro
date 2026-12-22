@@ -30,6 +30,7 @@ export function sample() {
       { id: "rich2", type: "text", rich: true, layer: "0", color: "BYLAYER", p: [10, 99], h: 3.5, rot: 0, anno: true, text: "Ø20\\S+0,1^-0,2;" },
       E("hatch", { loops: [[[0, 0], [40, 0], [40, 40], [0, 40]], [[10, 10], [20, 10], [20, 20], [10, 20]]], pattern: "ANSI31", scale: 2, angle: 0.1, anno: true }), E("hatch", { loops: [[[0, 0], [9, 0], [9, 9]]], pattern: "SOLID", tr: 50 }),
       E("hatch", { loops: [[[0, 0], [9, 0], [9, 9]]], pattern: "SOLID", grad: { c1: "#ff0000", c2: "#0000ff", a: 0.5 } }), E("hatch", { loops: [[[0, 0], [90, 0], [90, 90]]], pattern: "AR-CONC", scale: 1, angle: 0 }),
+      E("image", { p: [500, 20], w: 80, h: 40, rot: 0.5, file: "Şekil 1.png", px: [200, 100] }), E("image", { p: [500, 90], w: 30, h: 60, rot: -0.3, fl: true, file: "b.jpg", px: [300, 600], clip: [[505, 85], [520, 80], [515, 60]] }),
       E("wipeout", { pts: [[0, 0], [10, 0], [10, 10]] }),
       E("insert", { name: "Vida M8", p: [300, 100], sx: 2, sy: -1, rot: 0.7, attrs: { KOD: "ŞÇ-1" }, clip: [[290, 90], [320, 90], [320, 120]] }),
       E("dim", { kind: "linear", p1: [0, 0], p2: [100, 40], off: [50, -20], anno: true, th: 2.5, tol: { t: "dev", up: 0.2, lo: -0.1 } }), E("dim", { kind: "aligned", p1: [0, 0], p2: [100, 40], off: [40, 60], anno: true, ds: "KABA" }),

@@ -21,6 +21,12 @@ export function pack(doc) {
   return d;
 }
 
+// Every object of a drawing, wherever it lives, changed by f
+export const everyEnt = (d, f) => {
+  const m = (l) => l && l.map(f);
+  return { ...d, entities: m(d.entities), ...(d.model ? { model: m(d.model) } : {}), ...(d.layouts ? { layouts: d.layouts.map((l) => (l.entities ? { ...l, entities: m(l.entities) } : l)) } : {}), blocks: Object.fromEntries(Object.entries(d.blocks || {}).map(([n, b]) => [n, { ...b, entities: m(b.entities) }])) };
+};
+
 // The sheet of a layout: the first one shares the drawing's own page setup, the others keep what differs.
 export const layoutSheet = (doc, l = activeLayout(doc) || layoutsOf(doc)[0]) => {
   const s = sheetFrom(doc, l.sheet);
