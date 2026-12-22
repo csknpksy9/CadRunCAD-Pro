@@ -2,7 +2,8 @@
 import { getState, setState, log, commit, layerOf, runtime } from "./store";
 import { register, submitText, resolveName, isActive } from "./engine";
 import { dimGeom, num } from "./dims";
-import { drive, measured } from "./drive";
+import { measured } from "./drive";
+import { driveTied, freshName, baseName, nameOk, swapName, valuesOf } from "./constrain";
 import { calc } from "./calc";
 import { add, mul } from "./geom";
 import { doc, ent, setSettings, yes } from "./ask";
@@ -14,20 +15,39 @@ const DRIVEN = new Set(["linear", "aligned", "radius", "diameter", "jogged", "ar
 export function openValue(d, at) {
   if (d.id && !DRIVEN.has(d.kind)) return setState({ dialog: "text", editId: d.id, textDraft: null });
   const g = at ? null : dimGeom(d).text;
-  setState({ valueEdit: { d, view: runtime.view2d, at: at || add(g.p, mul([-Math.sin(g.rot), Math.cos(g.rot)], g.h / 2)), value: num(shownValue(d), 4), key: Date.now(), error: null } });
+  setState({ valueEdit: { d, view: runtime.view2d, at: at || add(g.p, mul([-Math.sin(g.rot), Math.cos(g.rot)], g.h / 2)), value: (d.par ? parText(d) : num(shownValue(d), 4)), key: Date.now(), error: null } });
 }
 export const closeValue = () => setState({ valueEdit: null });
 
+// ---------- dimensions that hold their value ----------
+export const parText = (d) => `${d.par.name}=${d.par.expr}`;
+// Gives a dimension a name and a value or formula ("40", "d1/2", "genişlik=d1*2") that the drawing keeps from now on.
+export function setPar(d, raw) {
+  const cur = getState().doc, m = String(raw).match(/^\s*([^=]*?)\s*(?:=\s*(.*?)\s*)?$/), named = m[2] != null && m[1] !== "", now = cur.entities.find((e) => e.id === d.id) || d;
+  const expr = m[2] ?? m[1], name = named ? m[1] : now.par?.name || freshName(cur, baseName(now)), old = now.par?.name, bad = (t) => { log(t, "err"); return t; };
+  if (!nameOk(name)) return bad(`"${name}" ad olamaz: harfle başlayın, boşluk kullanmayın`);
+  if ([...cur.entities.filter((e) => e.par && e.id !== d.id).map((e) => e.par.name), ...(cur.params || []).map((p) => p.name)].some((n) => n.toLowerCase() === name.toLowerCase())) return bad(`"${name}" adı kullanılıyor`);
+  const re = (x) => (old && old.toLowerCase() !== name.toLowerCase() ? swapName(x, old, name) : x);
+  const next = { ...cur, params: cur.params?.map((p) => ({ ...p, expr: re(p.expr) })), entities: cur.entities.map((e) => (e.id === d.id ? { ...e, text: e.text && !e.text.includes("<>") ? undefined : e.text, par: { name, expr: re(expr) } } : e.par ? { ...e, par: { ...e.par, expr: re(e.par.expr) } } : e)) };
+  const v = valuesOf(next)[name.toLowerCase()];
+  if (v == null) return bad(`"${expr}" hesaplanamıyor`);
+  const err = commit(() => next);
+  if (!err) log(`${name} = ${expr}${String(+v.toFixed(6)) === String(expr).replace(",", ".") ? "" : ` = ${num(v, 4)}`}`, "result");
+  return err;
+}
+
 // Returns an error text, or null when the shape has its new size.
 export function applyValue(d, raw) {
+  if (d.id && getState().doc.entities.find((e) => e.id === d.id)?.par) return setPar(d, raw);
   const v = calc(String(raw).replace(/^=/, "").replace(/[Ø°R]/gi, "").trim());
   if (v == null) { log(`"${raw}" bir sayı değil`, "err"); return "Bir sayı yazın"; }
   const { doc: cur } = getState(), now = d.id ? cur.entities.find((e) => e.id === d.id) || d : d, was = shownValue(now);
-  const r = drive(now, v, cur.entities, (e) => layerOf(cur, e.layer).locked);
+  const r = driveTied(now, v, cur.entities, cur, (e) => layerOf(cur, e.layer).locked);
   if (r.error) { log(r.error, "err"); return r.error; }
   // a fixed text would hide the new value
   const fixed = now.id && now.text && !now.text.includes("<>");
-  if (r.map.size || fixed) commit((c) => ({ ...c, entities: c.entities.map((e) => { const n = r.map.get(e.id) || e; return fixed && e.id === now.id ? { ...n, text: undefined } : n; }) }));
+  const no = (r.map.size || fixed) && commit((c) => ({ ...c, entities: c.entities.map((e) => { const n = r.map.get(e.id) || e; return fixed && e.id === now.id ? { ...n, text: undefined } : n; }) }));
+  if (no) return no;
   log(`Ölçü ${num(was, 4)} → ${num(v, 4)}`, "result");
   return null;
 }
@@ -36,8 +56,9 @@ export function applyValue(d, raw) {
 export function answerValue(d, raw, start) {
   const t = raw.trim();
   if (!t || t === start) { closeValue(); return; }
+  if (d.id && /^[^=\s\d][^=]*=/.test(t)) { const e = setPar(d, t); return e ? setState((s) => ({ valueEdit: s.valueEdit && { ...s.valueEdit, error: e } })) : closeValue(); }
   if (d.id && t.includes("<>")) { closeValue(); return commit((c) => ({ ...c, entities: c.entities.map((e) => (e.id === d.id ? { ...e, text: t === "<>" ? undefined : t } : e)) })); }
-  if (calc(t.replace(/^=/, "").replace(/[Ø°]/g, "")) == null && (resolveName(t) || isActive())) { closeValue(); return submitText(t); }
+  if (!d.par && calc(t.replace(/^=/, "").replace(/[Ø°]/g, "")) == null && (resolveName(t) || isActive())) { closeValue(); return submitText(t); }
   const error = applyValue(d, t);
   if (error) setState((s) => ({ valueEdit: s.valueEdit && { ...s.valueEdit, error } })); else closeValue();
 }

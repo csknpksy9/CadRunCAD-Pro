@@ -1,7 +1,8 @@
 // Arithmetic for CAL and for "=..." answers: + - * / ^ ( ), sin cos tan asin acos atan (degrees), sqrt abs ln log round, pi.
 const FN = { sin: (x) => Math.sin((x * Math.PI) / 180), cos: (x) => Math.cos((x * Math.PI) / 180), tan: (x) => Math.tan((x * Math.PI) / 180), asin: (x) => (Math.asin(x) * 180) / Math.PI, acos: (x) => (Math.acos(x) * 180) / Math.PI, atan: (x) => (Math.atan(x) * 180) / Math.PI, sqrt: Math.sqrt, abs: Math.abs, ln: Math.log, log: Math.log10, round: Math.round };
-export function calc(src) {
-  const T = String(src).toLowerCase().match(/\d+(?:[.,]\d+)?(?:e[-+]?\d+)?|[a-z]+|[-+*/^()]|\S/g) || [];
+// names: a function giving the value of a name, for formulas of dimensions
+export function calc(src, names) {
+  const T = String(src).toLowerCase().match(/\d+(?:[.,]\d+)?(?:e[-+]?\d+)?|[a-zçğıöşü_][a-z0-9çğıöşü_]*|[-+*/^()]|\S/g) || [];
   let i = 0;
   const fail = () => { throw new Error("calc"); };
   const atom = () => {
@@ -9,6 +10,7 @@ export function calc(src) {
     if (t === "(") { const v = sum(); if (T[i++] !== ")") fail(); return v; }
     if (t === "pi") return Math.PI;
     if (FN[t]) { if (T[i] !== "(") fail(); return FN[t](atom()); }
+    if (names && t && /^[a-zçğıöşü_]/.test(t)) { const v = names(t); if (v == null) fail(); return v; }
     if (t == null || !/^\d/.test(t)) fail();
     return +t.replace(",", ".");
   };

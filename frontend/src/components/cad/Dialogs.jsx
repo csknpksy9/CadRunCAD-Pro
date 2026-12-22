@@ -13,6 +13,7 @@ import { entBox } from "@/cad/geom";
 import { plot, renderSheet } from "@/cad/plot";
 import { PAPERS, SCALES, FIELDS, scaleLabel, fitScale, placement } from "@/cad/sheet";
 import { FORMS, fromForm } from "@/cad/symbols";
+import { ParamDialog } from "./ParamDialog";
 import { placeSymbol } from "@/cad/commandsIso";
 import { setEntities } from "@/cad/store";
 import { Icon } from "./Icon";
@@ -270,6 +271,7 @@ const HELP = [
   ["Blok", "BLOCK (B), INSERT (I), BEDIT (BE), BCLOSE, ATTDEF (ATT), EATTEDIT, WBLOCK (W), INSERTFILE, BURST, NCOPY, XREF (XR), XATTACH, XCLIP, IMAGEATTACH, BASE, PURGE (PU) · Pano: COPYCLIP, CUTCLIP, COPYBASE, PASTECLIP, PASTEBLOCK, PASTEORIG"],
   ["Katman", "LAYER (LA), LAYMCH, LAYMCUR, LAYISO, LAYUNISO, LAYOFF, LAYON, LAYFRZ, LAYTHW, LAYLCK, LAYULK, LAYMRG, LAYDEL, LAYWALK, LAYERSTATE, COPYTOLAYER, LINETYPE (LT), LTSCALE (LTS)"],
   ["Ölçüyle boyutlandırma", "Ölçüye çift tıklayın ya da bir şekli seçip üzerindeki mavi sayıya tıklayın, yeni değeri yazıp Enter'a basın: şekil o ölçüye gelir. Komutu DIMVALUE (DV). Yeni ölçüde kutunun kendiliğinden açılması DIMASK ile kapatılır."],
+  ["Parametrik", "AUTOCONSTRAIN, CONSTRAINTINFER, GEOMCONSTRAINT (GCON), GCCOINCIDENT, GCCOLLINEAR, GCCONCENTRIC, GCFIX, GCPARALLEL, GCPERPENDICULAR, GCHORIZONTAL, GCVERTICAL, GCTANGENT, GCSMOOTH, GCSYMMETRIC, GCEQUAL, DCLINEAR, DCALIGNED, DCRADIUS, DCDIAMETER, DCANGULAR, DCCONVERT, PARAMETERS (PAR), CONSTRAINTBAR (CBAR), DELCONSTRAINT (DELCON)"],
   ["Ölçü", "DIM, DIMLINEAR (DLI), DIMALIGNED (DAL), DIMRADIUS (DRA), DIMDIAMETER (DDI), DIMANGULAR (DAN), DIMARC, DIMJOGGED, DIMORDINATE (DOR), DIMCONTINUE (DCO), DIMBASELINE (DBA), QDIM, DIMCENTER (DCE), DIMSPACE, DIMBREAK, DIMEDIT (DED), DIMTEDIT, DIMREASSOCIATE, DIMSTYLE (D), LEADER (LE)"],
   ["Teknik resim", "DIMTOL (boyut toleransı ve geçme), FITS (ISO 286 sorgusu), TOLERANCE (TOL, geometrik tolerans), DATUM, ROUGHNESS (yüzey), WELD (KAYNAK), EDGE (kenar), THREAD (diş), BALLOON (poz), PARTSLIST (parça listesi), SECTIONMARK (kesit çizgisi), BREAKLINE (kırılma)"],
   ["Görünüşler", "VIEWBASE (3B modelden ön, üst, yan ve izometrik görünüş), SECTIONVIEW (kesit), DETAILVIEW (detay), VIEWUPDATE (model değişince güncelle)"],
@@ -312,6 +314,7 @@ export const Dialogs = () => {
       {d === "dsettings" && <SettingsDialog />}
       {d === "qselect" && <QSelectDialog />}
       {d === "attrs" && <AttrDialog />}
+      {d === "params" && <ParamDialog />}
       {d === "help" && <HelpDialog />}
       {d === "about" && <AboutDialog />}
     </Dialog>

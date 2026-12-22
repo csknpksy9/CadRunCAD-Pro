@@ -10,6 +10,7 @@ import "./commandsAnno";
 import "./commandsIso";
 import "./commandsLayout";
 import "./commandsDraft";
+import "./commandsCon";
 import "./commandsValue";
 import "./commandsView";
 

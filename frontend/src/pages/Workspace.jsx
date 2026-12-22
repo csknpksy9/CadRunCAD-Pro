@@ -14,6 +14,7 @@ import { Icon } from "@/components/cad/Icon";
 import { useStore, getState, setState, setSheet, runtime, goSpace, subscribe, resetDoc, log, switchTab, newTab, closeTab } from "@/cad/store";
 import { activeLayout, activeVp, layoutsOf, layoutSheet, pack, patchVp } from "@/cad/spaces";
 import { loadAutosave, storeAutosave } from "@/cad/autosave";
+import { dropCon } from "@/cad/commandsCon";
 import { PALETTE_MODIFY } from "@/cad/menus";
 import { PAPERS, SCALES, scaleLabel } from "@/cad/sheet";
 import { run, cancel, isActive } from "@/cad/engine";
@@ -48,9 +49,10 @@ function useGlobalKeys() {
       const F = { F3: "osnap", F7: "grid", F8: "ortho", F9: "snap", F10: "polar", F11: "otrack", F12: "dyn" };
       if (F[e.key]) { e.preventDefault(); const k = F[e.key]; setState({ [k]: !getState()[k] }); log(`<${k.toUpperCase()} ${getState()[k] ? "açık" : "kapalı"}>`); return; }
       if (e.key === "F1") { e.preventDefault(); return run("HELP"); }
-      if (e.key === "Escape") { if (isActive()) cancel(); else { runtime.view2d?.dropWindow?.(); setState({ selection: [], selectedBody: null, hlBodies: [] }); } return; }
+      if (e.key === "Escape") { if (isActive()) cancel(); else { runtime.view2d?.dropWindow?.(); setState({ selection: [], selectedBody: null, hlBodies: [], conSel: null }); } return; }
       if (inField) return;
       const mod = e.ctrlKey || e.metaKey;
+      if (e.key === "Delete" && getState().conSel && !isActive()) return dropCon(getState().conSel);
       if (e.key === "Delete" && getState().selection.length && !isActive()) { return run("ERASE"); }
       if (!mod) return;
       const map = { z: "U", y: "REDO", s: "QSAVE", a: "SELECTALL", n: "NEW", o: "OPEN", c: e.shiftKey ? "COPYBASE" : "COPYCLIP", x: "CUTCLIP", v: "PASTECLIP", p: "PLOT" };

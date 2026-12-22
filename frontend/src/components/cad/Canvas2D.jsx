@@ -5,6 +5,7 @@ import { gripsOf } from "@/cad/grips";
 import { startGrip } from "@/cad/commands2dx";
 import { openValue } from "@/cad/commandsValue";
 import { sizesOf, measured } from "@/cad/drive";
+import { drawCons } from "@/cad/conmarks";
 import { ValueBox } from "./ValueBox";
 import { around, aroundPoint, entById } from "@/cad/lookup";
 import { previewDim } from "@/cad/assoc";
@@ -235,7 +236,10 @@ export const Canvas2D = () => {
         ctx.lineWidth = 1; ctx.setLineDash(crossing ? [6, 4] : []);
         ctx.fillRect(x0, y0, x1 - x0, y1 - y0); ctx.strokeRect(x0, y0, x1 - x0, y1 - y0); ctx.setLineDash([]);
       }
+      const con = s.conSel && (doc.cons || []).find((o) => o.id === s.conSel);
+      if (con) for (const id of new Set(con.a.map((r) => r[0]))) { const e = entById(doc.entities, id); if (e) drawEntity(ctx, v, doc, e, { color: "#FFB300", width: 2 }); }
       drawSizes(s, v, layout);
+      S.marks = s.mode === "2d" ? drawCons(ctx, v, doc, { W, H, paper: !!layout, sel: s.conSel, mouse: !pr && S.mouse, shown: (e) => !e.hid && layerShown(layerOf(doc, e.layer)) }) : [];
       const ve = s.valueEdit;
       if (ve && box.current) { const [x, y] = v.toS(ve.at), b = box.current; b.style.left = `${Math.max(4, Math.min(W - b.offsetWidth - 4, x - b.offsetWidth / 2))}px`; b.style.top = `${Math.max(4, Math.min(H - b.offsetHeight - 4, y - 14))}px`; }
       if (S.snap) drawSnapMarker(ctx, v, S.snap);
@@ -373,6 +377,7 @@ export const Canvas2D = () => {
       const m = local(ev);
       if (ev.button === 1) { S.pan = S.midAt = m; ev.preventDefault(); return; }
       if (ev.button !== 0) return;
+      ev.preventDefault(); // the canvas has the focus already; a value box opened by this click must keep its own
       const s = getState(), pr = s.prompt, w = view().toW(...m);
       if (pr && ["point", "dist", "point3d"].includes(pr.kind)) {
         onMove(ev);
@@ -384,6 +389,11 @@ export const Canvas2D = () => {
       if (S.win) return finishWindow(m);
       if (!pr && ev.detail > 1 && s.selection.length) return; // the second press of a double click is no grip
       if (!pr && !ev.shiftKey) { const t = (S.tags || []).find((q) => m[0] >= q.x && m[0] <= q.x + q.w && m[1] >= q.y && m[1] <= q.y + q.h); if (t) { ev.preventDefault(); return openValue(t.d, t.at); } }
+      if (!pr) {
+        const c = (S.marks || []).find((q) => m[0] >= q.x && m[0] <= q.x + q.w && m[1] >= q.y && m[1] <= q.y + q.h);
+        if (c) return setState({ conSel: c.id, selection: [] });
+        if (s.conSel) setState({ conSel: null });
+      }
       if (!pr && s.selection.length && !ev.shiftKey) {
         const tol = 6 / view().scale;
         for (const id of s.selection) {

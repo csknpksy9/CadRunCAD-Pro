@@ -39,6 +39,12 @@ export const MENUS = [
   { id: "olcu", label: "Ölçü", items: [
     { l: "Ölçü Değerini Değiştir (şekil uzar/kısalır)", c: "DIMVALUE", k: "DV", strong: true }, { l: "Doğrusal", c: "DIMLINEAR", k: "DLI" }, { l: "Hizalı", c: "DIMALIGNED", k: "DAL" }, { l: "Yarıçap", c: "DIMRADIUS", k: "DRA" }, { l: "Çap", c: "DIMDIAMETER", k: "DDI" }, { l: "Açısal", c: "DIMANGULAR", k: "DAN" }, { l: "Koordinat (Ordinate)", c: "DIMORDINATE", k: "DOR" }, "-", { l: "Sürekli (Continue)", c: "DIMCONTINUE", k: "DCO" }, { l: "Taban Çizgisi (Baseline)", c: "DIMBASELINE", k: "DBA" }, { l: "Ölçüyü Düzenle (eğik, metin)", c: "DIMEDIT", k: "DED" }, { l: "Ölçü Çizgisini Kes", c: "DIMBREAK" }, { l: "Yeniden Bağla", c: "DIMREASSOCIATE" }, { l: "Merkez İşareti", c: "DIMCENTER", k: "DCE" }, { l: "Ölçü Stili", c: "DIMSTYLE", k: "D" }, "-", { l: "Kılavuz Çizgisi", c: "LEADER", k: "LE" }, "-", { l: "Akıllı Ölçü (DIM)", c: "DIM" }, { l: "Yay Uzunluğu", c: "DIMARC" }, { l: "Kırık Yarıçap", c: "DIMJOGGED" }, { l: "Hızlı Ölçü (QDIM)", c: "QDIM" }, { l: "Ölçü Aralığı Ayarla", c: "DIMSPACE" }, { l: "Ölçü Metni Konumu", c: "DIMTEDIT" }, { l: "Kontrol Ölçüsü", c: "DIMINSPECT" }, { l: "Eksen Çizgisi", c: "CENTERLINE" },
   ] },
+  { id: "parametrik", label: "Parametrik", items: [
+    { l: "Kısıtları Kendiliğinden Bul", c: "AUTOCONSTRAIN", strong: true }, { l: "Çizerken Kısıt Ekle (aç/kapat)", c: "CONSTRAINTINFER" }, "-",
+    { l: "Çakışık", c: "GCCOINCIDENT" }, { l: "Doğrusal Hizalı", c: "GCCOLLINEAR" }, { l: "Eş Merkezli", c: "GCCONCENTRIC" }, { l: "Sabit", c: "GCFIX" }, { l: "Paralel", c: "GCPARALLEL" }, { l: "Dik", c: "GCPERPENDICULAR" }, { l: "Yatay", c: "GCHORIZONTAL" }, { l: "Düşey", c: "GCVERTICAL" }, { l: "Teğet", c: "GCTANGENT" }, { l: "Yumuşak Geçiş", c: "GCSMOOTH" }, { l: "Simetrik", c: "GCSYMMETRIC" }, { l: "Eşit", c: "GCEQUAL" }, "-",
+    { l: "Değer Tutan Ölçü → Doğrusal", c: "DCLINEAR" }, { l: "Değer Tutan Ölçü → Hizalı", c: "DCALIGNED" }, { l: "Değer Tutan Ölçü → Yarıçap", c: "DCRADIUS" }, { l: "Değer Tutan Ölçü → Çap", c: "DCDIAMETER" }, { l: "Değer Tutan Ölçü → Açı", c: "DCANGULAR" }, { l: "Var Olan Ölçüleri Değer Tutar Yap", c: "DCCONVERT" }, { l: "Parametreler ve Formüller...", c: "PARAMETERS", k: "PAR" }, "-",
+    { l: "Kısıt İşaretlerini Göster / Gizle", c: "CONSTRAINTBAR" }, { l: "Nesnelerin Kısıtlarını Sil", c: "DELCONSTRAINT" },
+  ] },
   { id: "teknik", label: "Teknik Resim", items: [
     { l: "Boyut Toleransı ve Geçme...", c: "DIMTOL" }, { l: "Geçme Sorgula (ISO 286)", c: "FITS" }, "-", { l: "Geometrik Tolerans...", c: "TOLERANCE", k: "TOL" }, { l: "Referans (Datum)...", c: "DATUM" }, "-",
     { l: "Yüzey Dokusu...", c: "ROUGHNESS" }, { l: "Kaynak...", c: "WELD" }, { l: "Kenar Durumu...", c: "EDGE" }, { l: "Diş (Vida)", c: "THREAD" }, "-",
@@ -85,6 +91,11 @@ export const RIBBON = {
     { title: "Tablolar", tools: [["TABLE", "Table", "Table", 1], ["TABLEDIT", "Edit Cell", "TableProperties"], ["DATAEXTRACTION", "Extract Data", "DatabaseZap"]] },
     { title: "İşaretleme", tools: [["REVCLOUD", "Revision Cloud", "Cloud", 1], ["WIPEOUT", "Wipeout", "Square"], ["HATCH", "Hatch", "Hash"]] },
     { title: "Sorgula", tools: [["DIST", "Distance", "Ruler"], ["AREA", "Area", "SquareDashed"], ["MEASUREANGLE", "Angle", "Triangle"], ["ID", "ID Point", "Crosshair"], ["LIST", "List", "List"], ["DIVIDE", "Divide", "Ellipsis"], ["MEASURE", "Measure", "Ruler"], ["HELP", "Komutlar", "CircleHelp"]] },
+  ] },
+  parametrik: { label: "Parametrik", panels: [
+    { title: "Geometrik Kısıtlar", tools: [["AUTOCONSTRAIN", "Kendiliğinden Bul", "Wand2", 1], ["GCCOINCIDENT", "Çakışık", "Dot"], ["GCCOLLINEAR", "Hizalı", "Slash"], ["GCCONCENTRIC", "Eş Merkezli", "CircleDot"], ["GCFIX", "Sabit", "Anchor"], ["GCPARALLEL", "Paralel", "Pause"], ["GCPERPENDICULAR", "Dik", "CornerDownLeft"], ["GCHORIZONTAL", "Yatay", "Minus"], ["GCVERTICAL", "Düşey", "SeparatorVertical"], ["GCTANGENT", "Teğet", "Rainbow"], ["GCSMOOTH", "Yumuşak", "Spline"], ["GCSYMMETRIC", "Simetrik", "FlipHorizontal2"], ["GCEQUAL", "Eşit", "Equal"]] },
+    { title: "Değer Tutan Ölçüler", tools: [["DCLINEAR", "Doğrusal", "Ruler", 1], ["DCALIGNED", "Hizalı", "MoveDiagonal2"], ["DCRADIUS", "Yarıçap", "Radius"], ["DCDIAMETER", "Çap", "Diameter"], ["DCANGULAR", "Açı", "Triangle"], ["DCCONVERT", "Ölçüyü Dönüştür", "Lock"]] },
+    { title: "Yönet", tools: [["PARAMETERS", "Parametreler", "Variable", 1], ["CONSTRAINTINFER", "Çizerken Ekle", "Magnet"], ["CONSTRAINTBAR", "İşaretler", "Eye"], ["DELCONSTRAINT", "Kısıtları Sil", "Trash2"]] },
   ] },
   gorunum: { label: "Görünüm", panels: [
     { title: "Gezinme", tools: [["ZE", "Extents", "Maximize", 1], ["ZOOM", "Window", "ZoomIn"], ["ZOOMIN", "Zoom In", "Plus"], ["ZOOMOUT", "Zoom Out", "Minus"], ["PAN", "Pan", "Hand"], ["ZOOMPREVIOUS", "Previous", "Undo2"], ["VIEW", "Named Views", "Bookmark"], ["UCS", "UCS", "Axis3d"], ["REGEN", "Regen", "RefreshCw"]] },

@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { gctx, uid } from "./geom";
 import { idSet } from "./lookup";
 import { syncDims } from "./assoc";
+import { syncCons } from "./constrain";
 import { fieldValue } from "./fields";
 import { settle, paperDims, enter, activeLayout, activeVp, layoutsOf, autoViewport, layoutSheet } from "./spaces";
 
@@ -68,14 +69,18 @@ export function setState(patch) {
 export const subscribe = (f) => { subs.add(f); return () => subs.delete(f); };
 export const useStore = (sel) => useSyncExternalStore(subscribe, () => sel(state));
 
+const onLocked = (doc) => (e) => !!layerOf(doc, e.layer).locked;
+// One step of the undo history. An edit that the constraints of the drawing do not allow is refused, and its reason returned.
 export function commit(fn) {
+  let doc = fn(state.doc);
+  const prev = state.doc.entities, same = (doc.space?.id || doc.space?.name) === (state.doc.space?.id || state.doc.space?.name);
+  let entities = doc.entities;
+  if (same) { if (doc.space?.kind === "layout") entities = paperDims(prev, settle(prev, entities)); const r = syncCons(state.doc, entities === doc.entities ? doc : { ...doc, entities }, state.activeCmd, onLocked(doc)); if (r.error) { log(r.error, "err"); return r.error; } doc = r.doc; entities = syncDims(prev, doc.entities); }
   past.push(state.doc);
   if (past.length > 200) past.shift();
   future.length = 0;
-  const doc = fn(state.doc), prev = state.doc.entities, same = (doc.space?.id || doc.space?.name) === (state.doc.space?.id || state.doc.space?.name);
-  let entities = doc.entities;
-  if (same) { if (doc.space?.kind === "layout") entities = paperDims(prev, settle(prev, entities)); entities = syncDims(prev, entities); }
   setState({ doc: entities === doc.entities ? doc : { ...doc, entities }, dirty: true });
+  return null;
 }
 export const updateDoc = (patch) => commit((d) => ({ ...d, ...patch }));
 export const setEntities = (fn) => commit((d) => ({ ...d, entities: fn(d.entities) }));
