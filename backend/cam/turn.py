@@ -344,6 +344,8 @@ class Turn:
         top = min(self.reach(g, z0 - 0.3), self.reach(g, z1 + 0.3))
         if top < -FAR + 1:
             raise ValueError("Kanalın iki yanında duvar yok; sınırlarını denetleyin")
+        if self.reach(bad, (z0 + z1 - w) / 2) > top - 1e-3:
+            raise ValueError(f"Z {z0:g} ile {z1:g} arasında, iki yanından derin bir kanal yok; sınırlarını denetleyin")
         # the groove with its walls and their roundings
         lo, hi = z0, z1 - w
         while lo > min(L) and self.reach(bad, lo - 0.02) < top - 1e-3 and z0 - lo < 20:
@@ -463,4 +465,6 @@ class Turn:
         if self.op["k"] in ("trough", "tfinish", "bore", "borefin") and not self.job.turned()["round"]:
             self.path.note("Parça tam dönel değil; en dıştaki ölçüleri tornalanıyor")
         self.KINDS[self.op["k"]](self)
+        if self.s > 0 and min((m[1] for m in self.path.moves if m[0] != "comp"), default=0) < -self.rn - self.wide() - 3:
+            raise ValueError("Takım parçanın ekseninin öbür yanına geçiyor; ölçüleri denetleyin")  # never let such a path out
         return self.path

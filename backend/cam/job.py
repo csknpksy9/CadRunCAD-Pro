@@ -219,12 +219,19 @@ def compute(feats, setup, ops, tools):
         except ValueError as e:
             return {"error": str(e), "ops": {}}
         by, out, top, last, cleared, after = {t["id"]: t for t in tools}, {}, job.top, {}, [], []
+        drilled, turned = 0.0, set()  # what earlier turning operations have left
         for op in ops:
             if op.get("off"):
                 continue
             tool, before = by.get(op.get("tool")), None
             if op.get("rest"):
                 before = min((r for r in last.values() if tool and r > float(tool.get("d") or 0) / 2 + 1e-6), default=None)
+            if job.kind == "turn":
+                inside = bool(op["k"] in ("bore", "borefin") or op.get("inside"))
+                if inside and drilled and num(op, "pilot") <= 0:
+                    op = {**op, "pilot": drilled}
+                if op["k"] == "groove" and inside not in turned:
+                    op = {**op, "raw": 1}
             follows = op["k"] in ("parallel", "waterline")
             r = one(key, job, op, tool, top, before, cleared if follows else (), text(after) if follows else "")
             if r.get("cleared"):
@@ -232,6 +239,10 @@ def compute(feats, setup, ops, tools):
                 after.append([{k: v for k, v in op.items() if k not in ("id", "name", "s", "note")}, tool, top, before])
             r = {k: v for k, v in r.items() if k != "cleared"}
             out[op["id"]] = r
+            if "error" not in r and op["k"] == "tdrill" and tool:
+                drilled = max(drilled, float(tool.get("d") or 0))
+            if "error" not in r and op["k"] in ("trough", "tfinish", "bore", "borefin"):
+                turned.add(op["k"] in ("bore", "borefin") or bool(op.get("inside")))
             if "error" not in r and op["k"] == "face" and job.kind == "mill":
                 zs = [m[3] for m in r["moves"] if m[0] == 1]
                 top = min(top, min(zs)) if zs and not op.get("refs") else top

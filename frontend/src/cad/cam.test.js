@@ -1,4 +1,4 @@
-import { Crib, autoValues, newCam, newSetup, plan, ready, threadOf, toolName } from "./cam";
+import { Crib, autoValues, newCam, newSetup, plan, ready, suits, threadOf, toolName } from "./cam";
 import { MillStock, TurnStock, arcPoints, insertOf, pieces, profileOf } from "./camsim";
 import { demands, facing, feedForRa, turnedTo, zone } from "./tbm";
 
@@ -109,4 +109,12 @@ test("turning takes the outside down and a drill opens the middle", () => {
   S.cut({ a: [0, 0, 3], b: [0, 0, -20], rapid: false }, { k: "drill", d: 10, ang: 118 }, { k: "tdrill" });
   expect(at(S.in, -10)).toBeCloseTo(5, 6); expect(at(S.in, -25)).toBe(0);
   expect(S.cut({ a: [10, 0, 3], b: [10, 0, -5], rapid: true }, tool, op)).toBeCloseTo(5, 1);
+});
+
+test("a tool for an operation added by hand suits the hole and the work", () => {
+  const face = { k: "face", d: 50, id: "f", n: 1 }, big = { k: "flat", d: 10, id: "b", n: 2 };
+  expect(suits("rough", new Crib([face])).k).toBe("flat");
+  expect(suits("face", new Crib([face])).id).toBe("f");
+  expect(suits("helix", new Crib([big]), { dia: 11 }).d).toBe(6);
+  expect(suits("helix", new Crib([big]), { dia: 30 }).id).toBe("b");
 });

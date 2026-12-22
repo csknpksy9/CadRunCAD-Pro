@@ -78,7 +78,7 @@ const T = {
   top: { k: "top", l: "Başlangıç Z", none: "kendiliğinden" }, bot: { k: "bot", l: "Bitiş Z", none: "kendiliğinden" }, way: { k: "way", l: "Yön", t: "sel", d: "climb", o: [["climb", "Eş yönlü (climb)"], ["conv", "Zıt yönlü"]] }, ramp: { k: "ramp", l: "Dalma açısı°", d: 3 },
   pattern: { k: "pattern", l: "Desen", t: "sel", d: "offset", o: [["offset", "Kontura paralel"], ["zigzag", "Zikzak"]] }, dir: { k: "dir", l: "Zikzak açısı°", d: 0 }, last: { k: "last", l: "Son paso", d: 0 }, sketches: { k: "sketches", l: "Taslaklar", t: "refs", acc: ["sketch"], id: 1 },
   rest: { k: "rest", l: "Yalnızca kalanı işle", t: "bool" }, comp: { k: "comp", l: "Kumandada telafi (G41)", t: "bool" }, spring: { k: "spring", l: "Boş paso", d: 0 }, below: { k: "below", l: "Altına in", d: 0 }, depth: { k: "depth", l: "Derinlik", none: "modelden" },
-  holes: { k: "refs", l: "Delikler", t: "refs", acc: ["face"] }, pilot: { k: "pilot", l: "Ön delik çapı", d: 0 },
+  holes: { k: "refs", l: "Delikler", t: "refs", acc: ["face"] }, pilot: { k: "pilot", l: "Ön delik çapı", none: "önceki delmeden" },
 };
 const HOLE = [T.holes, T.sketches, T.depth, T.top, { ...T.below, d: 1 }, { k: "rp", l: "Yaklaşma", d: 2 }, { k: "dwell", l: "Bekleme (s)", d: 0 }];
 export const OPS = {
@@ -101,7 +101,7 @@ export const OPS = {
   borefin: { l: "Finiş delik tornalama", icon: "Circle", turn: 1, tools: ["tid"], p: [T.pilot, { ...T.allow, l: "Talaş payı" }, T.spring, T.bot] },
   groove: { l: "Kanal açma", icon: "AlignVerticalSpaceAround", turn: 1, tools: ["groove"], p: [{ k: "z0", l: "Sol Z", d: 0 }, { k: "z1", l: "Sağ Z", d: 0 }, { k: "inside", l: "Delik içinde", t: "bool" }, { ...T.allow, l: "Talaş payı" }, { k: "q", l: "Gaga boyu", d: 0 }] },
   thread: { l: "Diş çekme", icon: "Tornado", turn: 1, tools: ["thread"], p: [{ k: "d", l: "Diş çapı", none: "dış çap" }, { k: "pitch", l: "Hatve", d: 1.5 }, { k: "z1", l: "Bitiş Z", none: "arka" }, { k: "z0", l: "Başlangıç Z", none: "alın" }, { k: "inside", l: "İç diş", t: "bool" }, { ...T.pilot, when: (o) => o.inside }, { k: "ap", l: "İlk paso", d: 0.25 }, { k: "last", l: "Son paso", d: 0.05 }, { k: "starts", l: "Ağız sayısı", d: 1 }, { ...T.spring, l: "Boş paso" }] },
-  partoff: { l: "Kesme (kopartma)", icon: "Scissors", turn: 1, tools: ["groove"], p: [T.bot, { k: "q", l: "Gaga boyu", d: 0 }, T.pilot] },
+  partoff: { l: "Kesme (kopartma)", icon: "Scissors", turn: 1, tools: ["groove"], p: [T.bot, { k: "q", l: "Gaga boyu", d: 0 }, { k: "pilot", l: "Ön delik çapı", d: 0 }] },
 };
 
 // Values of an operation that were left empty, from the tool and the material: { s, vc, f, fz, ap, ae }
@@ -163,7 +163,9 @@ export const newOp = (k, tool, o = {}) => ({ id: uid("op"), k, tool: tool?.id, .
 // The first tool that suits an operation when the user adds it by hand
 export function suits(k, crib, op = {}) {
   const kinds = k === "drill" ? { spot: ["spot"], tap: ["tap"], ream: ["ream"], bore: ["bore"] }[op.cycle] || ["drill"] : OPS[k].tools;
-  for (const q of kinds) { const t = crib.tools.find((x) => x.k === q); if (t) return t; }
+  for (const q of kinds) { const t = crib.tools.find((x) => x.k === q && (q !== "face" || k === "face") && !(op.dia && x.d > op.dia * 0.55)); if (t) return t; }
+  const small = op.dia && ["helix", "threadmill"].includes(k) && crib.most(kinds[0], (t) => t.d <= op.dia * 0.55); // the hole decides
+  if (small) return small;
   const want = { flat: 10, ball: 6, drill: 8 }[kinds[0]];
   if (kinds[0] === "drill") return crib.drill(want);
   return crib.first(kinds[0], (t) => !want || t.d === want) || crib.first(kinds[0]) || crib.sized(kinds[0], 10);

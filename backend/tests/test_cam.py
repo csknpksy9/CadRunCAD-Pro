@@ -192,6 +192,18 @@ def test_turning_leaves_the_part_and_nothing_else():
     assert left.area < 0.6 and left.buffer(-0.1).is_empty
 
 
+def test_groove_and_boring_know_what_was_done_before():
+    groove = TURNING[3]
+    far = J.compute(shaft(), LATHE, [{**groove, "z0": -43, "z1": -40}], CUTTERS)["ops"]["4"]
+    assert "kanal yok" in far["error"]
+    first = lambda ops: min(m[1] for m in J.compute(shaft(), LATHE, ops, CUTTERS)["ops"]["4"]["moves"] if m[0] == 0)
+    assert first([groove]) > 27.5 and first([TURNING[1], TURNING[2], groove]) < 21  # bar stock: no rapid into it
+    bore = {k: v for k, v in TURNING[5].items() if k != "pilot"}
+    assert "ön delik" in J.compute(shaft(), LATHE, [bore], CUTTERS)["ops"]["6"]["error"]
+    given, found = (J.compute(shaft(), LATHE, [TURNING[4], q], CUTTERS)["ops"]["6"] for q in (TURNING[5], bore))
+    assert given["moves"] == found["moves"]
+
+
 def test_thread_passes():
     r = J.compute(shaft(), LATHE, [{"id": "a", "k": "thread", "tool": "th", "d": 30, "pitch": 1.5, "z1": 0, "z0": -20, "s": 800}], CUTTERS)["ops"]["a"]
     P = [m for m in r["moves"] if m[0] == "thread"]

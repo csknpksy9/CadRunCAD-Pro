@@ -147,6 +147,7 @@ for (const [name, [k, p = {}]] of Object.entries(STARTS)) register(name, functio
     if (sketches.length) o.sketches = sketches;
     const round = (L || []).find((q) => q.r);
     if (k === "drill" && round && ["drill", "ream", "bore"].includes(o.cycle)) o.dia = 2 * round.r;
+    if (["helix", "threadmill"].includes(k)) o.dia = 2 * Math.min(...(L || []).filter((q) => q.r).map((q) => q.r));
   }
   if (k === "groove") {
     const z1 = yield* number("Kanalın sağ kenarının Z değeri", 0);
@@ -160,7 +161,7 @@ for (const [name, [k, p = {}]] of Object.entries(STARTS)) register(name, functio
     if (!d || !(q > 0)) return;
     Object.assign(o, { d, pitch: q });
   }
-  const { dia, ...rest } = o, crib = new Crib(cam().tools, ownTools()), t = dia ? (o.cycle === "drill" ? crib.drill(+dia.toFixed(3)) : crib.sized(o.cycle, +dia.toFixed(3))) : suits(k, crib, o), q = newOp(k, t, rest);
+  const { dia, ...rest } = o, crib = new Crib(cam().tools, ownTools()), t = dia && k === "drill" ? (o.cycle === "drill" ? crib.drill(+dia.toFixed(3)) : crib.sized(o.cycle, +dia.toFixed(3))) : suits(k, crib, { ...o, dia: Number.isFinite(dia) ? dia : 0 }), q = newOp(k, t, rest);
   setCam((c) => ({ ...mapSetup(c, s.id, (x) => ({ ...x, ops: [...x.ops, q] })), tools: crib.tools }));
   selCam(s.id, q.id);
 }, { mode: "3d" });
