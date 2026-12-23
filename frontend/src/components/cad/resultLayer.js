@@ -1,9 +1,9 @@
 // What the analyses add to the 3D view: coloured results on the moved shape, a cut through them, and the signs of supports and loads.
 import * as THREE from "three";
-import { FIELDS, LOW_IS_BAD, autoScale, dispOf, f32, part, ramp, reach, scaleOf, shown, u32, valuesOfField } from "@/cad/results";
+import { FIELDS, LOW_IS_BAD, autoScale, dispOf, f32, follows, part, ramp, reach, scaleOf, shown, u32, valuesOfField } from "@/cad/results";
 import { STD_FRAMES, fromFrame } from "@/cad/solid";
 import { sketchOf } from "@/cad/spaces";
-import { loadFits } from "@/cad/studies";
+import { heldBy, loadFits } from "@/cad/studies";
 
 const TWO_SIDED = new Set(["s1", "s2", "s3", "sx", "sy", "sz", "sxy", "syz", "sxz", "ux", "uy", "uz", "temp"]);
 const GREY = [122, 134, 152];
@@ -120,7 +120,8 @@ export function resultLayer() {
   const tick = (ms) => {
     if (!now?.v.anim) return null;
     const s = ms / 1000;
-    if (now.r.type === "thermal") return now.r.frames.length > 1 ? Math.floor(s * 6) % now.r.frames.length : null;
+    if (follows(now.r)) return Math.floor(s * 6) % now.r.frames.length;
+    if (now.r.type === "thermal") return null;
     move(["modal", "buckling", "harmonic"].includes(now.r.type) ? Math.sin(s * 4) : (1 - Math.cos(s * 3)) / 2);
     return null;
   };
@@ -167,7 +168,7 @@ export const SIGN = { fixtures: 0x30d158, loads: 0xff5fa2, heat: 0xff9f0a, pairs
 export function drawSigns(group, s, study, size) {
   const V = (a) => new THREE.Vector3(...a), up = new THREE.Vector3(0, 1, 0), all = [["fixtures", study.fixtures], ["loads", study.loads], ["pairs", study.pairs]];
   for (const [list, L] of all) for (const it of L) {
-    if (it.skip || (list === "fixtures" && study.type === "thermal") || (list === "loads" && !loadFits(study.type, it.kind))) continue;
+    if (it.skip || (list === "fixtures" && !heldBy(study.type)) || (list === "loads" && !loadFits(study.type, it.kind))) continue;
     const on = s.sim.item?.id === it.id, hot = ["tfix", "conv", "glow", "flux", "power"].includes(it.kind), mat = new THREE.MeshBasicMaterial({ color: hot ? SIGN.heat : SIGN[list], transparent: true, opacity: on ? 1 : 0.8 }), line = new THREE.LineBasicMaterial({ color: mat.color });
     const cone = (p, d, h, w = 0.32) => { const m = new THREE.Mesh(new THREE.ConeGeometry(h * w, h, 12), mat); m.quaternion.setFromUnitVectors(up, d); m.position.copy(p).addScaledVector(d, -h / 2); group.add(m); }; // its tip at p, pointing along d
     const arrow = (p, d, l) => { cone(p, d, l * 0.32, 0.3); group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([p.clone().addScaledVector(d, -l), p.clone().addScaledVector(d, -l * 0.3)]), line)); };

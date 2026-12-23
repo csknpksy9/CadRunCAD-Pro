@@ -51,11 +51,21 @@ Başka programların dosyaları üreticilerin yayımlamadığı biçimlerdir; [c
 
 ## Analiz
 
-**Simülasyon** sekmesi 3B parçayı veya montajı sonlu elemanlarla (on düğümlü dörtyüzlü) çözer:
+**Simülasyon** sekmesi 3B parçayı veya montajı sonlu elemanlarla (on düğümlü dörtyüzlü, ince parçalarda istenirse kabuk) çözer:
 
-- Statik dayanım: yer değiştirme, gerilme, emniyet katsayısı, mesnet tepkileri, montajda yapışık veya sürtünmesiz temas
+- Statik dayanım: yer değiştirme, gerilme, emniyet katsayısı, mesnet tepkileri, montajda yapışık, sürtünmesiz veya sürtünmeli temas
+- Statik dayanımda istenirse kalıcı şekil değiştirme (akma eğrisi, yük kalkınca kalan şekil) ve büyük yer değiştirme
+- Düşürme ve çarpma: sert zemine çarpan parçada zamana göre gerilme, çarpma kuvveti, kalıcı ezilme, geri sıçrama
 - Doğal frekans, titreşen yük, burkulma, yorulma, kalıcı ve zamana bağlı ısı, ısıl gerilme
 - Sonuçta renkli görünüm, şekil büyütme, canlandırma, kesit, değer okuma ve HTML rapor
+
+Sınırları:
+
+- Temasta yüzeyler birbirinin üstünde ancak az kayabilir; başta birbirine değmeyen yüzler temas etmez.
+- Kabuk elemanlar statik dayanım, doğal frekans ve burkulmada çalışır; kalıcı şekil değiştirme ve büyük yer değiştirmeyle birlikte kullanılamaz. Et kalınlığı her yerde aynı olmalıdır. Ayrı gövdeler kabukta birbirine bağlanmaz.
+- Düşürmede zemin düz, sert ve sürtünmesizdir; parça eksenlerden biri yönünde düşer. Malzemenin hızlı yüklemede sertleşmesi ve kopma hesaplanmaz.
+- Kiriş elemanı, cıvata bağlantısı ve kauçuk gibi çok uzayan malzemeler yoktur.
+- Sonuçlar elle hesaplanabilen örneklerle karşılaştırıldı, başka bir analiz programıyla karşılaştırılmadı. Hazır malzeme değerleri yaklaşık tipik değerlerdir.
 
 **Analiz Hazırlığı** sekmesi geometriyi denetler, küçük delik ve kavisleri ayıklar, yük bölgesi için yüzleri böler.
 
@@ -82,7 +92,7 @@ cd backend && ../.venv/bin/python -m pytest     # sunucu 8001 portunda açıkken
 ## Klasörler
 
 - `frontend/src/cad`: çizim çekirdeği, komutlar, dosya okuma ve yazma
-- `backend`: OpenCASCADE ile katı model, STEP/IGES/DXF okuma, 3B modelden 2B görünüş ve kesit çıkarma, analiz (`simulate.py`, `fem.py`, `meshing.py`)
+- `backend`: OpenCASCADE ile katı model, STEP/IGES/DXF okuma, 3B modelden 2B görünüş ve kesit çıkarma, analiz (`simulate.py`, `fem.py`, `meshing.py`, `nonlinear.py`, `thin.py`, `shells.py`, `impact.py`)
 - `backend/cam`: takım yolları (freze, torna) ve kumandaların G-kodu çıktısı
 - `dwg`: DWG dosyalarını DXF'e ve geri çeviren Rust kodu, derlenmişi `frontend/public/dwg` içinde
 - `desktop`: masaüstü penceresi, kurulum dosyası ve paket denemesi

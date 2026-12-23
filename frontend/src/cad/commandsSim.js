@@ -8,8 +8,8 @@ import { freeName, number, pick } from "./commandsSketch";
 import { API, download } from "./io";
 import { fromFrame, payload } from "./solid";
 import { outOfSpace } from "./spaces";
-import { FIXES, LOADS, bodiesIn, freshStudy, itemName, patchItem, patchStudy, sameStamp, stampOf, studiesOf, toSolver } from "./studies";
-import { fieldsOf, frameName, read, show, shown, valuesOfField } from "./results";
+import { FIXES, LOADS, bodiesIn, canEnter, heldBy, freshStudy, itemName, patchItem, patchStudy, sameStamp, stampOf, studiesOf, toSolver } from "./studies";
+import { fieldsOf, firstFrame, follows, frameName, read, show, shown, valuesOfField } from "./results";
 import { reportHtml } from "./simreport";
 
 const doc = () => getState().doc;
@@ -30,7 +30,7 @@ export function addStudy(type, name) {
   commit((d) => ({ ...outOfSpace(d), studies: [...(d.studies || []), s] }));
   setSim({ active: s.id, item: null, view: null });
   ribbonSim();
-  log(`${s.name} analizi açıldı. ${type === "modal" ? "Malzeme ve mesnet verip" : "Malzeme, mesnet ve yük verip"} ÇÖZ düğmesine basın`, "result");
+  log(`${s.name} analizi açıldı. ${{ modal: "Malzeme ve mesnet verip", drop: "Malzeme ile düşme yüksekliğini verip" }[type] || "Malzeme, mesnet ve yük verip"} ÇÖZ düğmesine basın`, "result");
   return s;
 }
 export function dropStudy(id) {
@@ -52,9 +52,10 @@ register("SIMMATERIAL", () => setState({ dialog: "materials" }), { alias: ["MALZ
 // ---------- supports and loads ----------
 function studyFor(kind, thermal) {
   const s = activeStudy();
-  if (s && (thermal === undefined || (s.type === "thermal") === thermal)) return s;
+  const fits = (q) => thermal === undefined || (thermal ? q.type === "thermal" : heldBy(q.type));
+  if (s && fits(s)) return s;
   if (s) {
-    const L = studiesOf(doc()).filter((q) => (q.type === "thermal") === thermal), last = L[L.length - 1];
+    const L = studiesOf(doc()).filter(fits), last = L[L.length - 1];
     if (last) { setSim({ active: last.id, view: null }); log(`${last.name} analizine geçildi`); return last; }
   }
   return addStudy(thermal ? "thermal" : "static");
@@ -83,11 +84,12 @@ const faces = function* (label, accept = ["face"], what = "yüzleri") {
   const L = yield* pick(`${label}: ${what} seçin, sonra Enter`, accept, { multi: true });
   return L ? refsOf(L) : null;
 };
+const hasBody = () => { const s = activeStudy(); return getState().bodies.some((b) => canEnter(s, b)); };
 const BOTH = ["face", "edge"], WHERE = "yüzleri veya kenarları";
 const add = (list, kind, alias, ask) => {
   const D = (list === "fixtures" ? FIXES : LOADS)[kind];
   register(D.cmd, function* () {
-    if (!getState().bodies.some((b) => b.solid)) return log("Önce katı bir model oluşturun veya açın", "err");
+    if (!hasBody()) return log("Önce katı bir model oluşturun veya açın", "err");
     const p = yield* ask(D);
     if (p) addItem(studyFor(kind, list === "fixtures" ? false : !!D.heat), list, kind, D.label, p);
   }, { alias, mode: "3d" });
@@ -159,8 +161,9 @@ register("SIMCONTACT", function* () {
   if (!refs) return;
   const r = yield { kind: "text", msg: "Bu yüzler nasıl davransın? [Yapışık/Temas/Serbest] <Temas>" };
   if (r.type === "cancel") return;
-  const k = (r.s || "").trim().toLowerCase()[0];
-  addItem(studyFor(), "pairs", k === "y" ? "bonded" : k === "s" ? "free" : "contact", "Temas", { refs });
+  const k = (r.s || "").trim().toLowerCase()[0], kind = k === "y" ? "bonded" : k === "s" ? "free" : "contact", s = studyFor(), mu = kind === "contact" && s.type === "static" ? yield* number("Sürtünme katsayısı (0: sürtünmesiz)", 0) : 0;
+  if (mu == null) return;
+  addItem(s, "pairs", kind, "Temas", { refs, ...(mu > 0 ? { mu } : {}) });
 }, { alias: ["TEMAS"], mode: "3d" });
 register("SIMREFINE", function* () {
   const refs = yield* faces("Yerel ağ", BOTH, WHERE), h = refs && (yield* number("Buradaki eleman boyu (mm)", 2));
@@ -230,6 +233,8 @@ export async function runStudy(id, only) {
 function tell(s, r) {
   const q = r.summary, L = [`${s.name}: ${q.elements.toLocaleString("tr")} eleman, ${show(r.seconds, 3)} s`];
   if (q.vm != null) L.push(`en yüksek gerilme ${show(q.vm)} MPa`, `yer değiştirme ${show(q.disp)} mm`);
+  if (q.peeq > 0) L.push(`kalıcı uzama %${show(q.peeq * 100, 3)}`);
+  if (q.force != null) L.push(`en büyük çarpma kuvveti ${show(q.force)} N`);
   if (q.fos != null) L.push(`en düşük emniyet ${shown("fos", q.fos)}`);
   if (q.life != null) L.push(`ömür ${shown("life", q.life)}${q.life < 1e12 ? " çevrim" : ""}`);
   if (r.type === "modal") L.push(`frekanslar ${q.hz.map((v) => show(v)).join("; ")} Hz`);
@@ -241,8 +246,8 @@ function tell(s, r) {
 export function openResult(id, more = {}) {
   const got = sim().results[id];
   if (!got) return;
-  const have = fieldsOf(got.r), key = { modal: "disp", buckling: "disp", thermal: "temp", fatigue: "life" }[got.r.type] || "vm";
-  setSim({ view: { id, study: id.split(":")[0], key: have.includes(key) ? key : have[0] || null, frame: got.r.type === "thermal" ? Math.max(0, got.r.frames.length - 1) : 0, scale: null, mesh: got.r.type === "mesh", bands: 12, ramp: "classic", ends: true, anim: false, ...more }, probes: [] });
+  const have = fieldsOf(got.r), key = { modal: "disp", buckling: "disp", thermal: "temp", fatigue: "life", drop: "vmax" }[got.r.type] || "vm";
+  setSim({ view: { id, study: id.split(":")[0], key: have.includes(key) ? key : have[0] || null, frame: firstFrame(got.r), scale: null, mesh: got.r.type === "mesh", bands: 12, ramp: "classic", ends: true, anim: false, ...more }, probes: [] });
   setState({ mode: "3d", pick3d: [], hover3d: null, selectedFeature: null });
 }
 export const closeResult = () => setSim({ view: null, probes: [] });
@@ -250,7 +255,7 @@ const needStudy = (f) => () => { const s = activeStudy(); return s ? f(s) : log(
 register("SIMRUN", needStudy((s) => { ribbonSim(); runStudy(s.id); }), { alias: ["COZ", "SOLVE"], mode: "3d" });
 register("SIMSTOP", needStudy((s) => { if (live.has(s.id)) { stopRun(s.id); log(`${s.name} durduruldu`, "warn"); } else log("Çalışan analiz yok"); }), { alias: ["ANALIZDURDUR"] });
 register("SIMMESH", function* () {
-  if (!getState().bodies.some((b) => b.solid)) return log("Önce katı bir model oluşturun veya açın", "err");
+  if (!hasBody()) return log("Önce katı bir model oluşturun veya açın", "err");
   runStudy((activeStudy() || addStudy("static")).id, "mesh");
 }, { alias: ["AGOR", "MESH"], mode: "3d" });
 register("SIMSHOW", needStudy((s) => { if (sim().view) return closeResult(); return sim().results[s.id] ? openResult(s.id) : log("Bu analizin sonucu yok; önce ÇÖZ", "warn"); }), { alias: ["SONUC"], mode: "3d" });
@@ -289,8 +294,8 @@ export function followCut(s = getState()) {
 export async function makeReport(id) {
   const s = doc().studies.find((q) => q.id === id), got = sim().results[id];
   if (!got) return log("Rapor için önce analizi çözün", "warn");
-  const before = sim().view, shots = [], want = { static: ["vm", "disp", "fos"], fatigue: ["vm", "life", "fsafe"], harmonic: ["disp", "vm"], thermal: ["temp", "flux"] }[got.r.type];
-  const views = want ? want.filter((k) => fieldsOf(got.r).includes(k)).map((key) => ({ key, ...(got.r.type === "thermal" ? { frame: Math.max(0, got.r.frames.length - 1) } : {}) })) : got.r.frames.slice(0, 6).map((_, frame) => ({ key: "disp", frame }));
+  const before = sim().view, shots = [], want = { static: ["vm", "disp", "fos", "peeq"], drop: ["vmax", "disp", "fos", "peeq"], fatigue: ["vm", "life", "fsafe"], harmonic: ["disp", "vm"], thermal: ["temp", "flux"] }[got.r.type];
+  const views = want ? want.filter((k) => fieldsOf(got.r).includes(k)).map((key) => ({ key, frame: firstFrame(got.r) })) : got.r.frames.slice(0, 6).map((_, frame) => ({ key: "disp", frame }));
   for (const v of views) {
     openResult(id, { ...(before?.id === id ? { bands: before.bands, ramp: before.ramp } : {}), ...v });
     const src = runtime.view3d?.shot?.();

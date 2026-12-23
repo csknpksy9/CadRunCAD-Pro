@@ -1,8 +1,9 @@
 // Studies of the model: what goes to the solver, when a result is out of date, and how values become colours and words
-import { material, readSn, setMaterial, snText, MECH } from "./materials";
+import { curveText, material, readCurve, readSn, setMaterial, snText, MECH } from "./materials";
 import { MATERIALS } from "./featuredefs";
 import { FIXES, LOADS, OPTS, TYPES, freshStudy, itemName, loadFits, missing, patchItem, sameStamp, stampOf, studiesOf, toSolver } from "./studies";
-import { at, autoScale, fieldsOf, part, ramp, read, scaleOf, show, shown, valuesOfField } from "./results";
+import { at, autoScale, fieldsOf, firstFrame, follows, frameName, part, ramp, read, scaleOf, show, shown, valuesOfField } from "./results";
+import { headline } from "./simreport";
 import { RIBBON, MENUS } from "./menus";
 import { newDoc } from "./store";
 import { resolveName } from "./engine";
@@ -81,4 +82,39 @@ test("results: fields, colours and enlargement", () => {
   expect(part(1e3, s)).toBeCloseTo(0.5); expect(at(0.5, s)).toBeCloseTo(1e3);
   expect(ramp("classic", 12)[0]).toEqual([36, 56, 184]); expect(ramp("classic", 12, true)[11]).toEqual([36, 56, 184]);
   expect([show(1234.567), show(0.00001234), shown("life", 1e12), shown("fos", 1e6)]).toEqual(["1235", "1,23e-5", "sonsuz", "∞"]);
+});
+test("a fall needs no supports or loads, and sends only what counts", () => {
+  const d = start("drop", { opts: { how: "speed", speed: "=P/50" } });
+  expect(missing(d, BODIES, d.studies[0])).toEqual([]);
+  expect(send(d).study).toMatchObject({ type: "drop", fixtures: [], loads: [], opts: { how: "speed", speed: 5, way: "-z" } });
+  expect(send(d).study.opts.height).toBeUndefined();
+});
+test("friction goes along only where it is worked out", () => {
+  const pairs = [{ id: "p", name: "Temas 1", kind: "contact", refs: [FACE], mu: 0.2 }], more = { contact: "contact", mu: 0.15, pairs };
+  expect(send(start("static", more)).study).toMatchObject({ mu: 0.15, pairs: [{ mu: 0.2 }] });
+  const s = send(start("fatigue", more)).study;
+  expect([s.mu, s.pairs[0].mu]).toEqual([undefined, undefined]);
+});
+test("shells take surfaces in and leave out what they can not do", () => {
+  const B = [...BODIES.slice(0, 2), { ...BODIES[2], faces: [{}] }], d = start("static", { off: ["e1", "e2"], opts: { shell: 1, thick: 2, plastic: 1 } });
+  const { study } = toSolver({ ...d, mats: { y: "Çelik" } }, B, d.studies[0]);
+  expect(study).toMatchObject({ shell: 1, thick: 2 });
+  expect(Object.keys(study.bodies)).toEqual(["y"]);
+  expect(study.opts.plastic).toBeUndefined();
+  const solid = start("static", { opts: { plastic: 1 } });
+  expect(send(solid).study.opts).toMatchObject({ plastic: 1, steps: 0 });
+  expect(send(solid).study.shell).toBeUndefined();
+});
+test("hardening curves are read and written", () => {
+  expect(readCurve("0 235; 2 300; 15,5 360")).toEqual([[0, 235], [0.02, 300], [0.155, 360]]);
+  expect([readCurve("1 235; 2 300"), readCurve("0 300; 2 200"), readCurve("x")]).toEqual([null, null, null]);
+  expect(readCurve(curveText([[0, 235], [0.02, 300]]))).toEqual([[0, 235], [0.02, 300]]);
+  for (const m of Object.values(MECH)) if (m.sy && m.su > m.sy) expect(m.el).toBeGreaterThan(0);
+});
+test("frames of a growing load and of a fall", () => {
+  const r = { type: "static", summary: { full: 1, vm: 1, disp: 1, reached: false, share: 0.42, peeq: 0.01, yielded: 0.2, left: 0.3, fos: 1.2 }, frames: [{ value: 0.5 }, { value: 1 }, { value: 0 }] };
+  expect([follows(r), firstFrame(r)]).toEqual([true, 1]);
+  expect(r.frames.map((f, i) => frameName("static", f, i))).toEqual(["yük: %50", "yük: %100", "yük kaldırıldı"]);
+  expect(frameName("drop", { value: 0.25 }, 0)).toBe("0,25 ms");
+  expect(headline(r).map((q) => q[1])).toEqual(["1", "1", "%42", "%1", "%20", "0,3", "1,2"]);
 });

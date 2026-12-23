@@ -94,17 +94,26 @@ try {
       { id: "s", type: "sketch", params: { plane: { std: "XY" }, curves: [line("a", 0, 0, 100, 0), line("b", 100, 0, 100, 10), line("c", 100, 10, 0, 10), line("d", 0, 10, 0, 0)] } },
       { id: "e", type: "extrude", params: { sketch: "s", h: 10, op: "new" } }];
     const face = (f) => [{ f, i: 0, n: 1 }];
-    const { job } = await ask("run", { features, study: { type: "static", bodies: { e: { E: 210000, nu: 0.3, rho: 7.85, sy: 250 } }, mesh: { level: "medium", curved: 1 },
-      fixtures: [{ id: "x", name: "x", kind: "fixed", refs: face("e/s/d") }], loads: [{ id: "y", name: "y", kind: "force", refs: face("e/s/b"), v: 100, how: "dir", dir: { axis: "Z" } }] } });
-    for (let i = 0; i < 240; i++) {
-      const j = await ask(`job/${job}`);
-      if (j.state === "done") return j.result.summary.disp;
-      if (j.state !== "waiting" && j.state !== "running") return j.text;
-      await new Promise((r) => setTimeout(r, 250));
-    }
-    return "no answer";
+    const bar = { bodies: { e: { E: 210000, nu: 0.3, rho: 7.85, sy: 250, su: 400, el: 20 } }, mesh: { level: "coarse", curved: 1 }, fixtures: [{ id: "x", name: "x", kind: "fixed", refs: face("e/s/d") }] };
+    const push = (v) => ({ loads: [{ id: "y", name: "y", kind: "force", refs: face("e/s/b"), v, how: "dir", dir: { axis: "Z" } }] });
+    const flat = [features[0], { ...features[1], params: { ...features[1].params, h: 2 } }];
+    const solve = async (study, model = features) => {
+      const { job } = await ask("run", { features: model, study: { ...bar, ...study } });
+      for (let i = 0; i < 480; i++) {
+        const j = await ask(`job/${job}`);
+        if (j.state === "done") return j.result.summary;
+        if (j.state !== "waiting" && j.state !== "running") return { text: j.text };
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      return { text: "no answer" };
+    };
+    return [await solve({ type: "static", mesh: { level: "medium", curved: 1 }, ...push(100) }), await solve({ type: "static", shell: 1, ...push(0.8) }, flat), await solve({ type: "static", opts: { plastic: 1, steps: 2 }, ...push(550) }), await solve({ type: "drop", fixtures: [], loads: [], opts: { way: "-x", how: "speed", speed: 1 } })];
   });
-  check(Math.abs(sag - 0.1905) < 0.004, `strength analysis of a cantilever, by hand 0.1905 mm: ${sag}`); // F l³ / 3 E I
+  const told = (q) => q.text || JSON.stringify([q.disp, q.peeq, q.touch]);
+  check(Math.abs(sag[0].disp - 0.1905) < 0.004, `strength analysis of a cantilever, by hand 0.1905 mm: ${told(sag[0])}`); // F l³ / 3 E I
+  check(Math.abs(sag[1].disp - 0.1905) < 0.006, `a thin strip as a shell, by hand 0.1905 mm: ${told(sag[1])}`);
+  check(sag[2].peeq > 0, `metal that yields: ${told(sag[2])}`);
+  check(Math.abs(sag[3].touch - 0.0387) < 0.004, `a bar against a wall, by hand 0.0387 ms: ${told(sag[3])}`); // 2 l / c
   check(external.size === 0, `no outside connections (${[...external]})`);
   await cmd("2D", "EXPORTPDF");
   await until(async () => fs.readdirSync(out).some((f) => f.endsWith(".pdf")), "PDF file");

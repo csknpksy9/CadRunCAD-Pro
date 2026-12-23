@@ -235,10 +235,12 @@ def geometric(X, T, S, pat):
     return data
 
 
-def smooth(T, S, vol, group, n):
+def smooth(T, S, vol, group, n, flat=None):
     """Values at the points carried to the nodes and averaged within each group (material body).
     → (values by node of each element (e, 10, k), [(group, node)] table, its values)"""
     corner = np.einsum("ka,eaj->ekj", np.linalg.inv(GAUSS), S)
+    if flat is not None:  # elements where the slope must not be drawn on past the points: metal that yields
+        corner[flat] = S[flat]
     whole = np.concatenate([corner, (corner[:, MIDS[:, 0]] + corner[:, MIDS[:, 1]]) / 2], 1)
     key = (group[:, None].astype(np.int64) * n + T).ravel()
     table, inv = np.unique(key, return_inverse=True)

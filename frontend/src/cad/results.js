@@ -6,7 +6,7 @@ export const u32 = (s) => new Uint32Array(bytes(s));
 export const FIELDS = {
   vm: ["Gerilme (von Mises)", "MPa"], fos: ["Emniyet katsayısı", ""], disp: ["Yer değiştirme", "mm"], ux: ["Yer değiştirme X", "mm"], uy: ["Yer değiştirme Y", "mm"], uz: ["Yer değiştirme Z", "mm"],
   s1: ["1. asal gerilme", "MPa"], s2: ["2. asal gerilme", "MPa"], s3: ["3. asal gerilme", "MPa"], sx: ["Normal gerilme X", "MPa"], sy: ["Normal gerilme Y", "MPa"], sz: ["Normal gerilme Z", "MPa"], sxy: ["Kayma gerilmesi XY", "MPa"], syz: ["Kayma gerilmesi YZ", "MPa"], sxz: ["Kayma gerilmesi XZ", "MPa"],
-  strain: ["Eşdeğer uzama", ""], press: ["Temas basıncı", "MPa"], temp: ["Sıcaklık", "°C"], flux: ["Isı akısı", "W/m²"], life: ["Ömür", "çevrim"], damage: ["Hasar oranı", ""], fsafe: ["Yorulma emniyeti", ""],
+  strain: ["Eşdeğer uzama", ""], peeq: ["Kalıcı uzama", "mm/mm"], vmax: ["Süre boyunca en yüksek gerilme", "MPa"], press: ["Temas basıncı", "MPa"], rub: ["Sürtünme gerilmesi", "MPa"], temp: ["Sıcaklık", "°C"], flux: ["Isı akısı", "W/m²"], life: ["Ömür", "çevrim"], damage: ["Hasar oranı", ""], fsafe: ["Yorulma emniyeti", ""],
 };
 export const LOW_IS_BAD = new Set(["fos", "fsafe", "life"]);
 const ORDER = Object.keys(FIELDS);
@@ -22,6 +22,9 @@ export function read(raw) {
   r.size = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) || 1;
   return r;
 }
+// The frames follow each other (time, or growing load) instead of being shapes of their own
+export const follows = (r) => r.frames.length > 1 && ["thermal", "drop", "static"].includes(r.type);
+export const firstFrame = (r) => (r.type === "thermal" ? Math.max(0, r.frames.length - 1) : r.summary.full ?? 0);
 export const dispOf = (r, frame) => r.frames[frame]?.disp || r.disp;
 export function fieldsOf(r) {
   const has = new Set([...Object.keys(r.fields), ...(r.frames[0] ? Object.keys(r.frames[0].fields) : [])]);
@@ -46,7 +49,7 @@ export function reach(v) {
 // The scale of the colours: { lo, hi, log } from the values, or what the user typed
 export function scaleOf(r, key, frame, set = {}) {
   let { lo, hi } = reach(valuesOfField(r, key, frame) || [0]);
-  if (r.frames[0]?.fields[key]) for (let k = 0; k < r.frames.length; k++) { const q = reach(r.frames[k].fields[key]); lo = Math.min(lo, q.lo); hi = Math.max(hi, q.hi); } // one scale for the whole time
+  if (r.frames[0]?.fields[key] || (follows(r) && r.frames[0].disp)) for (let k = 0; k < r.frames.length; k++) { const q = reach(valuesOfField(r, key, k) || [lo]); lo = Math.min(lo, q.lo); hi = Math.max(hi, q.hi); } // one scale for the whole time
   const log = key === "life" || key === "damage";
   if (LOW_IS_BAD.has(key) && key !== "life") hi = Math.min(hi, Math.max(lo * 1.001, 10));
   if (log) { lo = Math.max(lo, 1e-9); hi = Math.max(hi, lo * 1.001); }
@@ -81,16 +84,17 @@ export function show(v, digits = 4) {
 export const shown = (key, v) => (["fos", "fsafe"].includes(key) && v >= 1e5 ? "∞" : key === "life" && v >= 1e12 ? "sonsuz" : show(v));
 // How much the movement is enlarged so that it can be seen: a tenth of the model
 export function autoScale(r, frame) {
-  const u = dispOf(r, frame);
-  if (!u) return 0;
+  const all = follows(r) ? r.frames.map((f) => f.disp).filter(Boolean) : [dispOf(r, frame)].filter(Boolean);
+  if (!all.length) return 0;
   let m = 0;
-  for (let i = 0; i < u.length; i += 3) m = Math.max(m, Math.hypot(u[i], u[i + 1], u[i + 2]));
+  for (const u of all) for (let i = 0; i < u.length; i += 3) m = Math.max(m, Math.hypot(u[i], u[i + 1], u[i + 2]));
   if (!(m > 0)) return 0;
   const k = (0.08 * r.size) / m, e = 10 ** Math.floor(Math.log10(k));
-  return k <= 1 && !r.frames.length ? 1 : +([5, 2, 1].find((q) => q * e <= k) * e).toPrecision(2);
+  return k <= 1 && (!r.frames.length || follows(r)) ? 1 : +([5, 2, 1].find((q) => q * e <= k) * e).toPrecision(2);
 }
 export function frameName(type, f, i) {
   if (type === "modal") return `${i + 1}. biçim: ${show(f.value)} Hz`;
   if (type === "buckling") return `${i + 1}. biçim: katsayı ${show(f.value)}`;
-  return `${show(f.value)} s`;
+  if (type === "static") return f.value > 0 ? `yük: %${show(f.value * 100, 3)}` : "yük kaldırıldı";
+  return `${show(f.value)} ${type === "drop" ? "ms" : "s"}`;
 }

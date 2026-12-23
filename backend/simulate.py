@@ -13,6 +13,7 @@ from scipy.sparse.csgraph import connected_components
 
 import fem
 import meshing
+import nonlinear
 from fem import Holds, Pattern, System, Unsolved
 from kernel import Lost, axis_of, find_face
 
@@ -50,11 +51,14 @@ class Case:
         chosen = {k: b for k, b in st.bodies.items() if k in want}
         if not chosen:
             raise ValueError("Analize giren gövde yok. Gövdelere malzeme verin")
-        self.model = meshing.Model(chosen)
+        self.model = self._model(chosen)
         for a, b in self.model.clash:
             self.notes.append(f"{self.name(a)} ile {self.name(b)} iç içe geçiyor; ortak hacim ilk gövdeye sayıldı")
         self.mats = [want[b] for b in self.model.ids]
         self.mesh = None
+
+    def _model(self, bodies):
+        return meshing.Model(bodies)
 
     def name(self, bid):
         return self.names.get(bid.split("/")[0], bid)
@@ -326,6 +330,12 @@ class Case:
             if self.temp is not None:
                 self.temp = np.concatenate([self.temp, self.temp[m.copies]])
         press = np.array([kinds[int(q)] == "contact" for q in face], bool)
+        rub = {q: num(self.study, "mu") for q in kinds}
+        for it in self.study.get("pairs") or []:
+            rub.update({q: num(it, "mu") for q in self.faces(it) if q in rub})
+        if any(v < 0 for v in rub.values()):
+            raise ValueError("Sürtünme katsayısı eksi olamaz")
+        self.rub = np.array([rub[int(q)] for q in face[press]], float)
         return np.hstack([one, other])[press]
 
     def islands(self):
@@ -391,6 +401,8 @@ class Case:
         for i, (tri, k) in enumerate(springs):
             pat.add(data, 1 + i, fem.face_blocks(X, tri, k))
         data[pat.diag] += soft[:, None, None] * np.eye(3)
+        if not (keep or linear) and (self.opts.get("plastic") or self.opts.get("large") or (len(pairs) and self.rub.any())):
+            return self.bent(pat, data, pairs, len(springs) + 1, f, heat, Q, held, val, lam, mu, soft, springs, holds, where)
         u, press = None, None
         if len(pairs):
             u, press, K, system = self.touch(pat, data, pairs, len(springs) + 1, f, Q, held, val)
@@ -399,14 +411,7 @@ class Case:
             self.tell(0.4, "Çözülüyor")
             u = system.answer(K, f, val, tell=lambda i: self.tell(min(0.8, 0.4 + i * 0.004), f"Çözülüyor (adım {i})"))
         pull = (K @ u.ravel()).reshape(n, 3) - f
-        reactions, shares, k, sprung = [], holds.shares(pull) if holds.rows else [], 0, iter(springs)
-        for it, _, upto in where:
-            if it.get("kind") == "spring":
-                tri, q = next(sprung)
-                r = -np.einsum("tabij,tbj->i", fem.face_blocks(X, tri, q), u[tri])
-            else:
-                r, k = sum(shares[k:upto], np.zeros(3)), upto
-            reactions.append({"id": it.get("id"), "name": it.get("name"), "f": [round(float(v), 4) for v in r]})
+        reactions = self.reactions(pull, u, springs, holds, where)
         push, slack = np.abs(f).sum(), np.abs(soft[:, None] * u).sum()
         if slack > 0.02 * push and push > 0:
             self.notes.append("Bir parçayı tutan bir şey kalmadı: yük onu temas ettiği yüzeyden ayırıyor veya boşta kaydırıyor. Sonuçlar gerçekçi değil; mesnet veya yapışık temas ekleyin")
@@ -417,6 +422,110 @@ class Case:
         if keep:
             return u, S, pat, K, system, (Q, held)
         return self.strength(u, S, lam, mu, press, reactions, where, pairs)
+
+    def reactions(self, pull, u, springs, holds, where):
+        reactions, shares, k, sprung = [], holds.shares(pull) if holds.rows else [], 0, iter(springs)
+        for it, _, upto in where:
+            if it.get("kind") == "spring":
+                tri, q = next(sprung)
+                r = -np.einsum("tabij,tbj->i", fem.face_blocks(self.mesh.X, tri, q), u[tri])
+            else:
+                r, k = sum(shares[k:upto], np.zeros(3)), upto
+            reactions.append({"id": it.get("id"), "name": it.get("name"), "f": [round(float(v), 4) for v in r]})
+        return reactions
+
+    def curves(self):
+        """The hardening line of each body: its own points, or from the yield to the tensile strength at the elongation."""
+        out = []
+        for bid, m in zip(self.model.ids, self.mats):
+            sy, own = num(m, "sy"), m.get("curve") or []
+            if len(own) > 1:
+                out.append(own)
+            elif m.get("brittle") or not sy > 0:
+                self.notes.append(f"{self.name(bid)}: malzemesinin akma dayanımı yok; kalıcı şekil değiştirmesi hesaba katılmadı")
+                out.append(None)
+            else:
+                su, el = num(m, "su"), num(m, "el") / 100
+                out.append([(0, sy), (el, su)] if su > sy and el > 0 else [(0, sy)])
+        return out
+
+    def softer(self, pairs):
+        """The smaller of the elastic moduli on the two sides of each pair of triangles."""
+        E, at = self.per_element("E", "elastisite modülü"), np.zeros(len(self.mesh.X))
+        for i in range(10):
+            at[self.mesh.T[:, i]] = E
+        return np.minimum(at[pairs[:, 0]], at[pairs[:, 6]])
+
+    def sides(self, pairs):
+        """A number for the two bodies on the sides of each pair of triangles."""
+        at = np.zeros(len(self.mesh.X), int)
+        for i in range(10):
+            at[self.mesh.T[:, i]] = self.mesh.body
+        return at[pairs[:, 0]] * len(self.mats) + at[pairs[:, 6]]
+
+    def bent(self, pat, data, pairs, which, f, heat, Q, held, val, lam, mu, soft, springs, holds, where):
+        """Strength where the answer does not grow in a straight line with the load: yielding, large movements, friction."""
+        m, o = self.mesh, self.opts
+        X, T, n = m.X, m.T, len(m.X)
+        plastic, large = bool(o.get("plastic")), bool(o.get("large"))
+        f0 = f - fem.heat_force(X, T, heat, lam, mu, n) if heat is not None else f  # the steps work out themselves what heat does
+        base = data - fem.stiffness(X, T, lam, mu, pat)
+        metal = nonlinear.Yielding(lam, mu, m.body, self.curves() if plastic else [None] * len(self.mats))
+        solid = nonlinear.Solid(X, T, metal, pat, large, heat)
+        touch = nonlinear.Touch(X, pairs, which, 40 * self.softer(pairs) / m.info["size"], self.rub) if len(pairs) else None
+        steps = int(max(1, min(50, num(o, "steps") or (5 if plastic or large else 2))))
+        shares = list(np.arange(1, steps + 1) / steps)
+        if o.get("unload") and plastic:
+            shares.append(0.0)
+        said = lambda i, count, k: self.tell(0.35 + 0.5 * (i + k / (k + 4)) / count, f"Yük adımı {i + 1}/{count} (deneme {k + 1})")
+        R, stop = nonlinear.follow(solid, touch, base, f0, Q, held, val, shares, said)
+        top = max(range(len(R)), key=lambda i: R[i]["share"])
+        if stop is not None and R[top]["share"] < 1 - 1e-9:
+            why = "taşıma gücü bitiyor" if plastic else "parça kayıyor veya aniden biçim değiştiriyor"
+            self.notes.append(f"Yükün %{R[top]['share'] * 100:.0f} kadarından sonra denge bulunamadı: orada {why}. Sonuçlar o yüke aittir")
+        frames, kept = [], []
+        for i, r in enumerate([*[q for j, q in enumerate(R) if j != top], R[top]]):  # the full load last: it is what is shown first
+            press = touch.nodal(r["touch"][0], n) if touch else None
+            extra = {}
+            if plastic:
+                extra["peeq"] = (np.repeat(r["p"][..., None], 1, 2), "p")
+            if touch and self.rub.any():
+                extra["rub"] = (touch.nodal(np.linalg.norm(r["touch"][1], axis=2), n), "n")
+            reactions = self.reactions(r["pull"], r["u"], springs, holds, where)
+            out = self.strength(r["u"], solid.true(r["u"], r["S"]), lam, mu, press, reactions, where, pairs, extra, r is R[top], (r["p"] > 0).any(1) if plastic else None)
+            r["out"] = out
+        for r in R:
+            q = r["out"]
+            frames.append({"value": float(r["share"]), "disp": q["disp"], "fields": q["fields"]})
+            kept.append({"u": r["u"], "fields": q["raw"]})
+        out = R[top]["out"]
+        s = out["summary"]
+        s["full"], s["reached"], s["share"] = top, stop is None, float(R[top]["share"])
+        if plastic:
+            s["peeq"] = float(out["raw"]["peeq"].max())
+            s["yielded"] = float((self.vol * (R[top]["p"] > 1e-6).mean(1)).sum() / self.vol.sum())
+            if R[-1]["share"] == 0:
+                s["left"] = float(np.linalg.norm(R[-1]["u"], axis=1).max())
+        if touch:
+            p, t, slip = R[top]["touch"]
+            a = touch.area
+            s["pressed"] = float((p * a).sum())
+            sides, pull = self.sides(pairs), np.einsum("tqi,tq->ti", t, a)  # the resultant between each two bodies
+            s["rubbed"] = float(sum(np.linalg.norm(pull[sides == q].sum(0)) for q in np.unique(sides)))
+            if self.rub.any():
+                self.notes.append("Temas yüzeyleri Coulomb sürtünmesiyle ve küçük kaymalı hesaplandı")
+            else:
+                self.notes.append("Temas yüzeyleri sürtünmesiz ve küçük kaymalı hesaplandı")
+        u = R[top]["u"]
+        push = np.abs(f0).sum()
+        if push > 0 and np.abs(soft[:, None] * u).sum() > 0.02 * push:
+            self.notes.append("Bir parçayı tutan bir şey kalmadı: yük onu temas ettiği yüzeyden ayırıyor veya sürtünmeye rağmen kaydırıyor. Sonuçlar gerçekçi değil; mesnet veya yapışık temas ekleyin")
+        if not large and np.linalg.norm(u, axis=1).max() > 0.1 * np.ptp(X, axis=0).max():
+            self.notes.append("Yer değiştirme parçaya göre çok büyük. Seçeneklerden Büyük Yer Değiştirme'yi açın")
+        self.keep["frames"] = kept
+        for q in ("raw",):
+            out.pop(q)
+        return {**out, "frames": frames, "notes": self.notes}
 
     def touch(self, pat, data, pairs, which, f, Q, held, val):
         """Frictionless contact without passing through each other: where the faces press is found by trying."""
@@ -476,11 +585,27 @@ class Case:
         self.notes.append("Temas yüzeyleri sürtünmesiz ve küçük kaymalı hesaplandı")
         return u, press / np.maximum(w, 1e-300), K, system
 
-    def strength(self, u, S, lam, mu, press, reactions, where, pairs):
+    def judge(self, vals, body, torn=False):
+        """Stresses (k, 6) of points in the bodies → von Mises, principal ones, safety, and all that is shown.
+        torn: past yielding, so what counts is what is left until it tears"""
+        vm, pr = fem.mises(vals), fem.principal(vals)
+        yields, brittle = np.array([num(q, "sy") for q in self.mats])[body], np.array([bool(q.get("brittle")) for q in self.mats])[body]
+        su, sc = np.array([num(q, "su") for q in self.mats])[body], np.array([num(q, "sc") or num(q, "su") for q in self.mats])[body]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            fos = np.where(brittle, 1 / np.maximum(np.maximum(pr[:, 0], 0) / su + np.maximum(-pr[:, 2], 0) / sc, 1e-12), yields / np.maximum(vm, 1e-12))
+        if torn:
+            fos = np.where(brittle, fos, su / np.maximum(vm, 1e-12))
+            yields = np.where(brittle, yields, su)
+        fos = np.where(np.where(brittle, su, yields) > 0, np.minimum(fos, 1e6), np.nan)
+        G = np.array([num(q, "E") / 2 / (1 + num(q, "nu")) for q in self.mats])[body]
+        fields = {"vm": vm, "s1": pr[:, 0], "s2": pr[:, 1], "s3": pr[:, 2], **{k: vals[:, i] for i, k in enumerate(("sx", "sy", "sz", "sxy", "syz", "sxz"))}, "strain": vm / (3 * G), "fos": fos}
+        return vm, pr, fos, fields
+
+    def strength(self, u, S, lam, mu, press, reactions, where, pairs, extra=None, main=True, flat=None):
         m = self.mesh
         X, T, n = m.X, m.T, len(m.X)
         self.tell(0.85, "Gerilmeler hesaplanıyor")
-        nodal, table, vals = fem.smooth(T, S, self.vol, m.body, n)
+        nodal, table, vals = fem.smooth(T, S, self.vol, m.body, n, flat)
         # how far the raw stresses are from the smooth ones tells how coarse the mesh is
         diff = np.einsum("ekj,qk->eqj", nodal, fem.AT_GAUSS) - S
         E, nu = mu * (3 * lam + 2 * mu) / (lam + mu), lam / 2 / (lam + mu)
@@ -491,36 +616,41 @@ class Case:
         err, own = energy(diff), energy(S)
         self.errors = err
         error = math.sqrt(err.sum() / max(own.sum() + err.sum(), 1e-300))
-        vm, pr = fem.mises(vals), fem.principal(vals)
         body, node = table // n, table % n
-        yields, brittle = np.array([num(q, "sy") for q in self.mats])[body], np.array([bool(q.get("brittle")) for q in self.mats])[body]
-        su, sc = np.array([num(q, "su") for q in self.mats])[body], np.array([num(q, "sc") or num(q, "su") for q in self.mats])[body]
-        with np.errstate(divide="ignore", invalid="ignore"):
-            fos = np.where(brittle, 1 / np.maximum(np.maximum(pr[:, 0], 0) / su + np.maximum(-pr[:, 2], 0) / sc, 1e-12), yields / np.maximum(vm, 1e-12))
-        fos = np.where(np.where(brittle, su, yields) > 0, np.minimum(fos, 1e6), np.nan)
-        G = np.array([num(q, "E") / 2 / (1 + num(q, "nu")) for q in self.mats])[body]
-        fields = {"vm": vm, "s1": pr[:, 0], "s2": pr[:, 1], "s3": pr[:, 2], **{k: vals[:, i] for i, k in enumerate(("sx", "sy", "sz", "sxy", "syz", "sxz"))}, "strain": vm / (3 * G), "fos": fos}
+        vm, pr, fos, fields = self.judge(vals, body, bool(extra and "peeq" in extra))
         if press is not None:
             fields["press"] = press[node]
+        for k, (v, how) in (extra or {}).items():
+            fields[k] = v[node] if how == "n" else np.maximum(fem.smooth(T, v, self.vol, m.body, n)[2][:, 0], 0)
+            if k == "peeq":
+                fields["strain"] = fields["strain"] + fields[k]
+        most = vm
+        if "vmax" in fields:  # over a time: what counts is the worst moment of each point
+            most = fields["vmax"] = np.maximum(fields["vmax"], vm)
+            breaks = np.array([bool(q.get("brittle")) for q in self.mats])[body]
+            can = np.array([num(q, "su" if "peeq" in extra else "sy") for q in self.mats])[body]
+            fos = fields["fos"] = np.where(breaks, fos, np.where(can > 0, np.minimum(can / np.maximum(most, 1e-12), 1e6), np.nan))
         if self.temp is not None:
             fields["temp"] = self.temp[node]
-        top = int(np.argmax(vm))
+        top = int(np.argmax(most))
         spot = X[node[top]]
         fixed = [N for it, N, _ in where if it.get("kind") in ("fixed", "disp", "hinge")]
         near = fixed and np.linalg.norm(X[np.concatenate(fixed)] - spot, axis=1).min() < 1.5 * m.info["size"]
-        if near and error > 0.03:
+        if main and near and error > 0.03:
             self.notes.append("En yüksek gerilme mesnet kenarında. Burada gerilme ağ inceldikçe büyüyebilir; tasarım kararı için mesnetten uzaktaki değerlere de bakın")
-        if error > 0.15:
+        if main and error > 0.15:
             self.notes.append(f"Tahmini gerilme hatası yüksek (%{error * 100:.0f}). Daha ince ağ veya uyarlamalı ağ kullanın")
         out = self.picture(table, u, fields)
         load = [float(q) for q in -np.array([r["f"] for r in reactions]).sum(0)] if reactions else [0, 0, 0]
         bodies = []
         for i, b in enumerate(self.model.ids):
             at = body == i
-            bodies.append({"id": b, "vm": float(vm[at].max()), "fos": None if np.isnan(fos[at]).all() else float(np.nanmin(fos[at])), "disp": float(np.linalg.norm(u[node[at]], axis=1).max())})
-        out["summary"] = {**self.facts(), "vm": float(vm[top]), "vm_at": spot.round(4).tolist(), "disp": float(np.linalg.norm(u, axis=1).max()), "fos": None if np.isnan(fos).all() else float(np.nanmin(fos)), "error": error,
+            bodies.append({"id": b, "vm": float(most[at].max()), "fos": None if np.isnan(fos[at]).all() else float(np.nanmin(fos[at])), "disp": float(np.linalg.norm(u[node[at]], axis=1).max())})
+        out["summary"] = {**self.facts(), "vm": float(most[top]), "vm_at": spot.round(4).tolist(), "disp": float(np.linalg.norm(u, axis=1).max()), "fos": None if np.isnan(fos).all() else float(np.nanmin(fos)), "error": error,
                           "reactions": reactions, "load": load, "energy": float(own.sum() / 2), "bodies": bodies}
         self.last = (table, vals, vm, pr, fos)
+        if extra is not None:
+            out["raw"] = fields
         return out
 
     # ---------- what is sent back ----------
@@ -564,7 +694,7 @@ class Case:
             self.contacts(True)
             q = self.picture(np.unique(self.mesh.body[:, None].astype(np.int64) * len(self.mesh.X) + self.mesh.T), None, {})
             return {**q, "type": "mesh", "summary": self.facts()}
-        return {"static": self.run_static, "modal": self.run_modal, "buckling": self.run_buckling, "thermal": self.run_thermal, "fatigue": self.run_fatigue, "harmonic": self.run_harmonic}[self.type]()
+        return {"static": self.run_static, "modal": self.run_modal, "buckling": self.run_buckling, "thermal": self.run_thermal, "fatigue": self.run_fatigue, "harmonic": self.run_harmonic, "drop": self.run_drop}[self.type]()
 
     def warm(self):
         """Temperatures from a heat study on the same mesh."""
@@ -755,6 +885,10 @@ class Case:
         out["summary"].update(hz=[float(v) for v in hz], at=float(grid[k]))
         return out
 
+    def run_drop(self):
+        import impact
+        return impact.run(self)
+
     # ---------- heat ----------
 
     def heat(self):
@@ -914,6 +1048,10 @@ def cut(keep, o, n, field=None, frame=None):
 
 def solve(st, study, names=None, tell=lambda f, t: None):
     """→ (what the screen gets, what a cut needs)"""
-    c = Case(st, study, names or {}, tell)
+    if study.get("shell"):
+        from thin import Thin as kind
+    else:
+        kind = Case
+    c = kind(st, study, names or {}, tell)
     out = c.run()
     return out, c.keep
