@@ -10,10 +10,10 @@ import { Icon } from "./Icon";
 import { Logo } from "./Logo";
 
 const KINDS = [
-  ["part", "Yeni Parça", "Box", "Tek bir 3B parça tasarla"],
-  ["asm", "Yeni Montaj", "Boxes", "Parçaları bir araya getir"],
-  ["sheet", "Yeni Teknik Resim", "FileText", "Antetli pafta, görünüşler"],
-  ["flat", "Yeni 2B Çizim", "PencilRuler", "Çizgi, ölçü, yazı"],
+  ["part", "Parça", "Box", "Tek bir 3B parça tasarla"],
+  ["asm", "Montaj", "Boxes", "Parçaları bir araya getir"],
+  ["sheet", "Teknik Resim", "FileText", "Antetli pafta, görünüşler"],
+  ["flat", "2B Çizim", "PencilRuler", "Çizgi, ölçü, yazı"],
 ];
 const when = (t) => new Date(t).toLocaleString("tr-TR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 const say = (e) => log(`Açılamadı: ${e.message}`, "err");
