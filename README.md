@@ -43,9 +43,9 @@ pyinstaller desktop/opencad.spec      # sonuç: dist/OpenCAD Pro
 
 Başka programların dosyaları üreticilerin yayımlamadığı biçimlerdir; [cadmpeg](https://crates.io/crates/cadmpeg) ile okunur ve her dosya açılmayabilir. Ölçülü katılar gelir, komut geçmişi (ağaç) gelmez.
 
-- Gerçek dosyalarla denenenler: üç SolidWorks montajı, iki NX parçası, iki CATIA parçası ve bir CATIA montajı. Parasolid yalnız üretilmiş deneme dosyalarıyla denendi. Inventor, Solid Edge, Rhino ve ACIS denenmedi.
+- Gerçek dosyalarla denenenler: üç SolidWorks montajı, iki NX parçası, dört CATIA parçası (biri üç yüzeyi eksik açılıyor) ve iki CATIA montajı. Parasolid yalnız üretilmiş deneme dosyalarıyla denendi. Inventor, Solid Edge, Rhino ve ACIS denenmedi.
 - Okuyucunun eksik bıraktığı yüzeyleri `backend/native_mend.py` tamamlar. Yalnız çevresinden hesaplanan yüzey varsa program bunu açılışta söyler.
-- CATIA montajının (CATProduct) düzeni iki örnekten çözüldü (2002 ve V5R21); başka sürümlerin montajları açılmayabilir. O zaman STEP olarak alınmalıdır. Montaj parçalarını içermez: CATPart dosyaları da birlikte seçilmeli ya da aynı ZIP'e konmalıdır.
+- CATIA montajının (CATProduct) düzeni iki örnekten çözüldü (2002 ve V5R21); başka sürümlerin montajları açılmayabilir. O zaman STEP olarak alınmalıdır.
 - Montajın parçaları ayrı dosyalardaysa montajla birlikte seçilmeli ya da hepsi bir ZIP'e konmalıdır.
 - Açılmayanlar: CATIA çizimleri (CATDrawing), SolidWorks çizimi (SLDDRW), eski NX biçimleri. Bunlar STEP, DWG ya da DXF olarak alınmalıdır.
 
