@@ -5,6 +5,16 @@ export const unit = (a) => { const l = len(a); return l > 1e-12 ? a.map((v) => v
 export const along = (a, b) => Math.abs(Math.abs(dot(a, b)) - 1) < 1e-6;
 export const offAxis = (p, ax) => { const d = sub(p, ax.o); return plus(d, ax.n, -dot(d, ax.n)); };
 export const sameAxis = (a, b) => along(a.n, b.n) && len(offAxis(b.o, a)) < 1e-4;
+const tips = (b, g) => [b.edges.slice(g.s * 6, g.s * 6 + 3), b.edges.slice((g.s + g.c) * 6 - 3, (g.s + g.c) * 6)];
+const meet = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < 1e-5;
+const reaches = (b, x, p) => b.edgeGroups.some((h) => h.e.includes(x) && tips(b, h).some((t) => meet(t, p)));
+// The end p of an edge group as a lasting name: the edge and a third face that it meets there and only there. null when there is none
+export function cornerRef(b, g, p) {
+  const T = tips(b, g), x = b.edgeGroups.filter((h) => tips(b, h).some((t) => meet(t, p))).flatMap((h) => h.e).filter((n) => n && !g.e.includes(n)).sort().find((n) => !T.every((t) => reaches(b, n, t)));
+  return x ? { ref: { e: g.e, i: g.i, n: g.n, p: g.p, x }, corner: true, body: b.id, p: [...p] } : null;
+}
+// Where such a corner of a body is now
+export const cornerPlace = (b, ref) => { const g = b.edgeGroups?.find((q) => q.e[0] === ref.e[0] && q.e[1] === ref.e[1] && (ref.n !== q.n || ref.i === q.i)); return (g && tips(b, g).find((t) => reaches(b, ref.x, t))) || null; };
 export const refOf = (f) => ({ f: f.f, i: f.i, n: f.n, p: f.p });
 export const near = (b, f) => b.faces.filter((q) => q !== f && b.edgeGroups.some((g) => (g.e[0] === f.f && g.e[1] === q.f) || (g.e[1] === f.f && g.e[0] === q.f)));
 const corner = (b, i) => b.positions.slice(i * 3, i * 3 + 3);

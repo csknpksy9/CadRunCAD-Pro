@@ -94,7 +94,7 @@ export const MENUS = [
   ] },
   { id: "montaj", label: "Montaj", items: [
     { l: "Bu Modeli Montaja Çevir", c: "ASSEMBLY" }, { l: "Yeni Parça", c: "NEWPART" }, { l: "Parça Ekle (kopya veya dosya)", c: "INSERTPART", strong: true }, { l: "Parçayı Aç", c: "EDITPART" }, { l: "Montaja Dön", c: "CLOSEPART" }, "-",
-    { l: "İlişki Kur", c: "MATE", strong: true }, { l: "Bileşeni Sürükle", c: "DRAGPART" }, { l: "Bileşeni Taşı", c: "MOVE3D" }, { l: "Bileşeni Döndür", c: "ROTATE3D" }, { l: "Sabitle / Serbest Bırak", c: "FIXCOMPONENT" }, { l: "Bileşen Deseni", c: "COMPONENTPATTERN" }, "-",
+    { l: "İlişki Kur", c: "MATE", strong: true }, { l: "Bileşeni Sürükle", c: "DRAGPART" }, { l: "Bileşeni Taşı", c: "MOVE3D" }, { l: "Bileşeni Döndür", c: "ROTATE3D" }, { l: "Sabitle / Serbest Bırak", c: "FIXCOMPONENT" }, { l: "Bileşen Deseni", c: "COMPONENTPATTERN" }, { l: "Bileşeni Aynala", c: "COMPONENTMIRROR" }, "-",
     { l: "Girişim Denetimi", c: "INTERFERE" }, { l: "Patlatılmış Görünüş", c: "EXPLODEVIEW" }, { l: "Parça Sayıları ve Kütle", c: "ASMLIST" },
   ] },
   { id: "analiz", label: "Analiz", items: [
@@ -288,7 +288,7 @@ export const RIBBON = {
   ] },
   montaj: { label: "Montaj", d3: 1, panels: [
     { title: "Parça", tools: [["INSERTPART", "Parça Ekle", "PackagePlus", 1], ["NEWPART", "Yeni Parça", "Package", 1], ["EDITPART", "Parçayı Aç", "PackageOpen"], ["CLOSEPART", "Montaja Dön", "Undo2"], ["ASSEMBLY", "Montaja Çevir", "Boxes"]] },
-    { title: "Yerleştir", tools: [["MATE", "İlişki", "Link2", 1], ["DRAGPART", "Sürükle", "Hand", 1], ["MOVE3D", "Taşı", "Move3d"], ["ROTATE3D", "Döndür", "Rotate3d"], ["FIXCOMPONENT", "Sabitle", "Anchor"], ["COMPONENTPATTERN", "Desen", "Grid2x2"]] },
+    { title: "Yerleştir", tools: [["MATE", "İlişki", "Link2", 1], ["DRAGPART", "Sürükle", "Hand", 1], ["MOVE3D", "Taşı", "Move3d"], ["ROTATE3D", "Döndür", "Rotate3d"], ["FIXCOMPONENT", "Sabitle", "Anchor"], ["COMPONENTPATTERN", "Desen", "Grid2x2"], ["COMPONENTMIRROR", "Aynala", "FlipHorizontal2"]] },
     { title: "Denetle", tools: [["INTERFERE", "Girişim", "TriangleAlert", 1], ["MEASURE3D", "Ölç", "Ruler"], ["SECTION3D", "Kesit", "SquareSplitHorizontal"], ["ASMLIST", "Parça Sayıları", "List"]] },
     { title: "Görünüm", tools: [["EXPLODEVIEW", "Patlat", "Expand", 1], ["VSEDGES", "Kenarlı", "BoxSelect"], ["VSWIRE", "Tel Kafes", "Grid3x3"], ["ISO", "İzometrik", "Axis3d"]] },
     { title: "Çıktı", tools: [["EXPORTSTEP", "STEP (.stp)", "PackageCheck", 1], ["VIEWBASE", "Teknik Resim", "FileText"]] },

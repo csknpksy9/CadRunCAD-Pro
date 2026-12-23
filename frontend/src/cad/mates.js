@@ -11,6 +11,9 @@ export const unit3 = (a) => { const l = size(a) || 1; return a.map((v) => v / l)
 export const turnBy = (m, v) => [0, 4, 8].map((i) => m[i] * v[0] + m[i + 1] * v[1] + m[i + 2] * v[2]);
 export const moveBy = (m, p) => plus(turnBy(m, p), [m[3], m[7], m[11]]);
 export const mul = (a, b) => [0, 4, 8].flatMap((i) => [0, 1, 2, 3].map((j) => a[i] * b[j] + a[i + 1] * b[j + 4] + a[i + 2] * b[j + 8] + (j === 3 ? a[i + 3] : 0)));
+export const mirrored = (m) => dot3(cross3([m[0], m[4], m[8]], [m[1], m[5], m[9]]), [m[2], m[6], m[10]]) < 0;
+// What mirrors in the plane through o with the normal n
+export const reflection = (o, n) => { const u = unit3(n), k = 2 * dot3(u, o); return [0, 1, 2].flatMap((i) => [...[0, 1, 2].map((j) => (i === j ? 1 : 0) - 2 * u[i] * u[j]), k * u[i]]); };
 export const inverse = (m) => { const t = [m[0], m[4], m[8], 0, m[1], m[5], m[9], 0, m[2], m[6], m[10], 0], o = turnBy(t, [m[3], m[7], m[11]]); [3, 7, 11].forEach((k, i) => { t[k] = -o[i]; }); return t; };
 // A turn of the length of w (radians) about w through c, then a shift by d
 export function motion(w, c = [0, 0, 0], d = [0, 0, 0]) {
@@ -22,7 +25,7 @@ export function motion(w, c = [0, 0, 0], d = [0, 0, 0]) {
 }
 // Rounding must not make a turned part grow or lean over the years
 function straight(m) {
-  const x = unit3([m[0], m[4], m[8]]), y0 = [m[1], m[5], m[9]], y = unit3(minus(y0, x.map((v) => v * dot3(x, y0)))), z = cross3(x, y);
+  const x = unit3([m[0], m[4], m[8]]), y0 = [m[1], m[5], m[9]], y = unit3(minus(y0, x.map((v) => v * dot3(x, y0)))), z0 = cross3(x, y), z = dot3(z0, [m[2], m[6], m[10]]) < 0 ? z0.map((v) => -v) : z0; // a mirrored part stays mirrored
   return [x[0], y[0], z[0], m[3], x[1], y[1], z[1], m[7], x[2], y[2], z[2], m[11]].map((v, i) => +v.toFixed(i % 4 === 3 ? 9 : 12) + 0);
 }
 

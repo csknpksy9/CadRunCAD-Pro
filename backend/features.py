@@ -58,11 +58,11 @@ def positive(p, k, d, what):
 class State:
     def __init__(self):
         self.bodies, self.frames, self.sketches, self.tools, self.gone, self.ext, self.paths = {}, {}, {}, {}, {}, {}, {}
-        self.parts, self.comps, self.mates, self.src, self.bars, self.lines, self.errors = {}, {}, {}, {}, {}, {}, []
+        self.flips, self.parts, self.comps, self.mates, self.src, self.bars, self.lines, self.errors = {}, {}, {}, {}, {}, {}, {}, []
 
     def copy(self):
         s = State()
-        for k in ("bodies", "frames", "sketches", "tools", "gone", "ext", "paths", "parts", "comps", "mates", "src", "bars", "lines"):
+        for k in ("bodies", "frames", "sketches", "tools", "gone", "ext", "paths", "flips", "parts", "comps", "mates", "src", "bars", "lines"):
             setattr(s, k, dict(getattr(self, k)))
         s.errors = list(self.errors)
         return s

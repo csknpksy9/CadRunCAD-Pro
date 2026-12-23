@@ -102,3 +102,29 @@ def test_step_keeps_the_names_of_components():
     from drawing import drawing
     v = drawing([*PARTS, F("a", "component", part="P", m=TURNED(100, 5, 0))], [{"id": "v", "n": [0, 0, 1], "x": [1, 0, 0]}])
     assert v
+
+
+def test_the_other_hand_of_a_part():
+    m = [-1, 0, 0, -10, 0, 1, 0, 0, 0, 0, 1, 0]  # mirrored in a plane square to X
+    mate = F("m", "mate", a={"f": "a/ex/s/c", "i": 0, "n": 1}, b={"f": "a/ex/s/l1", "i": 0, "n": 1})
+    r = build(*PARTS, F("a", "component", part="P", m=m), mate)
+    b, = r["bodies"]
+    assert r["errors"] == [] and b["volume"] == pytest.approx((40 * 30 - math.pi * 25) * 8, abs=0.01)
+    assert b["bbox"] == pytest.approx([-50, 0, 0, -10, 30, 8])
+    hole = next(f for f in b["faces"] if f["t"] == "cylinder")
+    assert (hole["f"], hole["ax"]["o"][0]) == ("a/ex/s/c", pytest.approx(-20))
+    side = next(f for f in b["faces"] if f["f"] == "a/ex/s/l1")
+    assert side["fr"]["n"] == pytest.approx([-1, 0, 0])
+    # what a mate holds on to is told in the space of the part, as for any other component
+    g = r["mates"]["m"]
+    assert g[0]["p"][:2] == pytest.approx([10, 10]) and g[1]["n"] == pytest.approx([1, 0, 0])
+    data, _ = eng.export([*PARTS, F("a", "component", part="P", m=m)], "step")
+    assert data
+
+
+def test_a_mate_holds_a_corner():
+    ref = {"e": ["a/ex/end", "a/ex/s/l0"], "i": 0, "n": 1, "x": "a/ex/s/l1"}
+    r = build(*PARTS, F("a", "component", part="P", m=TURNED(100, 5, 0)), F("m", "mate", a=ref, b={"std": "XY"}))
+    assert r["errors"] == [] and r["mates"]["m"][0] == {"c": "a", "t": "point", "p": pytest.approx([40, 0, 8]), "r": 0}
+    r = build(*PARTS, F("a", "component", part="P"), F("m", "mate", a={**ref, "x": "a/ex/s/l2"}, b={"std": "XY"}))
+    assert len(r["errors"]) == 1

@@ -11,7 +11,7 @@ const WHAT = { k: "feats", l: "Özellikler", t: "feats", acc: ["feature"] };
 // Cuts beside a bend that is shorter than its edge
 const short = (p) => p.g0 > 0 || p.g1 > 0;
 const RELIEF = [{ k: "relief", l: "Köşe payı", d: "none", t: "sel", o: [["none", "Yok"], ["rect", "Dikdörtgen"], ["round", "Yuvarlak uçlu"]], when: short }, { k: "rw", l: "Payın eni (0: yarım kalınlık)", d: 0, t: "num", when: (p) => short(p) && (p.relief || "none") !== "none" }, { k: "rd", l: "Payın derinliği (0: yarım kalınlık)", d: 0, t: "num", when: (p) => short(p) && (p.relief || "none") !== "none" }];
-const SIDE = { t: "ref", acc: ["face", "edge", "plane"] };
+const SIDE = { t: "ref", acc: ["corner", "face", "edge", "plane"] };
 export const SOLID = {
   component: { label: "Bileşen", icon: "Package", params: [{ k: "fixed", l: "Yerinde sabit", d: 0, t: "bool" }, { k: 3, l: "X", t: "at" }, { k: 7, l: "Y", t: "at" }, { k: 11, l: "Z", t: "at" }] },
   mate: { label: "İlişki", icon: "Link2", params: [{ k: "k", l: "Tür", d: "coincident", t: "sel", o: [["coincident", "Çakışık"], ["concentric", "Eş merkezli"], ["distance", "Mesafe"], ["angle", "Açı"], ["parallel", "Paralel"], ["perpendicular", "Dik"], ["tangent", "Teğet"]], when: (p) => p.k !== "lock" }, { ...SIDE, k: "a", l: "Birinci" }, { ...SIDE, k: "b", l: "İkinci" },

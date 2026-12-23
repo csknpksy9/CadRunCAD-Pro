@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { commit, getState, log, setState, subscribe, useStore, setCursor, entColor, layerOf, runtime } from "@/cad/store";
+import { cornerPlace, cornerRef } from "@/cad/bodyfaces";
 import { fits, isActive, respond, run, submitText } from "@/cad/engine";
 import { openSketch } from "@/cad/commandsSketch";
 import { samplePts } from "@/cad/geom";
@@ -272,6 +273,7 @@ export const Viewport3D = () => {
           const m = new THREE.Mesh(faceGeo(b, f), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false }));
           group.add(moveTo(m, b.id));
         }
+        if (ref.x) { const p = cornerPlace(b, ref); if (p) { const m = new THREE.Mesh(new THREE.SphereGeometry(pixel() * 6, 16, 12), new THREE.MeshBasicMaterial({ color, depthTest: false })); m.geometry.translate(...p); m.renderOrder = 7; group.add(moveTo(m, b.id)); } continue; }
         if (ref.e) for (const q of b.edgeGroups || []) if (q.e[0] === ref.e[0] && q.e[1] === ref.e[1] && (ref.n !== q.n || q.i === ref.i)) {
           const l = new THREE.LineSegments(edgeGeo(b, q), new THREE.LineBasicMaterial({ color, depthTest: false }));
           l.renderOrder = 5; group.add(moveTo(l, b.id));
@@ -425,6 +427,7 @@ export const Viewport3D = () => {
       if (accept.includes("area")) { const h = hits(ev, [cellG]).list[0]; return h ? { ref: { area: h.object.userData.area } } : null; }
       const { list } = hits(ev, [bodiesG, sketchG, planeG]), tol = pixel() * 7, out = [];
       const solid = list.find((h) => h.object.isMesh && h.object.userData.b), near = solid ? solid.distance : Infinity;
+      if (accept.includes("corner")) { const c = cornerAt(ev, true); if (c) return c; }
       if (accept.includes("edge") || accept.includes("axis")) {
         const L = list.filter((h) => h.object.isLineSegments && h.object.userData.b && h.distance < near + tol * 3).map((h) => { const o = h.object.userData.b, i = h.index / 2, q = o.edgeGroups?.find((g) => i >= g.s && i < g.s + g.c); return q && { q, o, h, off: h.distanceToRay ?? hitGap(h) }; }).filter(Boolean).sort((a, b) => a.off - b.off);
         if (L[0]) { const { q, o, h } = L[0]; out.push({ ref: { e: q.e, i: q.i, n: q.n, p: q.p }, shape: q.t, l: q.l, r: q.r, ax: q.ax, body: o.id, p: h.point.toArray() }); }
@@ -446,15 +449,17 @@ export const Viewport3D = () => {
     // The side of the surface that was hit, from the normals the server gave
     const outward = (h) => { const N = h.object.geometry.attributes.normal, n = new THREE.Vector3(); [h.face.a, h.face.b, h.face.c].forEach((i) => n.add(new THREE.Vector3().fromBufferAttribute(N, i))); return n.normalize().toArray(); };
     const hitGap = (h) => ray.ray.distanceToPoint(h.point);
+    // Whether nothing of the model stands before a place
+    const inSight = (p) => { const v = new THREE.Vector3(...p), d = v.clone().sub(camera.position), l = d.length(), was = ray.ray.clone(); ray.ray.set(camera.position, d.normalize()); const h = ray.intersectObjects(bodiesG.children.filter((m) => m.isMesh), false)[0]; ray.ray.copy(was); return !h || h.distance > l - 1e-3 * l; };
     // A corner of the model close to the cursor
-    const cornerAt = (ev) => {
+    const cornerAt = (ev, named) => {
       const r = renderer.domElement.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
       let best = null, off = 10;
       for (const b of getState().bodies) for (const g of b.edgeGroups || []) for (const p of [b.edges.slice(g.s * 6, g.s * 6 + 3), b.edges.slice((g.s + g.c) * 6 - 3, (g.s + g.c) * 6)]) {
         const q = new THREE.Vector3(...p).project(camera), d = Math.hypot(((q.x + 1) / 2) * r.width - x, ((1 - q.y) / 2) * r.height - y);
-        if (q.z < 1 && d < off) { off = d; best = p; }
+        if (q.z < 1 && d < off - 1e-6 && (!named || inSight(p))) { const c = named ? cornerRef(b, g, p) : p; if (c) { off = d; best = c; } }
       }
-      return best && [...best];
+      return named ? best : best && [...best];
     };
     const IDLE = ["edge", "face", "plane", "sketch"];
     const toggle = (L, q) => (L.some((x) => sameRef(x.ref, q.ref) && x.ref.feature === q.ref.feature) ? L.filter((x) => !(sameRef(x.ref, q.ref) && x.ref.feature === q.ref.feature)) : [...L, q]);
