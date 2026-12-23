@@ -7,6 +7,9 @@ import { openSketch } from "@/cad/commandsSketch";
 import { samplePts } from "@/cad/geom";
 import { PLANES, STD_FRAMES, areasOf, fromFrame, needs, sameRef, sketchLines } from "@/cad/solid";
 import { SectionBar } from "./SectionBar";
+import { ResultBar } from "./ResultBar";
+import { SIGN, drawSigns, resultLayer } from "./resultLayer";
+import { activeStudy, setView as setResultView } from "@/cad/commandsSim";
 import { modelEnts } from "@/cad/spaces";
 import { everyFeature, isComponent, partColor } from "@/cad/parts";
 import { ONE, inverse, moveBy, mul, placesOf, pullTo, withPlaces } from "@/cad/mates";
@@ -51,6 +54,8 @@ export const Viewport3D = () => {
     scene.add(axes);
     const bodiesG = new THREE.Group(), sketchG = new THREE.Group(), meshG = new THREE.Group(), planeG = new THREE.Group(), markG = new THREE.Group(), hoverG = new THREE.Group(), cellG = new THREE.Group(), dragG = new THREE.Group(), capG = new THREE.Group();
     scene.add(bodiesG, sketchG, meshG, planeG, markG, hoverG, cellG, dragG, capG);
+    const signG = new THREE.Group(), results = resultLayer();
+    scene.add(signG, results.group);
     renderer.localClippingEnabled = true;
     let cut = null; // the plane that opens the picture, or null
     const ray = new THREE.Raycaster();
@@ -138,6 +143,22 @@ export const Viewport3D = () => {
       }
       for (const m of [...bodiesG.children, ...markG.children, ...hoverG.children]) m.material.clippingPlanes = cut ? [cut] : null;
       for (const m of bodiesG.children) m.material.needsUpdate = true;
+    };
+    // ---------- analyses ----------
+    // Results take the place of the model, except while something has to be picked on it
+    const showResults = () => {
+      const s = getState(), on = !!s.sim.view && !!s.sim.results[s.sim.view.id] && !["pick", "body", "bodies", "point3d", "move3d"].includes(s.prompt?.kind);
+      results.group.visible = on;
+      bodiesG.visible = meshG.visible = capG.visible = markG.visible = hoverG.visible = !on;
+      signG.visible = !on;
+    };
+    const buildSigns = () => {
+      clear(signG);
+      const s = getState(), study = ["sim", "hazirlik"].includes(s.ribbon) && !s.explode && !s.live ? activeStudy(s) : null;
+      if (!study || !s.bodies.length) return;
+      const it = s.sim.item, own = it && (it.list === "refine" ? study.mesh.refine : study[it.list])?.find((q) => q.id === it.id);
+      if (own && s.ribbon === "sim") for (const r of own.refs || []) paint(signG, r, SIGN[it.list] || 0xffb300);
+      if (s.ribbon === "sim") drawSigns(signG, s, study, modelBox().getSize(new THREE.Vector3()).length() * 0.075);
     };
     // ---------- areas of a sketch to choose from ----------
     const buildCells = () => {
@@ -292,7 +313,15 @@ export const Viewport3D = () => {
       camera.updateProjectionMatrix();
       controls.update();
     };
-    runtime.view3d = { setView: (v) => setView(VIEWS[v] || v), fit: () => setView(camera.position.clone().sub(controls.target).normalize().toArray()) };
+    runtime.view3d = { setView: (v) => setView(VIEWS[v] || v), fit: () => setView(camera.position.clone().sub(controls.target).normalize().toArray()),
+      // the result alone on white, for the report
+      shot: () => {
+        sync(); results.rest();
+        grid.visible = axes.visible = false; renderer.setClearColor(0xffffff); renderer.render(scene, camera);
+        const src = renderer.domElement.toDataURL("image/jpeg", 0.92);
+        grid.visible = axes.visible = true; renderer.setClearColor(0x12161f);
+        return src;
+      } };
 
     const hits = (ev, groups) => {
       const r = renderer.domElement.getBoundingClientRect();
@@ -366,6 +395,8 @@ export const Viewport3D = () => {
       if (!down || ev.button !== 0 || Math.hypot(ev.clientX - down[0], ev.clientY - down[1]) > 4) return;
       down = null;
       const s = getState(), pr = s.prompt;
+      if (pr?.kind === "probe") { hits(ev, []); const node = results.hit(ray); if (node != null) respond({ type: "probe", node }); return; }
+      if (results.group.visible) return;
       if (pr?.drag) { const v = pullAt(ev, pr.drag); if (v) respond({ type: "number", v }); return; }
       if (pr?.kind === "pick") {
         const q = pickAt(ev, pr.accept);
@@ -398,10 +429,10 @@ export const Viewport3D = () => {
       const own = q.ref.sketch || q.ref.plane || q.ref.f?.split("/")[0] || null, known = s.doc.features.some((f) => f.id === own);
       setState({ pick3d: more ? toggle(s.pick3d, q) : [q], selectedBody: null, selectedFeature: known ? own : more ? s.selectedFeature : null });
     };
-    const onDbl = (ev) => { if (isActive()) return; const q = pickAt(ev, ["sketch"]); if (q) return openSketch(q.ref.sketch); const h = hits(ev, [bodiesG]).list.find((x) => x.object.isMesh), f = h && isComp(h.object.userData.body); if (f) enterPart(f.params.part); };
+    const onDbl = (ev) => { if (isActive() || results.group.visible) return; const q = pickAt(ev, ["sketch"]); if (q) return openSketch(q.ref.sketch); const h = hits(ev, [bodiesG]).list.find((x) => x.object.isMesh), f = h && isComp(h.object.userData.body); if (f) enterPart(f.params.part); };
     let moved = 0;
     const onHover = (ev) => {
-      if (ev.buttons || Date.now() - moved < 30) return;
+      if (ev.buttons || Date.now() - moved < 30 || results.group.visible) return;
       moved = Date.now();
       const s = getState(), pr = s.prompt, q = !pr ? pickAt(ev, IDLE) : pr.kind === "pick" ? pickAt(ev, pr.accept) : null, h = q && (q.ref.feature ? null : { ref: q.ref });
       if (h ? !s.hover3d || !sameRef(h.ref, s.hover3d.ref) : s.hover3d) setState({ hover3d: h });
@@ -428,6 +459,8 @@ export const Viewport3D = () => {
       raf = requestAnimationFrame(loop);
       if (getState().mode !== "3d") return;
       controls.update();
+      const turn = results.group.visible ? results.tick(performance.now()) : null;
+      if (turn != null && turn !== getState().sim.view.frame) setResultView({ frame: turn });
       sun.position.copy(camera.position).addScaledVector(camera.up, camera.position.distanceTo(controls.target) * 0.35);
       sun.target.position.copy(controls.target); sun.target.updateMatrixWorld();
       renderer.render(scene, camera);
@@ -439,7 +472,7 @@ export const Viewport3D = () => {
     const sync = () => {
       const s = getState();
       if (s.mode !== "3d") return; // caught up with when the 3D view is opened
-      const now = { b: s.bodies, v: s.visual, h: s.hlBodies, sb: s.selectedBody, sf: s.selectedFeature, f: s.doc.features, e: modelEnts(s.doc), s: s.selection, l: s.doc.layers, vr: s.viewReq, zf: s.zoomFit3d, p: s.pick3d, o: s.hover3d, pr: s.prompt, fr: s.frames, sp: s.showPlanes, pa: s.paths, c: s.cells, d: s.drag3d, lv: s.live, ex: s.explode, pt: s.doc.parts, sec: s.section };
+      const now = { b: s.bodies, v: s.visual, h: s.hlBodies, sb: s.selectedBody, sf: s.selectedFeature, f: s.doc.features, e: modelEnts(s.doc), s: s.selection, l: s.doc.layers, vr: s.viewReq, zf: s.zoomFit3d, p: s.pick3d, o: s.hover3d, pr: s.prompt, fr: s.frames, sp: s.showPlanes, pa: s.paths, c: s.cells, d: s.drag3d, lv: s.live, ex: s.explode, pt: s.doc.parts, sec: s.section, sv: s.sim.view, sr: s.sim.results, sq: s.sim.probes, sc: s.sim.cut, si: s.sim.item, sa: s.sim.active, st: s.doc.studies, rb: s.ribbon };
       const changed = (...k) => k.some((x) => now[x] !== last[x]), first = !last.b?.length && s.bodies.length;
       if (changed("b", "v", "h", "sb", "f", "pt")) buildBodies();
       if (changed("b", "v", "h", "sb", "f", "pt", "lv", "ex")) placeBodies();
@@ -450,6 +483,10 @@ export const Viewport3D = () => {
       if (changed("c", "p", "o", "fr")) buildCells();
       if (changed("d", "pr")) buildDrag();
       if (changed("sec", "lv", "ex", "pt", "b", "v", "h", "sb", "f", "p", "sf", "o")) buildSection();
+      if (changed("sv", "sr", "sq")) results.build(s.sim); else if (changed("sc")) results.capped(s.sim.cut);
+      if (changed("sec")) results.section(s.section);
+      if (changed("sv", "sr", "pr")) showResults();
+      if (changed("b", "st", "si", "sa", "rb", "lv", "ex", "fr")) buildSigns();
       if (first) setView([-1, -1, 0.8]);
       if (s.viewReq !== last.vr && s.viewReq) setView(VIEWS[s.viewReq.v]);
       if (s.zoomFit3d !== last.zf && s.zoomFit3d) setTimeout(() => runtime.view3d.fit(), 50);
@@ -460,7 +497,7 @@ export const Viewport3D = () => {
     if (!getState().bodies.length) setView([-1, -1, 0.8]);
 
     return () => {
-      cancelAnimationFrame(raf); unsub(); ro.disconnect(); controls.dispose(); renderer.dispose();
+      cancelAnimationFrame(raf); unsub(); results.drop(); ro.disconnect(); controls.dispose(); renderer.dispose();
       el.removeChild(renderer.domElement);
     };
   }, []);
@@ -470,6 +507,7 @@ export const Viewport3D = () => {
       <div ref={host} className="absolute inset-0" />
       {drag != null && <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded bg-[#FFB300] px-2 py-0.5 font-mono text-[12px] font-semibold text-black" data-testid="drag-value">{drag} mm</div>}
       <SectionBar />
+      <ResultBar />
       <ViewCube ref={cubeRef} onPick={(v) => runtime.view3d?.setView(v)} />
       <div className="pointer-events-none absolute bottom-3 left-3 font-mono text-[10px] text-[#5E6877]" data-testid="viewport-hint">
         Sol: döndür · Orta/Sağ: kaydır · Tekerlek: yakınlaştır · Yüz, kenar veya taslağa tıkla: seç · Ctrl: birden çok · Taslağa çift tıkla: düzenle

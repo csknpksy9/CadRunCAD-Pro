@@ -57,10 +57,24 @@ export const MENUS = [
     { l: "Yüzey Kırp", c: "SURFTRIM" }, { l: "Yüzeyleri Dik", c: "SURFKNIT" }, { l: "Kalınlaştır", c: "THICKEN" }, "-",
     { l: "Sac Taban", c: "SHEETBASE", strong: true }, { l: "Kenar Bük", c: "SHEETFLANGE" }, { l: "Açınım", c: "SHEETFLAT" },
   ] },
+  { id: "profil", label: "Profil", items: [
+    { l: "Hazır Profil Yerleştir...", c: "PROFILE", strong: true }, { l: "Kendi Profilini Oluştur", c: "PROFILENEW", strong: true }, { l: "Profil Kesitini Çizime veya Taslağa Koy", c: "PROFILESECTION" }, "-",
+    { l: "Profil Kırp", c: "SURFTRIM" }, { l: "Uç Kapağı", c: "ENDCAP" }, { l: "Berkitme Levhası", c: "GUSSET" }, { l: "Delik", c: "HOLE" }, "-",
+    { l: "Kesim Listesi", c: "CUTLIST" },
+  ] },
   { id: "montaj", label: "Montaj", items: [
     { l: "Bu Modeli Montaja Çevir", c: "ASSEMBLY" }, { l: "Yeni Parça", c: "NEWPART" }, { l: "Parça Ekle (kopya veya dosya)", c: "INSERTPART", strong: true }, { l: "Parçayı Aç", c: "EDITPART" }, { l: "Montaja Dön", c: "CLOSEPART" }, "-",
     { l: "İlişki Kur", c: "MATE", strong: true }, { l: "Bileşeni Sürükle", c: "DRAGPART" }, { l: "Bileşeni Taşı", c: "MOVE3D" }, { l: "Bileşeni Döndür", c: "ROTATE3D" }, { l: "Sabitle / Serbest Bırak", c: "FIXCOMPONENT" }, { l: "Bileşen Deseni", c: "COMPONENTPATTERN" }, "-",
     { l: "Girişim Denetimi", c: "INTERFERE" }, { l: "Patlatılmış Görünüş", c: "EXPLODEVIEW" }, { l: "Parça Sayıları ve Kütle", c: "ASMLIST" },
+  ] },
+  { id: "analiz", label: "Analiz", items: [
+    { l: "Yeni Analiz...", c: "SIMNEW", strong: true }, { l: "Analizi Kopyala", c: "SIMCOPY" }, { l: "Malzeme Değerleri...", c: "SIMMATERIAL" }, "-",
+    { l: "Mesnet → Ankastre", c: "SIMFIXED" }, { l: "Mesnet → Kızak / Simetri", c: "SIMSLIDER" }, { l: "Mesnet → Menteşe", c: "SIMHINGE" }, { l: "Mesnet → Verilen Yer Değiştirme", c: "SIMDISP" }, { l: "Mesnet → Yaylı", c: "SIMSPRING" }, "-",
+    { l: "Yük → Kuvvet", c: "SIMFORCE" }, { l: "Yük → Basınç", c: "SIMPRESSURE" }, { l: "Yük → Tork", c: "SIMTORQUE" }, { l: "Yük → Uzak Yük", c: "SIMREMOTE" }, { l: "Yük → Yatak Yükü", c: "SIMBEARING" }, { l: "Yük → Yer Çekimi", c: "SIMGRAVITY" }, { l: "Yük → Merkezkaç", c: "SIMSPIN" }, { l: "Yük → Sıcaklık Değişimi", c: "SIMTEMP" }, { l: "Yük → Dağıtılmış Kütle", c: "SIMMASS" }, "-",
+    { l: "Isı → Sabit Sıcaklık", c: "SIMTFIX" }, { l: "Isı → Taşınım", c: "SIMCONV" }, { l: "Isı → Işınım", c: "SIMGLOW" }, { l: "Isı → Isı Akısı", c: "SIMFLUX" }, { l: "Isı → Isı Gücü", c: "SIMPOWER" }, "-",
+    { l: "Yüzler Arası Temas", c: "SIMCONTACT" }, { l: "Yerel Ağ Sıklığı", c: "SIMREFINE" }, { l: "Ağı Gör", c: "SIMMESH" }, { l: "Çöz", c: "SIMRUN", strong: true }, { l: "Durdur", c: "SIMSTOP" }, "-",
+    { l: "Sonucu Göster / Kapat", c: "SIMSHOW" }, { l: "Canlandır", c: "SIMANIM" }, { l: "Noktadaki Değeri Oku", c: "SIMPROBE" }, { l: "Rapor", c: "SIMREPORT" }, "-",
+    { l: "Hazırlık → Geometriyi Denetle", c: "CAECHECK" }, { l: "Hazırlık → Küçük Delik ve Kavisleri Kaldır", c: "CAESMALL" }, { l: "Hazırlık → Yüzü Böl", c: "SPLITFACE" },
   ] },
   { id: "teknik", label: "Teknik Resim", items: [
     { l: "Boyut Toleransı ve Geçme...", c: "DIMTOL" }, { l: "Geçme Sorgula (ISO 286)", c: "FITS" }, "-", { l: "Geometrik Tolerans...", c: "TOLERANCE", k: "TOL" }, { l: "Referans (Datum)...", c: "DATUM" }, "-",
@@ -164,12 +178,34 @@ export const RIBBON = {
     { title: "Sac Metal", tools: [["SHEETBASE", "Sac Taban", "Square", 1], ["SHEETFLANGE", "Kenar Bük", "CornerDownRight", 1], ["SHEETFLAT", "Açınım", "Maximize", 1]] },
     { title: "Parça", tools: [["CONFIGS", "Çeşitler", "TableProperties", 1], ["PARAMETERS", "Parametreler", "Variable"], ["MEASURE3D", "Ölç", "Ruler"], ["SECTION3D", "Kesit", "SquareSplitHorizontal"]] },
   ] },
+  profil: { label: "Profil", panels: [
+    { title: "İskelet", tools: [["SKETCH3D", "Taslak", "PencilRuler", 1], ["PLANE", "Düzlem", "SquareDashed"], ["SKETCHEDIT", "Taslağı Düzenle", "PencilLine"]] },
+    { title: "Profil", tools: [["PROFILE", "Hazır Profil", "Construction", 1], ["PROFILENEW", "Profil Oluştur", "PenTool", 1], ["PROFILESECTION", "Kesiti Çiz", "Shapes", 1]] },
+    { title: "Birleştir", tools: [["SURFTRIM", "Kırp", "Scissors", 1], ["ENDCAP", "Uç Kapağı", "PanelTop", 1], ["GUSSET", "Berkitme", "Triangle", 1], ["HOLE", "Delik", "CircleDot"], ["LINEARPATTERN", "Desen", "Grid2x2"], ["MIRRORFEATURE", "Ayna", "FlipHorizontal2"]] },
+    { title: "Liste", tools: [["CUTLIST", "Kesim Listesi", "List", 1], ["VIEWBASE", "Teknik Resim", "FileText"], ["MEASURE3D", "Ölç", "Ruler"], ["CONFIGS", "Çeşitler", "TableProperties"]] },
+  ] },
   montaj: { label: "Montaj", panels: [
     { title: "Parça", tools: [["INSERTPART", "Parça Ekle", "PackagePlus", 1], ["NEWPART", "Yeni Parça", "Package", 1], ["EDITPART", "Parçayı Aç", "PackageOpen"], ["CLOSEPART", "Montaja Dön", "Undo2"], ["ASSEMBLY", "Montaja Çevir", "Boxes"]] },
     { title: "Yerleştir", tools: [["MATE", "İlişki", "Link2", 1], ["DRAGPART", "Sürükle", "Hand", 1], ["MOVE3D", "Taşı", "Move3d"], ["ROTATE3D", "Döndür", "Rotate3d"], ["FIXCOMPONENT", "Sabitle", "Anchor"], ["COMPONENTPATTERN", "Desen", "Grid2x2"]] },
     { title: "Denetle", tools: [["INTERFERE", "Girişim", "TriangleAlert", 1], ["MEASURE3D", "Ölç", "Ruler"], ["SECTION3D", "Kesit", "SquareSplitHorizontal"], ["ASMLIST", "Parça Sayıları", "List"]] },
     { title: "Görünüm", tools: [["EXPLODEVIEW", "Patlat", "Expand", 1], ["VSEDGES", "Kenarlı", "BoxSelect"], ["VSWIRE", "Tel Kafes", "Grid3x3"], ["ISO", "İzometrik", "Axis3d"]] },
     { title: "Çıktı", tools: [["EXPORTSTEP", "STEP (.stp)", "PackageCheck", 1], ["VIEWBASE", "Teknik Resim", "FileText"]] },
+  ] },
+  sim: { label: "Simülasyon", panels: [
+    { title: "Analiz", tools: [["SIMNEW", "Yeni Analiz", "FlaskConical", 1], ["SIMMATERIAL", "Malzeme", "Layers", 1], ["SIMCOPY", "Kopyala", "Copy"]] },
+    { title: "Mesnetler", tools: [["SIMFIXED", "Ankastre", "Anchor", 1], ["SIMSLIDER", "Kızak / Simetri", "MoveHorizontal"], ["SIMHINGE", "Menteşe", "CircleDot"], ["SIMDISP", "Yer Değiştirme", "MoveDiagonal"], ["SIMSPRING", "Yaylı", "Tally4"]] },
+    { title: "Yükler", tools: [["SIMFORCE", "Kuvvet", "ArrowDown", 1], ["SIMPRESSURE", "Basınç", "ArrowDownToLine", 1], ["SIMTORQUE", "Tork", "RotateCw"], ["SIMREMOTE", "Uzak Yük", "Crosshair"], ["SIMBEARING", "Yatak Yükü", "CircleArrowDown"], ["SIMGRAVITY", "Yer Çekimi", "ArrowBigDownDash"], ["SIMSPIN", "Merkezkaç", "Fan"], ["SIMTEMP", "Sıcaklık", "ThermometerSun"], ["SIMMASS", "Kütle", "Weight"]] },
+    { title: "Isı", tools: [["SIMTFIX", "Sabit Sıcaklık", "Thermometer"], ["SIMCONV", "Taşınım", "Wind"], ["SIMGLOW", "Işınım", "Sun"], ["SIMFLUX", "Isı Akısı", "Flame"], ["SIMPOWER", "Isı Gücü", "Zap"]] },
+    { title: "Bağlantı ve Ağ", tools: [["SIMCONTACT", "Temas", "Link2", 1], ["SIMMESH", "Ağı Gör", "Grid3x3", 1], ["SIMREFINE", "Yerel Ağ", "Grip"]] },
+    { title: "Hesap", tools: [["SIMRUN", "Çöz", "Play", 1], ["SIMSTOP", "Durdur", "CircleStop"]] },
+    { title: "Sonuç", tools: [["SIMSHOW", "Göster / Kapat", "ChartColumnBig", 1], ["SIMANIM", "Canlandır", "Film"], ["SIMPROBE", "Değer Oku", "Pipette"], ["SECTION3D", "Kesit", "SquareSplitHorizontal"], ["SIMREPORT", "Rapor", "FileText", 1]] },
+  ] },
+  hazirlik: { label: "Analiz Hazırlığı", panels: [
+    { title: "Denetle", tools: [["CAECHECK", "Geometri Denetimi", "ShieldCheck", 1], ["INTERFERE", "Girişim", "TriangleAlert", 1], ["MEASURE3D", "Ölç", "Ruler"], ["MASSPROP", "Hacim", "Scale3d"], ["SECTION3D", "Kesit", "SquareSplitHorizontal"]] },
+    { title: "Sadeleştir", tools: [["CAESMALL", "Küçük Delik ve Kavis", "Sparkles", 1], ["DELETEFACE", "Yüzü Sil", "Eraser", 1], ["CONFIGS", "Çeşitler", "TableProperties"]] },
+    { title: "Böl ve Birleştir", tools: [["SPLITFACE", "Yüzü Böl", "SquareSplitVertical", 1], ["SPLITBODY", "Gövdeyi Böl", "Scissors", 1], ["UNION", "Birleştir", "SquaresUnite"], ["SUBTRACT", "Çıkar", "SquaresSubtract"], ["SKETCH3D", "Taslak", "PencilRuler"], ["PLANE", "Düzlem", "SquareDashed"]] },
+    { title: "Yüzey", tools: [["SURFPATCH", "Yama", "Bandage"], ["SURFKNIT", "Dik", "Link"], ["THICKEN", "Kalınlaştır", "Layers"]] },
+    { title: "Analize Geç", tools: [["SIMMATERIAL", "Malzeme", "Layers", 1], ["SIMMESH", "Ağı Gör", "Grid3x3", 1], ["SIMNEW", "Yeni Analiz", "FlaskConical", 1]] },
   ] },
 };
 

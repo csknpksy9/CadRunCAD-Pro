@@ -19,6 +19,8 @@ from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Vec
 
 import assembly
 import drawing2d
+import members
+import prepare
 import shaping
 import sheet
 import surfaces
@@ -51,11 +53,11 @@ def positive(p, k, d, what):
 class State:
     def __init__(self):
         self.bodies, self.frames, self.sketches, self.tools, self.gone, self.ext, self.paths = {}, {}, {}, {}, {}, {}, {}
-        self.parts, self.comps, self.mates, self.src, self.errors = {}, {}, {}, {}, []
+        self.parts, self.comps, self.mates, self.src, self.bars, self.errors = {}, {}, {}, {}, {}, []
 
     def copy(self):
         s = State()
-        for k in ("bodies", "frames", "sketches", "tools", "gone", "ext", "paths", "parts", "comps", "mates", "src"):
+        for k in ("bodies", "frames", "sketches", "tools", "gone", "ext", "paths", "parts", "comps", "mates", "src", "bars"):
             setattr(s, k, dict(getattr(self, k)))
         s.errors = list(self.errors)
         return s
@@ -1026,6 +1028,8 @@ MAKERS = {
     "curvepat": make_curvepat, "pointpat": make_pointpat,
     "patch": surfaces.make_patch, "offsurf": surfaces.make_offsurf, "knit": surfaces.make_knit, "trim": surfaces.make_trim, "thicken": surfaces.make_thicken,
     "smbase": sheet.make_base, "smflange": sheet.make_flange, "smflat": sheet.make_flat,
+    "member": members.make_member, "endcap": members.make_endcap, "gusset": members.make_gusset,
+    "splitface": lambda st, fid, p: prepare.make_splitface(st, fid, p, faces_by_body(st, p.get("refs") or [])),
     "component": assembly.make_component, "mate": assembly.make_mate,
 }
 

@@ -173,6 +173,7 @@ const SpaceTabs = () => {
 };
 
 export default function Workspace() {
+  const result = useStore((s) => !!s.sim.view);
   const mode = useStore((s) => s.mode);
   const vports = useStore((s) => s.vports);
   const space = useStore((s) => s.space);
@@ -196,7 +197,7 @@ export default function Workspace() {
             {vports === 2 && space === "model" && <div className="relative min-w-0 flex-1" data-testid="viewport-2"><Canvas2D /></div>}
           </div>
           <div className={`absolute inset-0 ${mode === "3d" ? "" : "invisible"}`}><Viewport3D /></div>
-          <div className="pointer-events-none absolute left-3 top-2 font-mono text-[10.5px] text-[#5E6877]" data-testid="viewport-label">
+          <div className={`pointer-events-none absolute left-3 top-2 font-mono text-[10.5px] text-[#5E6877] ${mode === "3d" && result ? "invisible" : ""}`} data-testid="viewport-label">
             [{mode === "2d" ? "Üst" : "Özel"}][{mode === "2d" ? "2B Tel Kafes" : "3B Model"}]
           </div>
           </div>

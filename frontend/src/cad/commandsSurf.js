@@ -54,7 +54,7 @@ register("SURFTRIM", function* () {
   if (!k) return;
   if (k.body === t.body && isSheet(t.body)) return log("Bir yüzey kendisiyle kırpılamaz", "err");
   addFeature("trim", { target: k.body, tool: t.ref, keep: k.p.map((v) => +v.toFixed(5)) }, freeName("Kırpma"));
-}, { alias: ["YUZEYKIRP", "TRIMSURFACE"], mode: "3d" });
+}, { alias: ["YUZEYKIRP", "TRIMSURFACE", "PROFILKIRP", "TRIMMEMBER"], mode: "3d" });
 register("SURFKNIT", function* () {
   const L = yield* pick("Dikilecek yüzeyleri seçin, sonra Enter", ["face"], { multi: true, fresh: true });
   if (!L) return;

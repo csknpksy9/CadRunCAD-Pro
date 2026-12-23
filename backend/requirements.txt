@@ -1,13 +1,15 @@
-cadquery==2.8.0
 cadquery-ocp==7.9.3.1.1
+cadquery==2.8.0
 cryptography==51.0.0
 ezdxf==1.4.5
 fastapi==0.110.1
+gmsh==4.15.2
 motor==3.7.1
+pyamg==5.4.1
 pdfminer.six==20260107
 PyJWT==2.15.1
-pytest==9.2.0
 pytest-xdist==3.8.0
+pytest==9.2.0
 python-dotenv==1.2.4
 python-multipart==0.0.34
 requests==2.34.2

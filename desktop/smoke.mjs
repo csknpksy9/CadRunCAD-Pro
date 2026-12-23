@@ -74,6 +74,24 @@ try {
   await cmd("REC", "200,0", "240,30", "EXTRUDE", "10");
   await until(async () => (await text(page)).includes("12000 mm³"), "sketch and extrusion");
   check(true, "a sketch on a plane extruded to 40×30×10 (12000 mm³)");
+  const sag = await page.evaluate(async () => {
+    const ask = async (path, body) => (await fetch(`/api/cae/${path}`, body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
+    const line = (id, x1, y1, x2, y2) => ({ id, t: "line", p1: [x1, y1], p2: [x2, y2] });
+    const features = [
+      { id: "s", type: "sketch", params: { plane: { std: "XY" }, curves: [line("a", 0, 0, 100, 0), line("b", 100, 0, 100, 10), line("c", 100, 10, 0, 10), line("d", 0, 10, 0, 0)] } },
+      { id: "e", type: "extrude", params: { sketch: "s", h: 10, op: "new" } }];
+    const face = (f) => [{ f, i: 0, n: 1 }];
+    const { job } = await ask("run", { features, study: { type: "static", bodies: { e: { E: 210000, nu: 0.3, rho: 7.85, sy: 250 } }, mesh: { level: "medium", curved: 1 },
+      fixtures: [{ id: "x", name: "x", kind: "fixed", refs: face("e/s/d") }], loads: [{ id: "y", name: "y", kind: "force", refs: face("e/s/b"), v: 100, how: "dir", dir: { axis: "Z" } }] } });
+    for (let i = 0; i < 240; i++) {
+      const j = await ask(`job/${job}`);
+      if (j.state === "done") return j.result.summary.disp;
+      if (j.state !== "waiting" && j.state !== "running") return j.text;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    return "no answer";
+  });
+  check(Math.abs(sag - 0.1905) < 0.004, `strength analysis of a cantilever, by hand 0.1905 mm: ${sag}`); // F l³ / 3 E I
   check(external.size === 0, `no outside connections (${[...external]})`);
   await cmd("2D", "EXPORTPDF");
   await until(async () => fs.readdirSync(out).some((f) => f.endsWith(".pdf")), "PDF file");

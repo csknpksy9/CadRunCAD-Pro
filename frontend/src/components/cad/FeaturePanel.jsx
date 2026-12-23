@@ -3,13 +3,15 @@ import { useState } from "react";
 import { useStore, getState, setState, setFeatures, commit, log, tab3d } from "@/cad/store";
 import { respond, fits, run } from "@/cad/engine";
 import { FEATURES, labelOf, paramsOf } from "@/cad/commands3d";
-import { MATERIALS, SOLID, isSolid, screwed } from "@/cad/featuredefs";
+import { SOLID, isSolid, screwed } from "@/cad/featuredefs";
+import { densityOf, materialNames } from "@/cad/materials";
 import { PLANES, dependents, evalFormula, isFormula, moveFeature, namesOf, needs, readValue, refName, removeFeature, sameRef } from "@/cad/solid";
 import { openSketch } from "@/cad/commandsSketch";
 import { dropPart, enterPart, insertPart, leavePart, paintPart, renamePart } from "@/cad/commandsAsm";
 import { everyFeature, isComponent, partColor } from "@/cad/parts";
 import { ONE } from "@/cad/mates";
 import { fmt } from "@/cad/geom";
+import { profName } from "@/cad/profiles";
 import { Icon } from "./Icon";
 import { NumIn, Row, inCls } from "./PanelBits";
 
@@ -21,6 +23,7 @@ const Value = ({ f, def }) => {
     return f.type === "hole" && (def.k === "size" || (def.k === "kind" && next.size)) ? screwed(next) : next;
   });
   const id = `feature-param-${def.k}`, prompt = useStore((s) => s.prompt), picking = useStore((s) => s.repickFor);
+  if (def.t === "prof") return <button data-testid={id} onClick={() => setState({ profFor: f.id, dialog: "profiles" })} className="w-full truncate rounded border border-[#5AB0FF]/50 px-2 py-0.5 text-left text-[11px] text-[#5AB0FF] hover:bg-[#5AB0FF]/15">{profName(v, doc)}</button>;
   if (def.t === "sel") return <select data-testid={id} value={v} onChange={(e) => set(e.target.value)} className={inCls}>{def.o.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>;
   if (def.t === "bool") return <input type="checkbox" data-testid={id} checked={!!v} onChange={(e) => set(e.target.checked ? 1 : 0)} />;
   if (def.t === "at") return <NumIn testid={id} value={+(f.params.m || ONE)[def.k].toFixed(4)} onChange={(raw) => { const x = +String(raw).replace(",", "."); if (raw === "" || isNaN(x)) return false; return void patch(f.id, (p) => ({ ...p, m: (p.m || ONE).map((q, i) => (i === def.k ? x : q)) })); }} />;
@@ -70,7 +73,7 @@ const wholeOf = (L) => {
 export const FeatureProps = ({ f }) => {
   const mats = useStore((s) => s.doc.mats), bodies = useStore((s) => s.bodies), owners = useStore((s) => s.owners), errors = useStore((s) => s.buildErrors), features = useStore((s) => s.doc.features);
   const mine = isComponent(f) ? bodies.filter((b) => b.id.split("/")[0] === f.id) : [], one = f.type !== "mate" && bodies.find((b) => b.id === (owners[f.id] || f.params.target || f.id));
-  const body = mine.length > 1 ? wholeOf(mine) : one, src = body?.src || body?.id, errs = errors.filter((x) => x.id === f.id), solid = isSolid(f);
+  const body = mine.length > 1 ? wholeOf(mine) : one, src = body?.src || body?.id, density = densityOf(getState().doc, mats?.[src]), errs = errors.filter((x) => x.id === f.id), solid = isSolid(f);
   const upd = (k, v) => patch(f.id, (p) => ({ ...p, [k]: isNaN(+v) || v === "" ? v : +v }));
   const sketch = f.type === "sketch" ? f : features.find((x) => x.id === (f.params.sketch || f.params.sketches?.[0]));
   return (
@@ -87,14 +90,15 @@ export const FeatureProps = ({ f }) => {
         {f.params.format && <Row k="Biçim">{f.params.format}{f.params.triangles ? ` · ${f.params.triangles} üçgen` : ""}</Row>}
         {paramsOf(f.type).map(([k, label, def]) => <Row key={k} k={label}><NumIn testid={`feature-param-${k}`} value={f.params[k] ?? def} onChange={(v) => upd(k, v)} /></Row>)}
       </>}
+      {f.type === "member" && <Row k="Parçalar"><span data-testid="member-sum">{(() => { const L = bodies.filter((b) => b.cut && (b.id === f.id || b.id.startsWith(`${f.id}.`))); return `${L.length} adet, toplam ${fmt(L.reduce((s, b) => s + b.cut.l, 0) / 1000, 3)} m`; })()}</span></Row>}
       {body && !["sketch", "plane", "helix"].includes(f.type) && (
         <div className="mt-1 border-t border-[#2B3240] pt-1" data-testid="body-info">
           <Row k="Hacim">{fmt(body.volume, 2)} mm³</Row>
           <Row k="Yüzey alanı">{fmt(body.area, 2)} mm²</Row>
           <Row k="Boyutlar">{fmt(body.bbox[3] - body.bbox[0], 2)} × {fmt(body.bbox[4] - body.bbox[1], 2)} × {fmt(body.bbox[5] - body.bbox[2], 2)}</Row>
           {body.cog && <Row k="Ağırlık merkezi">{body.cog.map((v) => fmt(v, 2)).join(", ")}</Row>}
-          {!body.many && <Row k="Malzeme"><select data-testid="body-material" value={mats?.[src] || ""} onChange={(e) => commit((d) => ({ ...d, mats: { ...d.mats, [src]: e.target.value } }))} className={inCls}><option value="">Seçilmedi</option>{Object.entries(MATERIALS).map(([k, v]) => <option key={k} value={k}>{k} ({v} g/cm³)</option>)}</select></Row>}
-          {MATERIALS[mats?.[src]] && <Row k="Kütle"><span data-testid="body-mass">{massText(body.volume * MATERIALS[mats[src]])}</span></Row>}
+          {!body.many && <Row k="Malzeme"><select data-testid="body-material" value={mats?.[src] || ""} onChange={(e) => commit((d) => ({ ...d, mats: { ...d.mats, [src]: e.target.value } }))} className={inCls}><option value="">Seçilmedi</option>{materialNames(getState().doc).map((k) => <option key={k} value={k}>{k} ({fmt(densityOf(getState().doc, k) || 0, 2)} g/cm³)</option>)}</select></Row>}
+          {density > 0 && <Row k="Kütle"><span data-testid="body-mass">{massText(body.volume * density)}</span></Row>}
           <Row k="Geometri">{body.solid ? "Katı (B-rep)" : "Yüzey/kabuk"}</Row>
         </div>
       )}
