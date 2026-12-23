@@ -5,7 +5,7 @@ import { commit, setState, useStore } from "@/cad/store";
 import { TYPES } from "@/cad/studies";
 import { activeStudy, addStudy } from "@/cad/commandsSim";
 import { MATERIALS } from "@/cad/featuredefs";
-import { PROPS, material, materialNames, readSn, setMaterial, snText } from "@/cad/materials";
+import { PROPS, curveText, material, materialNames, readCurve, readSn, setMaterial, snText } from "@/cad/materials";
 import { DLG, Head, MAIN } from "./DraftDialogs";
 import { Cell } from "./ParamDialog";
 import { Icon } from "./Icon";
@@ -49,6 +49,7 @@ export const MaterialDialog = () => {
           {own && <label className="grid grid-cols-[170px_1fr] items-center gap-2 text-[11.5px]"><span className="text-[#8C97A7]">Ad</span><Cell id="matprop-name" value={name} onChange={rename} /></label>}
           {PROPS.map(([k, l, u]) => <label key={k} className="grid grid-cols-[170px_1fr] items-center gap-2 text-[11.5px]"><span className="text-[#8C97A7]">{l}{u && ` (${u})`}</span><Cell id={`matprop-${k}`} value={m[k] ? String(m[k]) : ""} onChange={(v) => put(k, v)} /></label>)}
           <label className="grid grid-cols-[170px_1fr] items-center gap-2 text-[11.5px]"><span className="text-[#8C97A7]" title="Çevrim sayısı ve gerilme genliği çiftleri; tam değişken yük için">Yorulma eğrisi (çevrim MPa; …)</span><Cell id="matprop-sn" value={snText(m.sn)} onChange={(v) => { const sn = readSn(v); if (!sn) { setError("Örnek: 1000 324; 1e6 180 (çevrim artarken gerilme düşmeli)"); return true; } setError(null); commit((d) => setMaterial(d, name, { sn })); return false; }} /></label>
+          <label className="grid grid-cols-[170px_1fr] items-center gap-2 text-[11.5px]"><span className="text-[#8C97A7]" title="Kalıcı uzama (%) ve gerilme (MPa) çiftleri. Boşsa akmadan çekme dayanımına, kopma uzamasına kadar düz bir çizgi kullanılır">Akma eğrisi (% MPa; …)</span><Cell id="matprop-curve" value={curveText(m.curve)} onChange={(v) => { const curve = readCurve(v); if (!curve) { setError("Örnek: 0 235; 2 300; 15 360 (0 ile başlar, uzama artarken gerilme düşmez)"); return true; } setError(null); commit((d) => setMaterial(d, name, { curve })); return false; }} /></label>
           <label className="grid grid-cols-[170px_1fr] items-center gap-2 text-[11.5px]"><span className="text-[#8C97A7]">Gevrek (kırılır, akmaz)</span><input type="checkbox" className="justify-self-start" data-testid="matprop-brittle" checked={!!m.brittle} onChange={(e) => commit((d) => setMaterial(d, name, { brittle: e.target.checked ? 1 : 0 }))} /></label>
           {error && <p className="rounded bg-[#3A1518] px-2 py-1 text-[11px] text-[#FFB4B4]" data-testid="materials-error">{error}</p>}
           <div className="flex gap-3 pt-1 text-[11px] text-[#5AB0FF]"><button data-testid="mat-copy" onClick={copy} className="hover:text-[#00E5FF]">Kopyasından yeni malzeme</button>{(changed || (own && !used)) && <button data-testid="mat-back" onClick={back} className="hover:text-[#00E5FF]">{own ? "Bu malzemeyi sil" : "Hazır değerlere dön"}</button>}</div>

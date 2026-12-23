@@ -17,6 +17,7 @@ from simulate import num
 
 DAMP = -0.1
 MOST = 600  # steps
+SHOWN = ("vm", "s1", "s3", "strain", "fos", "peeq", "vmax")  # sent for every moment
 
 
 def still(X, u, w):
@@ -183,22 +184,24 @@ def run(case):
         extra = {"vmax": (np.repeat(most[..., None], 1, 2), "p")}
         if plastic:
             extra["peeq"] = (np.repeat(s[3][..., None], 1, 2), "p")
-        return case.strength(s[1], np.asarray(S, float), lam, mu, None, [], [], None, extra, main, (s[3] > 0).any(1) if plastic else None)
+        out = case.strength(still(X, s[1], weight), np.asarray(S, float), lam, mu, None, [], [], None, extra, main, (s[3] > 0).any(1) if plastic else None)
+        out["fields"] = {q: out["fields"][q] for q in SHOWN if q in out["fields"]}
+        return out
     for i, s in enumerate(keep):
         out = judged(s, False)
         frames.append({"value": s[0] * 1000, "disp": out["disp"], "fields": out["fields"]})
-        kept.append({"u": s[1], "fields": out["raw"]})
+        kept.append({"u": still(X, s[1], weight), "fields": out["raw"]})
         if s[0] == peak[0]:
             full = i
     out = judged(peak, True)
-    out.pop("raw")
+    out_peeq = out.pop("raw").get("peeq", np.zeros(1)).max()
     case.keep["frames"] = kept
     s = out["summary"]
     moved = [np.linalg.norm(still(X, q[1], weight), axis=1).max() for q in keep]
     back = float(((Mm @ v.ravel()).reshape(n, 3) @ d).sum() / total)
     s.update(disp=float(max(moved)), full=full, speed=speed / 1000, force=max(p for _, p in curve), touch=touched * 1000, back=-back / 1000, when=peak[0] * 1000, load=[0, 0, 0])
     if plastic:
-        s["peeq"], s["yielded"] = float(solid.p.max()), float((case.vol * (solid.p > 1e-6).mean(1)).sum() / case.vol.sum())
+        s["peeq"], s["yielded"] = float(out_peeq), float((case.vol * (solid.p > 1e-6).mean(1)).sum() / case.vol.sum())
     del s["reactions"]
     out["curve"] = {"x": [c[0] * 1000 for c in curve], "y": [c[1] for c in curve]}
     return {**out, "frames": frames, "notes": case.notes}

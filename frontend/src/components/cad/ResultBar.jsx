@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useStore } from "@/cad/store";
 import { run } from "@/cad/engine";
 import { closeResult, isStale, setSim, setView } from "@/cad/commandsSim";
-import { FIELDS, LOW_IS_BAD, at, autoScale, dispOf, fieldsOf, frameName, ramp, scaleOf, show, shown } from "@/cad/results";
+import { FIELDS, LOW_IS_BAD, at, autoScale, dispOf, fieldsOf, follows, frameName, ramp, scaleOf, show, shown } from "@/cad/results";
 import { download } from "@/cad/io";
 import { NumIn } from "./PanelBits";
 import { Icon } from "./Icon";
@@ -33,13 +33,18 @@ const Legend = ({ r, v }) => {
 
 const W = 330, H = 150, PAD = { l: 44, r: 12, t: 8, b: 22 };
 const steps = (lo, hi, n) => { const raw = (hi - lo) / n || 1, e = 10 ** Math.floor(Math.log10(raw)), s = [1, 2, 5, 10].find((k) => k * e >= raw) * e, out = []; for (let v = Math.ceil(lo / s) * s; v <= hi + s * 1e-6; v += s) out.push(+v.toPrecision(8)); return out; };
+const CURVES = {
+  thermal: { title: "Sıcaklık (°C), zamana (s) göre", x: "s", y: "°C", head: ["Süre (s)", "En yüksek (°C)", "En düşük (°C)"] },
+  harmonic: { title: "En büyük yer değiştirme (mm), frekansa (Hz) göre", x: "Hz", y: "mm", head: ["Frekans (Hz)", "En büyük yer değiştirme (mm)"] },
+  drop: { title: "Çarpma kuvveti (N), zamana (ms) göre", x: "ms", y: "N", head: ["Süre (ms)", "Kuvvet (N)"] },
+};
 const Curve = ({ r, name }) => {
-  const [i, setI] = useState(null), { x, y, y2 } = r.curve, heat = r.type === "thermal", all = y2 ? [...y, ...y2] : y, lo = heat ? Math.min(...all) : 0, hi = Math.max(...all), sx = (v) => PAD.l + ((v - x[0]) / (x[x.length - 1] - x[0] || 1)) * (W - PAD.l - PAD.r), sy = (v) => H - PAD.b - ((v - lo) / (hi - lo || 1)) * (H - PAD.t - PAD.b), path = (L) => L.map((v, k) => `${k ? "L" : "M"}${sx(x[k]).toFixed(1)},${sy(v).toFixed(1)}`).join("");
+  const [i, setI] = useState(null), { x, y, y2 } = r.curve, heat = r.type === "thermal", T = CURVES[r.type], all = y2 ? [...y, ...y2] : y, lo = heat ? Math.min(...all) : 0, hi = Math.max(...all), sx = (v) => PAD.l + ((v - x[0]) / (x[x.length - 1] - x[0] || 1)) * (W - PAD.l - PAD.r), sy = (v) => H - PAD.b - ((v - lo) / (hi - lo || 1)) * (H - PAD.t - PAD.b), path = (L) => L.map((v, k) => `${k ? "L" : "M"}${sx(x[k]).toFixed(1)},${sy(v).toFixed(1)}`).join("");
   const near = (e) => { const b = e.currentTarget.getBoundingClientRect(), t = ((e.clientX - b.left) / b.width) * W; let k = 0; x.forEach((v, j) => { if (Math.abs(sx(v) - t) < Math.abs(sx(x[k]) - t)) k = j; }); setI(k); };
-  const peak = y.indexOf(Math.max(...y)), k = i ?? (heat ? x.length - 1 : peak), head = heat ? ["Süre (s)", "En yüksek (°C)", "En düşük (°C)"] : ["Frekans (Hz)", "En büyük yer değiştirme (mm)"];
+  const peak = y.indexOf(Math.max(...y)), k = i ?? (heat ? x.length - 1 : peak), head = T.head;
   return (
     <div className="absolute bottom-8 right-3 rounded border border-[#2B3240] bg-[#171B23]/95 px-2 pb-1 pt-1.5 text-[11px] text-[#C9D1D9]" data-testid="result-curve">
-      <div className="flex items-center justify-between gap-3 px-1"><span className="font-semibold text-[#E6EDF3]">{heat ? "Sıcaklık (°C), zamana (s) göre" : "En büyük yer değiştirme (mm), frekansa (Hz) göre"}</span><button title="Sayıları tablo olarak indir (CSV)" data-testid="curve-csv" onClick={() => download(`\ufeff${[head, ...x.map((v, j) => [v, y[j], ...(y2 ? [y2[j]] : [])])].map((q) => q.join(";").replace(/\./g, ",")).join("\r\n")}`, `${name}.csv`, "text/csv")} className="hover:text-[#00E5FF]"><Icon name="Download" size={13} /></button></div>
+      <div className="flex items-center justify-between gap-3 px-1"><span className="font-semibold text-[#E6EDF3]">{T.title}</span><button title="Sayıları tablo olarak indir (CSV)" data-testid="curve-csv" onClick={() => download(`\ufeff${[head, ...x.map((v, j) => [v, y[j], ...(y2 ? [y2[j]] : [])])].map((q) => q.join(";").replace(/\./g, ",")).join("\r\n")}`, `${name}.csv`, "text/csv")} className="hover:text-[#00E5FF]"><Icon name="Download" size={13} /></button></div>
       <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} onMouseMove={near} onMouseLeave={() => setI(null)}>
         {steps(lo, hi, 4).map((v) => <g key={v}><line x1={PAD.l} x2={W - PAD.r} y1={sy(v)} y2={sy(v)} stroke="#2B3240" /><text x={PAD.l - 5} y={sy(v) + 3} textAnchor="end" fontSize="9.5" fill="#8C97A7">{show(v, 3)}</text></g>)}
         {steps(x[0], x[x.length - 1], 5).map((v) => <text key={v} x={sx(v)} y={H - 7} textAnchor="middle" fontSize="9.5" fill="#8C97A7">{show(v, 3)}</text>)}
@@ -48,7 +53,7 @@ const Curve = ({ r, name }) => {
         <line x1={sx(x[k])} x2={sx(x[k])} y1={PAD.t} y2={H - PAD.b} stroke="#8C97A7" strokeDasharray="3 3" />
         {[y, y2].map((L, j) => L && <circle key={j} cx={sx(x[k])} cy={sy(L[k])} r="4" fill={j || !heat ? "#3987e5" : "#d95926"} stroke="#171B23" strokeWidth="2" />)}
       </svg>
-      <div className="flex gap-3 px-1 pb-1 font-mono" data-testid="curve-read"><span>{show(x[k])} {heat ? "s" : "Hz"}</span>{heat ? <><span className="flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-[#d95926]" />en yüksek {show(y[k])}</span><span className="flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-[#3987e5]" />en düşük {show(y2[k])}</span></> : <span>{show(y[k])} mm</span>}</div>
+      <div className="flex gap-3 px-1 pb-1 font-mono" data-testid="curve-read"><span>{show(x[k])} {T.x}</span>{heat ? <><span className="flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-[#d95926]" />en yüksek {show(y[k])}</span><span className="flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-[#3987e5]" />en düşük {show(y2[k])}</span></> : <span>{show(y[k])} {T.y}</span>}</div>
     </div>
   );
 };
@@ -63,7 +68,7 @@ export const ResultBar = () => {
       <div className="absolute left-3 top-2 flex max-w-[calc(100%-130px)] flex-wrap items-center gap-1.5 rounded border border-[#2B3240] bg-[#171B23]/95 px-2 py-1 text-[11px] text-[#C9D1D9]" data-testid="result-bar">
         <span className="max-w-[150px] truncate font-semibold text-[#00E5FF]">{study?.name || "Sonuç"}{r.type === "mesh" ? ": ağ" : ""}</span>
         {keys.length > 0 && <select data-testid="result-field" className={SEL} value={v.key} onChange={(e) => setView({ key: e.target.value, lo: null, hi: null })}>{keys.map((k) => <option key={k} value={k}>{FIELDS[k][0]}</option>)}</select>}
-        {r.frames.length > 0 && <select data-testid="result-frame" className={SEL} value={v.frame} onChange={(e) => setView({ frame: +e.target.value, scale: null, anim: r.type === "thermal" ? false : v.anim })}>{r.frames.map((f, i) => <option key={i} value={i}>{frameName(r.type, f, i)}</option>)}</select>}
+        {r.frames.length > 0 && <select data-testid="result-frame" className={SEL} value={v.frame} onChange={(e) => setView({ frame: +e.target.value, scale: null, anim: follows(r) ? false : v.anim })}>{r.frames.map((f, i) => <option key={i} value={i}>{frameName(r.type, f, i)}</option>)}</select>}
         {u && <span className="flex items-center gap-1" title="Yer değiştirme görünsün diye kaç kat büyütülüyor. 1: gerçek, 0: kapalı"><span className="text-[#8C97A7]">Büyütme</span><span className="w-[58px]"><NumIn testid="result-scale" value={show(v.scale ?? auto, 3)} onChange={(t) => { const x = num(t); if (x == null || x < 0) return false; setView({ scale: x }); return undefined; }} /></span>{v.scale != null && <button title="Kendiliğinden" onClick={() => setView({ scale: null })} className="text-[#8C97A7] hover:text-[#00E5FF]"><Icon name="RotateCcw" size={12} /></button>}</span>}
         {(u || r.frames.length > 1) && <Btn id="result-anim" on={v.anim} icon={v.anim ? "Pause" : "Play"} title="Canlandır" onClick={() => setView({ anim: !v.anim })} />}
         <Btn id="result-mesh" on={v.mesh} icon="Grid3x3" title="Ağ çizgileri" onClick={() => setView({ mesh: !v.mesh })} />

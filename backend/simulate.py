@@ -456,6 +456,13 @@ class Case:
             at[self.mesh.T[:, i]] = E
         return np.minimum(at[pairs[:, 0]], at[pairs[:, 6]])
 
+    def sides(self, pairs):
+        """A number for the two bodies on the sides of each pair of triangles."""
+        at = np.zeros(len(self.mesh.X), int)
+        for i in range(10):
+            at[self.mesh.T[:, i]] = self.mesh.body
+        return at[pairs[:, 0]] * len(self.mats) + at[pairs[:, 6]]
+
     def bent(self, pat, data, pairs, which, f, heat, Q, held, val, lam, mu, soft, springs, holds, where):
         """Strength where the answer does not grow in a straight line with the load: yielding, large movements, friction."""
         m, o = self.mesh, self.opts
@@ -495,14 +502,16 @@ class Case:
         s = out["summary"]
         s["full"], s["reached"], s["share"] = top, stop is None, float(R[top]["share"])
         if plastic:
-            s["peeq"] = float(R[top]["p"].max())
+            s["peeq"] = float(out["raw"]["peeq"].max())
             s["yielded"] = float((self.vol * (R[top]["p"] > 1e-6).mean(1)).sum() / self.vol.sum())
             if R[-1]["share"] == 0:
                 s["left"] = float(np.linalg.norm(R[-1]["u"], axis=1).max())
         if touch:
             p, t, slip = R[top]["touch"]
             a = touch.area
-            s["pressed"], s["rubbed"] = float((p * a).sum()), float(np.linalg.norm(t, axis=2).ravel() @ a.ravel())
+            s["pressed"] = float((p * a).sum())
+            sides, pull = self.sides(pairs), np.einsum("tqi,tq->ti", t, a)  # the resultant between each two bodies
+            s["rubbed"] = float(sum(np.linalg.norm(pull[sides == q].sum(0)) for q in np.unique(sides)))
             if self.rub.any():
                 self.notes.append("Temas yüzeyleri Coulomb sürtünmesiyle ve küçük kaymalı hesaplandı")
             else:
@@ -615,9 +624,15 @@ class Case:
             fields[k] = v[node] if how == "n" else np.maximum(fem.smooth(T, v, self.vol, m.body, n)[2][:, 0], 0)
             if k == "peeq":
                 fields["strain"] = fields["strain"] + fields[k]
+        most = vm
+        if "vmax" in fields:  # over a time: what counts is the worst moment of each point
+            most = fields["vmax"] = np.maximum(fields["vmax"], vm)
+            breaks = np.array([bool(q.get("brittle")) for q in self.mats])[body]
+            can = np.array([num(q, "su" if "peeq" in extra else "sy") for q in self.mats])[body]
+            fos = fields["fos"] = np.where(breaks, fos, np.where(can > 0, np.minimum(can / np.maximum(most, 1e-12), 1e6), np.nan))
         if self.temp is not None:
             fields["temp"] = self.temp[node]
-        top = int(np.argmax(vm))
+        top = int(np.argmax(most))
         spot = X[node[top]]
         fixed = [N for it, N, _ in where if it.get("kind") in ("fixed", "disp", "hinge")]
         near = fixed and np.linalg.norm(X[np.concatenate(fixed)] - spot, axis=1).min() < 1.5 * m.info["size"]
@@ -630,8 +645,8 @@ class Case:
         bodies = []
         for i, b in enumerate(self.model.ids):
             at = body == i
-            bodies.append({"id": b, "vm": float(vm[at].max()), "fos": None if np.isnan(fos[at]).all() else float(np.nanmin(fos[at])), "disp": float(np.linalg.norm(u[node[at]], axis=1).max())})
-        out["summary"] = {**self.facts(), "vm": float(vm[top]), "vm_at": spot.round(4).tolist(), "disp": float(np.linalg.norm(u, axis=1).max()), "fos": None if np.isnan(fos).all() else float(np.nanmin(fos)), "error": error,
+            bodies.append({"id": b, "vm": float(most[at].max()), "fos": None if np.isnan(fos[at]).all() else float(np.nanmin(fos[at])), "disp": float(np.linalg.norm(u[node[at]], axis=1).max())})
+        out["summary"] = {**self.facts(), "vm": float(most[top]), "vm_at": spot.round(4).tolist(), "disp": float(np.linalg.norm(u, axis=1).max()), "fos": None if np.isnan(fos).all() else float(np.nanmin(fos)), "error": error,
                           "reactions": reactions, "load": load, "energy": float(own.sum() / 2), "bodies": bodies}
         self.last = (table, vals, vm, pr, fos)
         if extra is not None:

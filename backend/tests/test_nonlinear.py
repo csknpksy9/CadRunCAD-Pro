@@ -3,7 +3,7 @@ import math
 
 import numpy as np
 import pytest
-from test_simulate import E, END, FAR, FREE_TO_THIN, LOW, PI, RHO, STEEL, TOP, F, bar, beam_hz, circle, hold, load, rect, run, sketch
+from test_simulate import E, END, FAR, FREE_TO_THIN, LOW, PI, RHO, STEEL, TOP, F, bar, beam_hz, circle, hold, load, rect, run, sketch, values
 
 COARSE = {"level": "coarse"}
 YIELDS = {**STEEL, "el": 10}
@@ -96,7 +96,9 @@ def test_bar_against_a_wall():
 def test_drop_height_gives_the_speed():
     out, _ = run(bar(30, 20, 10), {"type": "drop", "opts": {"way": "-z", "how": "height", "height": 1000}, "mesh": COARSE})
     assert out["summary"]["speed"] == pytest.approx(math.sqrt(2 * 9.81), rel=1e-6)
-    assert 0 < out["summary"]["back"] <= out["summary"]["speed"]
+    s = out["summary"]
+    assert 0 < s["back"] <= s["speed"]
+    assert s["fos"] == pytest.approx(250 / s["vm"], rel=1e-6) and max(np.nanmax(values(f, "vm")) for f in out["frames"]) <= s["vm"] * 1.001
 
 
 def test_bar_against_a_wall_yields():

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { commit, getState, log, setState, useStore } from "@/cad/store";
 import { run } from "@/cad/engine";
 import { evalFormula, isFormula, namesOf, readValue, refName } from "@/cad/solid";
-import { FIXES, LEVELS, LOADS, OPTS, PAIR, TYPES, bodiesIn, defOf, loadFits, missing, patchStudy, studiesOf } from "@/cad/studies";
+import { FIXES, LEVELS, LOADS, OPTS, PAIR, TYPES, bodiesIn, canEnter, defOf, heldBy, loadFits, missing, patchStudy, studiesOf } from "@/cad/studies";
 import { activeStudy, dropItem, dropStudy, isStale, meshOf, openResult, setItem, setSim, stopRun } from "@/cad/commandsSim";
 import { materialNames } from "@/cad/materials";
 import { headline, itemText } from "@/cad/simreport";
@@ -90,13 +90,14 @@ const Adders = ({ kinds, defs, id }) => (
 const Outcome = ({ s }) => {
   const got = useStore((q) => q.sim.results[s.id]), net = useStore((q) => q.sim.results[meshOf(s.id)]), old = useStore((q) => isStale(q, s)), bodies = useStore((q) => q.bodies), view = useStore((q) => q.sim.view);
   if (!got || view?.id === meshOf(s.id)) return net ? <Part id="out" title="Ağ" extra={got && <button data-testid="sim-back" className={`${LINK} font-normal`} onClick={() => openResult(s.id)}>Sonuca dön</button>}><Facts r={net.r} />{view?.id !== meshOf(s.id) && <button className={`${LINK} px-3`} onClick={() => openResult(meshOf(s.id))}>Ağı göster</button>}</Part> : null;
-  const { r } = got, q = r.summary, bad = q.fos != null && q.fos < 1;
+  const { r } = got, q = r.summary, bad = (q.fos != null && q.fos < 1) || q.reached === false;
+  const verdict = q.reached === false ? "Bu yükün tamamını taşıyamıyor." : bad ? "Malzeme bu yükte dayanım sınırını aşıyor." : q.peeq > 0 ? "Kopmuyor, ama malzeme akıyor ve şekli kalıcı olarak bozuluyor." : q.fos < 1.5 ? "Dayanıyor, ama emniyet payı 1,5'in altında." : "En yüksek gerilme dayanım sınırının altında.";
   return (
     <Part id="out" title="Sonuç" extra={<span className="flex gap-2 font-normal">{view?.id !== s.id && <button data-testid="sim-open" className={LINK} onClick={() => openResult(s.id)}>Göster</button>}<button data-testid="sim-report" className={LINK} onClick={() => run("SIMREPORT")}>Rapor</button></span>}>
       <div className={old ? "opacity-60" : ""} data-testid="sim-outcome">
         {old && <p className="mx-3 mb-1 rounded bg-[#FFB300]/10 px-2 py-1 text-[11px] text-[#FFD27A]" data-testid="sim-stale">Model veya analiz değişti; bu sonuç eski duruma ait.</p>}
         {headline(r).map(([l, v, u]) => <Wide key={l} k={l}><span className="font-mono">{v}</span> {u}</Wide>)}
-        {q.fos != null && <p className={`mx-3 my-1 rounded px-2 py-1 text-[11px] ${bad ? "bg-[#FF6B6B]/10 text-[#FF8A8A]" : q.fos < 1.5 ? "bg-[#FFB300]/10 text-[#FFD27A]" : "bg-[#30D158]/10 text-[#7EE2A0]"}`} data-testid="sim-verdict">{bad ? "Malzeme bu yükte dayanım sınırını aşıyor." : q.fos < 1.5 ? "Dayanıyor, ama emniyet payı 1,5'in altında." : "En yüksek gerilme dayanım sınırının altında."}</p>}
+        {q.fos != null && <p className={`mx-3 my-1 rounded px-2 py-1 text-[11px] ${bad ? "bg-[#FF6B6B]/10 text-[#FF8A8A]" : q.fos < 1.5 || q.peeq > 0 ? "bg-[#FFB300]/10 text-[#FFD27A]" : "bg-[#30D158]/10 text-[#7EE2A0]"}`} data-testid="sim-verdict">{verdict}</p>}
         {r.type === "modal" && r.frames.map((f, i) => <button key={i} data-testid={`sim-mode-${i}`} onClick={() => openResult(s.id, { frame: i, anim: true })} className="flex w-full justify-between px-3 py-[2px] text-[11.5px] hover:bg-[#232936]"><span>{i + 1}. biçim</span><span className="font-mono">{show(f.value)} Hz</span></button>)}
         {r.type === "buckling" && r.frames.map((f, i) => <button key={i} onClick={() => openResult(s.id, { frame: i, anim: true })} className="flex w-full justify-between px-3 py-[2px] text-[11.5px] hover:bg-[#232936]"><span>{i + 1}. biçim</span><span className="font-mono">yükün {show(f.value)} katı</span></button>)}
         {q.bodies?.length > 1 && q.bodies.map((b) => <Wide key={b.id} k={bodies.find((x) => x.id === b.id)?.name || b.id}><span className="font-mono">{show(b.vm)} MPa{b.fos != null ? ` · ${shown("fos", b.fos)}` : ""}</span></Wide>)}
@@ -114,7 +115,7 @@ const Facts = ({ r }) => <><Wide k="Eleman / düğüm"><span className="font-mon
 export const StudyPanel = () => {
   const doc = useStore((s) => s.doc), bodies = useStore((s) => s.bodies), s = useStore(activeStudy), jobs = useStore((q) => q.sim.jobs), failed = useStore((q) => q.sim.failed), L = studiesOf(doc);
   if (!s) return <div className="px-3 py-2 text-[11px] text-[#8C97A7]" data-testid="sim-empty">Henüz analiz yok. <button data-testid="sim-new" onClick={() => run("SIMNEW")} className="text-[#5AB0FF] hover:text-[#00E5FF]">Yeni analiz aç</button></div>;
-  const set = (p) => commit((d) => patchStudy(d, s.id, (q) => ({ ...q, ...p }))), mesh = (p) => set({ mesh: { ...s.mesh, ...p } }), job = jobs[s.id], solids = bodies.filter((b) => b.solid), here = bodiesIn(doc, bodies, s), need = missing(doc, bodies, s), names = materialNames(doc);
+  const set = (p) => commit((d) => patchStudy(d, s.id, (q) => ({ ...q, ...p }))), mesh = (p) => set({ mesh: { ...s.mesh, ...p } }), job = jobs[s.id], solids = bodies.filter((b) => canEnter(s, b)), here = bodiesIn(doc, bodies, s), need = missing(doc, bodies, s), names = materialNames(doc);
   const give = (list, m) => commit((d) => ({ ...d, mats: { ...d.mats, ...Object.fromEntries(list.map((b) => [b.src || b.id, m])) } }));
   return (
     <div data-testid="study-panel">
@@ -148,10 +149,11 @@ export const StudyPanel = () => {
           </div>
         ); })}
       </Part>
-      {s.type !== "thermal" && <Part id="fix" title="Mesnetler" n={s.fixtures.length || null} extra={<Adders id="fix" defs={FIXES} kinds={Object.keys(FIXES)} />}><Items s={s} list="fixtures" /></Part>}
-      <Part id="loads" title={s.type === "thermal" ? "Isı" : s.type === "modal" ? "Eklenen kütleler" : "Yükler"} n={s.loads.filter((q) => loadFits(s.type, q.kind)).length || null} extra={<Adders id="load" defs={LOADS} kinds={s.type === "modal" ? ["mass"] : Object.keys(LOADS).filter((k) => loadFits(s.type, k))} />}><Items s={s} list="loads" /></Part>
-      {(solids.length > 1 || s.pairs.length > 0) && <Part id="contact" title="Parçalar arası" n={s.pairs.length || null} extra={<button data-testid="sim-add-pair" className={`${LINK} font-normal`} onClick={() => run("SIMCONTACT")}>Yüz seç</button>}>
+      {heldBy(s.type) && <Part id="fix" title="Mesnetler" n={s.fixtures.length || null} extra={<Adders id="fix" defs={FIXES} kinds={Object.keys(FIXES)} />}><Items s={s} list="fixtures" /></Part>}
+      {s.type !== "drop" && <Part id="loads" title={s.type === "thermal" ? "Isı" : s.type === "modal" ? "Eklenen kütleler" : "Yükler"} n={s.loads.filter((q) => loadFits(s.type, q.kind)).length || null} extra={<Adders id="load" defs={LOADS} kinds={s.type === "modal" ? ["mass"] : Object.keys(LOADS).filter((k) => loadFits(s.type, k))} />}><Items s={s} list="loads" /></Part>}
+      {(solids.length > 1 || s.pairs.length > 0) && s.type !== "drop" && !s.opts.shell && <Part id="contact" title="Parçalar arası" n={s.pairs.length || null} extra={<button data-testid="sim-add-pair" className={`${LINK} font-normal`} onClick={() => run("SIMCONTACT")}>Yüz seç</button>}>
         <Row k="Değen yüzler"><select data-testid="sim-contact" value={s.contact} onChange={(e) => set({ contact: e.target.value })} className={inCls}>{PAIR.params[1].o.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Row>
+        {s.contact === "contact" && s.type === "static" && <Row k="Sürtünme katsayısı"><Num id="sim-mu" v={s.mu ?? 0} onSet={(x) => set({ mu: x })} /></Row>}
         <Items s={s} list="pairs" />
       </Part>}
       <Part id="mesh" title="Ağ" extra={<button data-testid="sim-add-refine" className={`${LINK} font-normal`} onClick={() => run("SIMREFINE")}>Yerel ağ</button>}>
@@ -162,7 +164,7 @@ export const StudyPanel = () => {
         ); })}
         <Row k="Eğri elemanlar"><input type="checkbox" data-testid="sim-curved" checked={!!(s.mesh.curved ?? 1)} onChange={(e) => mesh({ curved: e.target.checked ? 1 : 0 })} /></Row>
       </Part>
-      <Part id="opts" title="Seçenekler" open={!["static", "modal"].includes(s.type)}>
+      <Part id="opts" title="Seçenekler">
         {OPTS[s.type].filter((d) => !d.when || d.when(s.opts)).map((d) => <Row key={d.k} k={d.l}><Field s={s} it={{ ...s.opts, id: "opts" }} def={d} id={`sim-opt-${d.k}`} set={(p) => set({ opts: { ...s.opts, ...p } })} /></Row>)}
       </Part>
     </div>
