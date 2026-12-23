@@ -5,6 +5,7 @@ A part becomes the parts of its STEP file. An assembly file says which part file
 were never saved as files of their own inside the assembly; all other part files have to come along with it."""
 import io
 import json
+import logging
 import os
 import shutil
 import subprocess
@@ -17,10 +18,12 @@ import cadquery as cq
 from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.ShapeFix import ShapeFix_Shape
 
+import catproduct
 import exchange
+import native_mend
 
 PARTS = ("sldprt", "catpart", "prt", "ipt", "par", "psm", "3dm", "x_t", "x_b", "xmt_txt", "xmt_bin", "sat", "sab")
-ASSEMBLIES = ("sldasm", "iam", "asm")
+ASSEMBLIES = ("sldasm", "iam", "asm", "catproduct")
 EXT = PARTS + ASSEMBLIES
 MAY_HOLD_PARTS = ASSEMBLIES + ("prt",)  # NX calls its parts and its assemblies the same
 RENAMED = {"xmt_txt": "x_t", "xmt_bin": "x_b"}
@@ -96,7 +99,7 @@ def _store(folder, name, data):
 
 
 def _step(path, name):
-    """→ (STEP bytes, whether something of the shape was left out)"""
+    """→ (STEP bytes, whether something of the shape was left out, what cadmpeg reports)"""
     out, report = path + ".stp", path + ".json"
     r = _run("convert", path, "-o", out, "--reject-empty", "--report", report)
     if r.returncode or not os.path.exists(out):
@@ -107,7 +110,7 @@ def _step(path, name):
             # it says of every part of newer SolidWorks versions that a graphics body was left out, also where there is none
             and l["code"].get("kind", "").startswith(("geometry", "topology")) and "mesh-body" not in str(l["code"])]
     with open(out, "rb") as fh:
-        return fh.read(), bool(lost)
+        return fh.read(), bool(lost or native_mend.omitted(rep)), rep
 
 
 class Reader:
@@ -120,7 +123,7 @@ class Reader:
                 for n, d in inside(data):
                     self.files.setdefault(n.lower(), (n, d))
         self.asm = exchange.Assembly("")
-        self.trees, self.parts, self.used = {}, {}, set()
+        self.trees, self.parts, self.used, self.said, self.guessed = {}, {}, set(), {}, {}
         self.missing, self.unread, self.partial, self.open, self.configs = set(), set(), set(), set(), {}
 
     # ---------- part files ----------
@@ -132,16 +135,30 @@ class Reader:
         self.used.add(key)
         self.parts[key] = None
         self.asm.fmt = ext_of(name).upper()
-        step, lost = _step(_store(self.folder, name, data), name)
+        path = _store(self.folder, name, data)
+        step, lost, rep = _step(path, name)
         got = exchange.import_assembly(step, "stp")
+        shapes, whole = [], True
+        bodies = exchange.flattened(got)
+        for b in bodies:
+            s, sound = checked(b["brep"])
+            whole = whole and sound
+            shapes.append((b["name"], s))
+        if ext_of(name) in ("prt", "catpart") and (not whole or native_mend.omitted(rep)):
+            try:
+                better = _mended(self.said.pop(key, None) or _geometry(path), [cq.Shape.importBrep(io.BytesIO(b["brep"].encode())) for b in bodies], rep)
+            except Exception:  # what the file says may not fit together; then the part stays as it was
+                logging.getLogger(__name__).exception("mending %s", ext_of(name))
+                better = None
+            if better:
+                shape, all_there, guessed = better
+                if guessed:
+                    self.guessed[name] = guessed
+                shapes, whole, lost = [(None, x.wrapped) for x in native_mend.pieces(shape)], _whole(shape), lost and not all_there
         if lost:
             self.partial.add(name)
-        shapes = []
-        for b in exchange.flattened(got):
-            s, whole = checked(b["brep"])
-            if not whole:
-                self.open.add(name)
-            shapes.append((b["name"], s))
+        if not whole:
+            self.open.add(name)
         colors = {p.get("color") for p in got["parts"].values()} - {None}
         feats = []
         for n, s in shapes:
@@ -159,10 +176,16 @@ class Reader:
             path = _store(self.folder, name, data)
             out = path + ".cadir.json"
             self.trees[key] = None
+            if ext_of(name) == "catproduct":
+                self.trees[key] = _catia(catproduct.read(data))
+                return self.trees[key]
             r = _run("dump", path, "-o", out)
             if r.returncode == 0 and os.path.exists(out):
                 with open(out, encoding="utf-8") as fh:
-                    model = json.load(fh).get("model") or {}
+                    whole = json.load(fh)
+                model = whole.get("model") or {}
+                if ext_of(name) == "prt":  # an NX file may be a part or an assembly; reading a part's shape needs the rest of this
+                    self.said[key] = whole.get("geometry") or {}
                 os.remove(out)
                 defs, occs = ({x["id"]: x for x in model.get(k) or []} for k in ("product_definitions", "occurrences"))
                 root = next((d for d in defs.values() if d["storage"]["kind"] == "file" and d.get("occurrences")), None)
@@ -174,11 +197,18 @@ class Reader:
         """The file name a definition stands for, and its key among the files that came along"""
         doc = definition["storage"]
         path = doc.get("path") or doc.get("document", {}).get("path")
-        names = [base(path)] if path else [n for n in (definition.get("source_name"), definition.get("label"), occ.get("name")) if n]
+        names = [base(path)] if path else [n for n in (definition.get("source_name"), definition.get("label"), occ.get("name"), *definition.get("also", [])) if n]
         for n in names:
-            for k in (n.lower(), f"{n.lower()}.prt"):
+            for k in (n.lower(), *(f"{n.lower()}.{x}" for x in ("prt", "catpart", "catproduct"))):
                 if k in self.files:
                     return self.files[k][0], k
+        # Pack and Go gives the copies of library parts their configuration's name too: "M12x40_<configuration>.sldprt"
+        for n in names:
+            near = [k for k in self.files if ext_of(k) == ext_of(n) and k.startswith(stem(n).lower() + "_")]
+            if len(near) > 1 and doc.get("object"):
+                near = [k for k in near if doc["object"].lower() in k]
+            if len(near) == 1:
+                return self.files[near[0]][0], near[0]
         return names[0] if names else "?", None
 
     def named(self, key):
@@ -235,7 +265,7 @@ class Reader:
     def notes(self):
         def some(names):
             names = sorted(names)
-            return ", ".join(names[:5]) + (f" ve {len(names) - 5} dosya daha" if len(names) > 5 else "")
+            return ", ".join(names[:8]) + (f" ve {len(names) - 8} dosya daha" if len(names) > 8 else "")
         out = []
         if self.missing:
             out.append(f"{len(self.missing)} parçanın dosyası verilmedi: {some(self.missing)}. Montajla parça dosyalarını birlikte seçin ya da hepsini bir ZIP'e koyun")
@@ -243,6 +273,8 @@ class Reader:
             out.append(f"{len(self.unread)} parça okunamadı: {some(self.unread)}")
         if self.partial:
             out.append(f"Bazı yüzeyler eksik olabilir: {some(self.partial)}")
+        for name, n in sorted(self.guessed.items()):
+            out.append(f"{name}: dosyada okunamayan {n} yüzey, çevresindeki kenarlardan hesaplandı. Ölçü almadan önce kontrol edin")
         if self.open:
             out.append(f"Kapalı bir katı olarak okunamadı: {some(self.open)}")
         several = [f for f, c in self.configs.items() if len(c) > 1]
@@ -251,11 +283,51 @@ class Reader:
         return out
 
 
+def _catia(placed):
+    """What a CATProduct says in the form cadmpeg gives other assemblies"""
+    if not placed:
+        return None
+    ids = {n: f"part{i}" for i, n in enumerate(dict.fromkeys(p for p, _, _ in placed))}
+    # one of two names is the part's: CATIA writes the part number, and people often name the instance after the file
+    defs = {k: {"id": k, "storage": {"kind": "external"}, "source_name": f"{n}.CATPart", "label": n,
+                "also": [own for p, own, _ in placed if p == n]} for n, k in ids.items()}
+    occs = {f"o{i}": {"id": f"o{i}", "prototype": ids[p], "name": own, "transform": [m[k:k + 4] for k in (0, 4, 8)]} for i, (p, own, m) in enumerate(placed)}
+    return {"root": {"id": "root", "occurrences": list(occs)}, "defs": defs, "occs": occs}
+
+
 def matrix(t):
     """cadmpeg's placement as our 3x4 matrix, row by row, in mm"""
     if t is None:
         return exchange.IDENTITY
     return [float(v) for row in t for v in row]
+
+
+def _geometry(path):
+    """The shape in cadmpeg's own format"""
+    out = path + ".cadir.json"
+    if _run("dump", path, "-o", out).returncode or not os.path.exists(out):
+        return None
+    with open(out, encoding="utf-8") as fh:
+        geometry = json.load(fh).get("geometry")
+    os.remove(out)
+    return geometry
+
+
+def _mended(geometry, before, rep):
+    """The part with the surfaces that did not get into the STEP file → (shape, whether all of it is there, how many
+    surfaces were worked out from the ones around them), or None where that brings nothing"""
+    if not geometry:
+        return None
+    shape, missing, guessed = native_mend.mend(cq.Compound.makeCompound(before), geometry, rep)
+    left = sum(n for why, n in missing.items() if not why.startswith("written"))
+    if left >= len(native_mend.omitted(rep)) and not _whole(shape):
+        return None
+    return shape, not left, guessed
+
+
+def _whole(c):
+    solids = c.Solids()
+    return bool(solids) and len(c.Faces()) == sum(len(x.Faces()) for x in solids) and c.isValid() and all(x.Volume() > 0 for x in solids)
 
 
 def checked(brep):
@@ -267,8 +339,7 @@ def checked(brep):
         if exchange.has_faces(fix.Shape()):
             s = fix.Shape()
     c = cq.Shape.cast(s)
-    solids = c.Solids()
-    return s, bool(solids) and len(c.Faces()) == sum(len(x.Faces()) for x in solids) and BRepCheck_Analyzer(s).IsValid() and all(x.Volume() > 0 for x in solids)
+    return s, _whole(c)
 
 
 def read(files):

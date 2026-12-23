@@ -38,14 +38,16 @@ pyinstaller desktop/opencad.spec      # sonuç: dist/OpenCAD Pro
 | --- | --- | --- |
 | 2B | OCAD, DWG, DXF, DWT, DWS, yedekler (BAK, SV$), PDF, AI (PDF uyumlu), SVG, PLT/HPGL, nokta listesi (CSV, TXT, XYZ), PNG/JPG/BMP/GIF/WebP | OCAD, DWG ve DWT (2000-2018), DXF (R12-2018), PDF, SVG, PLT, PNG |
 | 3B | STEP (parça ve montaj), IGES, BREP, FreeCAD (FCStd) | STEP, IGES, BREP |
-| Başka programların 3B dosyaları | SolidWorks (SLDPRT, SLDASM), CATIA V5 (CATPart), NX (PRT), Parasolid (X_T, X_B), Inventor, Solid Edge, Rhino, ACIS | |
+| Başka programların 3B dosyaları | SolidWorks (SLDPRT, SLDASM), CATIA V5 (CATPart, CATProduct), NX (PRT), Parasolid (X_T, X_B), Inventor, Solid Edge, Rhino, ACIS | |
 | Üçgen ağ | STL, 3MF, OBJ, PLY, GLTF/GLB, AMF, DAE, FBX, 3DS, WRL, VTK, OFF | STL, 3MF, OBJ, PLY, GLB |
 
 Başka programların dosyaları üreticilerin yayımlamadığı biçimlerdir; [cadmpeg](https://crates.io/crates/cadmpeg) ile okunur ve her dosya açılmayabilir. Ölçülü katılar gelir, komut geçmişi (ağaç) gelmez.
 
-- Gerçek bir SolidWorks montajıyla denendi. NX ve Parasolid yalnız üretilmiş deneme dosyalarıyla, CATIA yalnız tek yüzeylik örneklerle denendi. Inventor, Solid Edge, Rhino ve ACIS denenmedi.
+- Gerçek dosyalarla denenenler: üç SolidWorks montajı, iki NX parçası, iki CATIA parçası ve bir CATIA montajı. Parasolid yalnız üretilmiş deneme dosyalarıyla denendi. Inventor, Solid Edge, Rhino ve ACIS denenmedi.
+- Okuyucunun eksik bıraktığı yüzeyleri `backend/native_mend.py` tamamlar. Yalnız çevresinden hesaplanan yüzey varsa program bunu açılışta söyler.
+- CATIA montajının (CATProduct) düzeni tek bir örnekten çözüldü; başka sürümlerin montajları açılmayabilir. O zaman STEP olarak alınmalıdır.
 - Montajın parçaları ayrı dosyalardaysa montajla birlikte seçilmeli ya da hepsi bir ZIP'e konmalıdır.
-- Açılmayanlar: CATIA montajı (CATProduct) ve çizimleri, SolidWorks çizimi (SLDDRW), eski NX biçimleri. Bunlar STEP, DWG ya da DXF olarak alınmalıdır.
+- Açılmayanlar: CATIA çizimleri (CATDrawing), SolidWorks çizimi (SLDDRW), eski NX biçimleri. Bunlar STEP, DWG ya da DXF olarak alınmalıdır.
 
 ## Analiz
 

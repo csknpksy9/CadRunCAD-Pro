@@ -7,9 +7,10 @@ import pytest
 import requests
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import catproduct as catproduct_reader  # noqa: E402
 import exchange  # noqa: E402
 import native_cad  # noqa: E402
-from native_files import IDENTITY, nx_assembly, sldasm  # noqa: E402
+from native_files import IDENTITY, catproduct, nx_assembly, sldasm  # noqa: E402
 from test_exchange import API, box_of, shapes  # noqa: E402
 
 pytestmark = pytest.mark.skipif(not native_cad.program(), reason="cadmpeg is not installed")
@@ -65,9 +66,38 @@ def test_nx_assembly():
     assert len(r["parts"]) == 1
 
 
+def test_names_that_pack_and_go_gives_library_parts():
+    asm = sldasm({7: "C:\\is\\M12x40.SLDPRT", 8: "C:\\is\\Pim.SLDPRT"}, [("M12x40", 7, IDENTITY, ""), ("Pim", 8, IDENTITY, "")])
+    r = native_cad.read([("Montaj.SLDASM", asm), ("M12x40_B18.3.1M - 12 x 1.75 x 40.sldprt", data("plaka.sldprt")), ("pim.sldprt", data("pim.sldprt"))])
+    assert r["notes"] == [] and len(r["used"]) == 3 and len(r["components"]) == 2
+
+
+STRAIGHT, QUARTER = (1, 0, 0, 0, 1, 0, 0, 0, 1), (0, 1, 0, -1, 0, 0, 0, 0, 1)
+PRODUCT = catproduct([("Govde", "1", STRAIGHT, (0, 0, 0)), ("Pim", "vida", QUARTER, (12.5, -3.25, 40)), ("Pim", "vida.2", STRAIGHT, (100, 0, 0))])
+
+
+def test_catia_assembly_places():
+    assert catproduct_reader.read(PRODUCT) == [("Govde", "1", [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]), ("Pim", "vida", [0, -1, 0, 12.5, 1, 0, 0, -3.25, 0, 0, 1, 40]),
+                                               ("Pim", "vida.2", [1, 0, 0, 100, 0, 1, 0, 0, 0, 0, 1, 0])]
+    assert catproduct_reader.read(b"V5_CFV2\0" + bytes(500)) is None
+    assert catproduct_reader.read(PRODUCT.replace(b"\xe9\xe8\xe8\xe8\xe8\xe7", b"\xe7\xe8\xe8\xe8\xe8\xe7")) is None  # no turn at all
+
+
+@pytest.mark.parametrize("name", ["Pim.CATPart", "vida.2.CATPart"])
+def test_catia_assembly(name, monkeypatch):
+    """The parts are found by part number or by the name they have in the assembly"""
+    read = []
+    monkeypatch.setattr(native_cad.Reader, "part", lambda self, key: read.append(key) or self.used.add(key) or self.asm.part("Pim", []))
+    r = native_cad.read([("montaj.CATProduct", PRODUCT), (name, b"")])
+    assert [c["name"] for c in r["components"]] == ["vida", "vida.2"] and set(read) == {name.lower()}
+    assert "Govde.CATPart" in r["notes"][0]
+
+
 def test_unreadable():
     with pytest.raises(ValueError, match="STEP"):
         native_cad.read([("a.sldprt", b"not a part")])
+    with pytest.raises(ValueError, match="STEP"):
+        native_cad.read([("a.CATProduct", b"not an assembly")])
 
 
 def test_api():
