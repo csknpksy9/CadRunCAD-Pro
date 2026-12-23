@@ -40,13 +40,13 @@ jobs:
         timeout-minutes: 8
         shell: pwsh
         run: |
-          $setup = (Get-ChildItem dist\OpenCAD-Pro-Kurulum-*.exe).FullName
+          $setup = (Get-ChildItem dist\YontuCAD-Kurulum-*.exe).FullName
           Start-Process $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/DIR=$env:RUNNER_TEMP\app" -Wait
           cd desktop; npm install --no-save --no-package-lock puppeteer-core@24
-          node smoke.mjs "$env:RUNNER_TEMP\app\OpenCAD Pro.exe" ..\smoke
-          if ($LASTEXITCODE) { Get-Content "$env:LOCALAPPDATA\OpenCAD Pro\opencad.log"; exit 1 }
+          node smoke.mjs "$env:RUNNER_TEMP\app\YontuCAD.exe" ..\smoke
+          if ($LASTEXITCODE) { Get-Content "$env:LOCALAPPDATA\YontuCAD\yontucad.log"; exit 1 }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: smoke, path: smoke, if-no-files-found: ignore }
       - uses: actions/upload-artifact@v4
-        with: { name: OpenCAD-Pro-Windows, path: dist/OpenCAD-Pro-Kurulum-*.exe, compression-level: 0 }
+        with: { name: YontuCAD-Windows, path: dist/YontuCAD-Kurulum-*.exe, compression-level: 0 }

@@ -1,4 +1,4 @@
-"""OpenCAD Pro desktop program: the web interface and its local engine in one native window."""
+"""YontuCAD desktop program: the web interface and its local engine in one native window."""
 import base64
 import logging
 import os
@@ -22,7 +22,12 @@ def data_dir() -> Path:
         base = Path.home() / "Library" / "Application Support"
     else:
         base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
-    d = base / "OpenCAD Pro"
+    d, before = base / "YontuCAD", base / "OpenCAD Pro"
+    if before.exists() and not d.exists():  # the name until December 2026: its open drawing and settings come along
+        try:
+            before.rename(d)
+        except OSError:  # an old window is still open
+            return before
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -72,7 +77,7 @@ class Api:
 def main():
     data = data_dir()
     if sys.stdout is None or sys.stderr is None:  # windowed programs have no console
-        sys.stdout = sys.stderr = open(data / "opencad.log", "w", encoding="utf-8", buffering=1)
+        sys.stdout = sys.stderr = open(data / "yontucad.log", "w", encoding="utf-8", buffering=1)
 
     sock = listen()
     url = f"http://127.0.0.1:{sock.getsockname()[1]}"
@@ -96,7 +101,7 @@ def main():
     debug_port = os.environ.get("OPENCAD_DEBUG_PORT")
     if debug_port:
         webview.settings["REMOTE_DEBUGGING_PORT"] = int(debug_port)
-    webview.create_window("OpenCAD Pro", url, js_api=Api(sys.argv[1:]), width=1440, height=900, min_size=(1000, 640), maximized=not debug_port, background_color="#0B0D10")
+    webview.create_window("YontuCAD", url, js_api=Api(sys.argv[1:]), width=1440, height=900, min_size=(1000, 640), maximized=not debug_port, background_color="#0B0D10")
     webview.start(private_mode=False, storage_path=str(data / "web"))
     # The window is gone. Leave at once: a slow shutdown would keep the port, and a quick restart would then
     # open on another address where the autosaved drawing is not found.

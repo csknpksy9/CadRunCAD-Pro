@@ -156,7 +156,7 @@ export async function saveDrawing(doc, fmt, version) {
   const dwg = fmt === "dwg" || fmt === "dwt";
   let name = `${safe(doc.name)}.${fmt}`;
   const notes = [], drawing = name;
-  if (fmt === "ocad") { if (await download(JSON.stringify({ app: "OpenCAD Pro", version: 1, ...pack(doc) }), name, "application/json")) log(`${name} kaydedildi`, "result"); return; }
+  if (fmt === "ocad") { if (await download(JSON.stringify({ app: "YontuCAD", version: 1, ...pack(doc) }), name, "application/json")) log(`${name} kaydedildi`, "result"); return; }
   setState({ building: true });
   try {
     const pics = await picturesOf(pack(doc)), r = await axios.post(`${API}/dxf/export`, { ...exportDoc(doc, pics), version }, { responseType: "arraybuffer" });
@@ -198,7 +198,7 @@ export async function readImage(file) {
 }
 
 export function projectData() {
-  return { app: "OpenCAD Pro", version: 1, ...pack(getState().doc) };
+  return { app: "YontuCAD", version: 1, ...pack(getState().doc) };
 }
 
 // The drawing as bare lines in mm, for plotters

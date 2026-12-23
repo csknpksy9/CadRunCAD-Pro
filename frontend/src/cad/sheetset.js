@@ -80,7 +80,7 @@ export function openSheet(p) {
   goSpace({ kind: "layout", id: p.layout });
   setState({ zoomFit2d: Date.now() });
 }
-export function saveSet() { const s = getState().sheetset; return download(JSON.stringify({ app: "OpenCAD Pro", kind: "sheetset", version: 1, ...s }), `${s.name.replace(/[^\wğüşöçıİĞÜŞÖÇ -]/g, "") || "set"}.ocset`, "application/json"); }
+export function saveSet() { const s = getState().sheetset; return download(JSON.stringify({ app: "YontuCAD", kind: "sheetset", version: 1, ...s }), `${s.name.replace(/[^\wğüşöçıİĞÜŞÖÇ -]/g, "") || "set"}.ocset`, "application/json"); }
 export async function openSet() {
   const f = await pickFile(".ocset");
   if (!f) return;

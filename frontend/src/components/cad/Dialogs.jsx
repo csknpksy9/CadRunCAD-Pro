@@ -320,7 +320,7 @@ const HelpDialog = () => (
 );
 const AboutDialog = () => (
   <DialogContent className={`${DLG} max-w-[480px]`} data-testid="about-modal">
-    <DialogHeader><DialogTitle className="text-[14px] text-white">OpenCAD Pro</DialogTitle><DialogDescription className="text-[11px] text-[#8C97A7]">Web CAD Studio · OpenCASCADE B-rep çekirdeği</DialogDescription></DialogHeader>
+    <DialogHeader><DialogTitle className="text-[14px] text-white">YontuCAD</DialogTitle><DialogDescription className="text-[11px] text-[#8C97A7]">Web CAD Studio · OpenCASCADE B-rep çekirdeği</DialogDescription></DialogHeader>
     <p className="text-[12px] leading-relaxed text-[#C9D1D9]">2B çizim tarayıcıda, 3B katı modelleme OpenCASCADE ile sunucuda yapılır. STEP çıktısı gerçek B-rep geometri içerir. Native masaüstü sürümünün kaynağı <a href="/native" className="text-[#00E5FF] underline">/native</a> sayfasındadır. Özgür yazılımdır; GNU GPL sürüm 3 veya sonrası ile dağıtılır.</p>
   </DialogContent>
 );

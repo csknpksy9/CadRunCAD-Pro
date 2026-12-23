@@ -3,7 +3,7 @@ name = "opencad-dwg"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "DWG to DXF and DXF to DWG conversion for OpenCAD Pro, compiled to WebAssembly"
+description = "DWG to DXF and DXF to DWG conversion for YontuCAD, compiled to WebAssembly"
 
 [lib]
 crate-type = ["cdylib", "rlib"]

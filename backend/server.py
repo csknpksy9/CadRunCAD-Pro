@@ -69,7 +69,7 @@ class Project(BaseModel):
 
 @api_router.get("/")
 async def root():
-    return {"message": "OpenCAD Pro API"}
+    return {"message": "YontuCAD API"}
 
 
 @api_router.post("/cad/build")

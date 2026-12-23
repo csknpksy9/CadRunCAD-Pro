@@ -419,7 +419,7 @@ def write_mesh(bodies, fmt):
 
 
 def _obj(meshes):
-    out, base = ["# OpenCAD Pro, mm"], 1
+    out, base = ["# YontuCAD, mm"], 1
     for name, pts, tris in meshes:
         out.append("o " + str(name).replace("\n", " "))
         out += ["v %.10g %.10g %.10g" % p for p in pts]
@@ -431,7 +431,7 @@ def _obj(meshes):
 def _ply(meshes):
     nv, nf = sum(len(m[1]) for m in meshes), sum(len(m[2]) for m in meshes)
     out = io.BytesIO()
-    out.write(f"ply\nformat binary_little_endian 1.0\ncomment OpenCAD Pro, mm\nelement vertex {nv}\nproperty float x\nproperty float y\nproperty float z\nelement face {nf}\nproperty list uchar int vertex_indices\nend_header\n".encode())
+    out.write(f"ply\nformat binary_little_endian 1.0\ncomment YontuCAD, mm\nelement vertex {nv}\nproperty float x\nproperty float y\nproperty float z\nelement face {nf}\nproperty list uchar int vertex_indices\nend_header\n".encode())
     for _, pts, _t in meshes:
         for p in pts:
             out.write(struct.pack("<3f", *p))
@@ -483,8 +483,8 @@ def _glb(meshes):
         gm.append({"name": str(name), "primitives": [{"attributes": {"POSITION": pos, "NORMAL": nor}, "material": 0}]})
         nodes.append({"name": str(name), "mesh": len(gm) - 1})
     h = math.sqrt(0.5)
-    nodes.append({"name": "OpenCAD", "children": list(range(len(gm))), "rotation": [-h, 0, 0, h], "scale": [0.001] * 3})
-    doc = {"asset": {"version": "2.0", "generator": "OpenCAD Pro"}, "scene": 0, "scenes": [{"nodes": [len(nodes) - 1]}], "nodes": nodes, "meshes": gm,
+    nodes.append({"name": "YontuCAD", "children": list(range(len(gm))), "rotation": [-h, 0, 0, h], "scale": [0.001] * 3})
+    doc = {"asset": {"version": "2.0", "generator": "YontuCAD"}, "scene": 0, "scenes": [{"nodes": [len(nodes) - 1]}], "nodes": nodes, "meshes": gm,
            "materials": [{"pbrMetallicRoughness": {"baseColorFactor": [0.6, 0.66, 0.74, 1], "metallicFactor": 0.2, "roughnessFactor": 0.6}}],
            "accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": len(buf)}]}
     j = json.dumps(doc, separators=(",", ":")).encode()

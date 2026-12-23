@@ -9,7 +9,7 @@
 #include <QVBoxLayout>
 
 MainWindow::MainWindow() {
-    setWindowTitle("OpenCAD Pro Native");
+    setWindowTitle("YontuCAD Native");
     auto* central = new QWidget(this);
     auto* lay = new QVBoxLayout(central);
     lay->setContentsMargins(0, 0, 0, 0);
