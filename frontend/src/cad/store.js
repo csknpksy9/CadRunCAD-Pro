@@ -49,7 +49,8 @@ let state = {
   dialog: null,
   visual: "shadedEdges",
   viewReq: null,
-  dirty: false,
+  dirty: false, file: null, // unsaved changes; where the drawing is on the disk (desktop program)
+  leaving: null, left: [], // the question before closing; unsaved work of earlier sessions
   vports: 1, space: "model", lwDisplay: false,
   tabs: [{ id: "t1", name: "Çizim1" }], activeTab: "t1",
 };
@@ -59,8 +60,12 @@ const subs = new Set();
 
 let quiet = false;
 export const getState = () => state;
+const spot = (d) => d.space && `${d.space.kind}:${d.space.id || d.space.name}:${d.space.vp || ""}`;
 export function setState(patch) {
-  state = { ...state, ...(typeof patch === "function" ? patch(state) : patch) };
+  const was = state, p = typeof patch === "function" ? patch(state) : patch;
+  state = { ...state, ...p };
+  // every change of the drawing is unsaved work, unless the caller knows better; looking at another space of it is none
+  if (p.doc && p.doc !== was.doc && !("dirty" in p) && spot(p.doc) === spot(was.doc)) state.dirty = true;
   if (state.mode === "3d" && state.doc.space) state = { ...state, doc: enter(state.doc, null), selection: [] }; // solids are built from the model
   const looks = [state.doc.styles, state.doc.dimstyles, state.doc.settings]; // sizes of texts and dimensions depend on these
   if (looks.some((x, i) => x !== look[i])) { look = looks; gctx.look = (gctx.look || 0) + 1; }
@@ -131,7 +136,7 @@ export const setFeatures = (fn) => commit((d) => ({ ...d, features: fn(d.feature
 // Belonging to a sheet set is not part of the history
 const back = (d) => (state.doc.sid && d.sid !== state.doc.sid ? { ...d, sid: state.doc.sid } : d);
 // Stepping back over the start of a sketch leads back to the model
-const step = (doc) => setState((s) => ({ doc, selection: [], ...(s.doc.space?.kind === "sketch" && !doc.space ? { mode: "3d", ribbon: "3b", ghost: null } : {}) }));
+const step = (doc) => setState((s) => ({ doc, dirty: true, selection: [], ...(s.doc.space?.kind === "sketch" && !doc.space ? { mode: "3d", ribbon: "3b", ghost: null } : {}) }));
 export function undo() {
   if (!past.length) return false;
   future.push(state.doc);
@@ -144,9 +149,9 @@ export function redo() {
   step(back(future.pop()));
   return true;
 }
-export function resetDoc(doc) {
+export function resetDoc(doc, { dirty = false, file = null } = {}) {
   past.length = 0; future.length = 0;
-  setState({ doc: { ...newDoc(), ...doc }, selection: [], selectedFeature: null, selectedBody: null, pick3d: [], edit3d: null, ghost: null, dirty: false, opened: uid("d"), sim: { ...state.sim, active: null, item: null, view: null, probes: [], cut: null } });
+  setState({ doc: { ...newDoc(), ...doc }, selection: [], selectedFeature: null, selectedBody: null, pick3d: [], edit3d: null, ghost: null, dirty, file, opened: uid("d"), sim: { ...state.sim, active: null, item: null, view: null, probes: [], cut: null } });
 }
 
 export function log(t, k = "info") {
@@ -193,12 +198,20 @@ export function expandGroups(ids) {
 const parked = {};
 export function switchTab(id) {
   if (id === state.activeTab) return;
-  parked[state.activeTab] = { doc: state.doc, past: [...past], future: [...future] };
+  parked[state.activeTab] = { doc: state.doc, dirty: state.dirty, file: state.file, past: [...past], future: [...future] };
   const p = parked[id] || { doc: newDoc(), past: [], future: [] };
   past.length = 0; future.length = 0; past.push(...p.past); future.push(...p.future);
-  setState({ doc: p.doc, activeTab: id, selection: [], pick3d: [], selectedFeature: null, ghost: null, tabs: state.tabs.map((t) => (t.id === state.activeTab ? { ...t, name: state.doc.name } : t)), zoomFit2d: Date.now(), opened: id, sim: { ...state.sim, active: null, item: null, view: null, probes: [], cut: null } });
+  setState({ doc: p.doc, dirty: !!p.dirty, file: p.file || null, activeTab: id, selection: [], pick3d: [], selectedFeature: null, ghost: null, tabs: state.tabs.map((t) => (t.id === state.activeTab ? { ...t, name: state.doc.name } : t)), zoomFit2d: Date.now(), opened: id, sim: { ...state.sim, active: null, item: null, view: null, probes: [], cut: null } });
 }
 export const tabDoc = (id) => (id === state.activeTab ? state.doc : parked[id]?.doc);
+export const tabDirty = (id) => (id === state.activeTab ? state.dirty : !!parked[id]?.dirty);
+// Nothing was drawn, opened or saved in the open tab
+export const untouched = () => !state.dirty && !state.file && !state.doc.cloudId && !state.doc.features.length && !state.doc.entities.some((e) => !e.auto) && !state.doc.model?.length && !state.doc.layouts?.some((l) => l.entities?.some((e) => !e.auto));
+// The drawing of a tab was written to a file; what was changed while it was being written stays unsaved
+export function saved(id, doc, { file = null, name = doc.name } = {}) {
+  if (id !== state.activeTab) { const p = parked[id]; if (p) Object.assign(p, { file, dirty: p.dirty && p.doc !== doc, doc: { ...p.doc, name } }); setState({ tabs: state.tabs.map((t) => (t.id === id ? { ...t, name } : t)) }); return; }
+  setState({ file, dirty: state.dirty && state.doc !== doc, doc: name === state.doc.name ? state.doc : { ...state.doc, name } });
+}
 export function newTab() {
   const id = `t${Date.now().toString(36)}`, n = state.tabs.length + 1;
   setState({ tabs: [...state.tabs, { id, name: `Çizim${n}` }] });

@@ -1,9 +1,10 @@
 // Application-level commands (file, view, settings) and the background 3D rebuild loop.
 import axios from "axios";
 import { register, run } from "./engine";
-import { getState, setState, subscribe, log, resetDoc, newDoc, runtime, newTab, selectable, layerOf } from "./store";
-import { API, exportSolid, exportDXF, exportDWG, openFiles, pickFiles, saveDrawing, savePLT, download, projectData, saveCloud } from "./io";
+import { getState, setState, subscribe, log, selectable, layerOf } from "./store";
+import { API, exportSolid, exportDXF, exportDWG, openFiles, pickFiles, pickOpen, saveDrawing, savePLT, saveProject } from "./io";
 import { IMPORT_ACCEPT } from "./formats";
+import { closeDoc, save, startNew } from "./session";
 import { followModel, linked as follows, payload } from "./solid";
 import { modelEnts } from "./spaces";
 import "./commands2d";
@@ -38,15 +39,16 @@ import "./commandsView";
 
 const toggle = (k, label) => () => { setState((s) => ({ [k]: !s[k] })); log(`<${label} ${getState()[k] ? "açık" : "kapalı"}>`); };
 
-register("NEW", () => {
-  if (getState().dirty && !window.confirm("Kaydedilmemiş değişiklikler kaybolacak. Devam edilsin mi?")) return;
-  resetDoc(newDoc());
-  log("Yeni çizim oluşturuldu");
-}, { alias: ["YENI", "QNEW"] });
+register("NEW", () => setState({ dialog: "start" }), { alias: ["YENI", "QNEW", "START"] });
+[["NEWPARTDOC", "part", "YENIPARCADOSYASI"], ["NEWASMDOC", "asm", "YENIMONTAJ"], ["NEWDRAWINGDOC", "sheet", "YENIRESIM"], ["NEW2DDOC", "flat", "YENICIZIM"]].forEach(([n, kind, a]) => register(n, () => startNew(kind), { alias: [a] }));
+register("CLOSE", () => closeDoc(), { alias: ["KAPAT"] });
 register("OPEN", async () => {
   // a drawing may be chosen together with the files of its pictures
-  const F = await pickFiles(IMPORT_ACCEPT);
-  return F.length ? openFiles(F, true) : undefined;
+  let F;
+  try { F = await pickOpen(); } catch (e) { return log(`Dosya açılamadı: ${e.message}`, "err"); }
+  if (!F.length) return undefined;
+  if (getState().dialog === "start") setState({ dialog: null });
+  return openFiles(F, true);
 }, { alias: ["AC"] });
 register("IMPORT", async () => { const F = await pickFiles(IMPORT_ACCEPT); return F.length ? openFiles(F, false) : undefined; }, { alias: ["IMP", "ICEAKTAR", "PDFIMPORT"] });
 register("EXPORT", () => setState({ dialog: "export" }), { alias: ["EXP", "DISAAKTAR"] });
@@ -60,19 +62,8 @@ export async function saveAs(fmt, version) {
   if (fmt === "plt") return savePLT(doc);
   return ["dwg", "dwt", "dxf"].includes(fmt) ? saveDrawing(doc, fmt, version) : exportSolid(fmt);
 }
-register("SAVEAS", async () => {
-  const d = getState().doc;
-  if (!(await download(JSON.stringify(projectData()), `${d.name}.ocad`, "application/json"))) return;
-  if (getState().doc === d) setState({ dirty: false });
-  log(`${d.name}.ocad kaydedildi`, "result");
-}, { alias: ["FARKLIKAYDET"] });
-register("QSAVE", async () => {
-  if (!runtime.signedIn) {
-    log(runtime.authEnabled ? "Buluta kaydetmek için Google ile giriş yapın. Dosya olarak indiriliyor..." : "Çizim dosya olarak kaydediliyor...", runtime.authEnabled ? "warn" : "info");
-    return run("SAVEAS");
-  }
-  try { await saveCloud(); } catch (e) { log(`Kaydetme hatası: ${e.response?.data?.detail || e.message}`, "err"); }
-}, { alias: ["SAVE", "KAYDET"] });
+register("SAVEAS", () => { saveProject(true); }, { alias: ["FARKLIKAYDET"] });
+register("QSAVE", () => { save(); }, { alias: ["SAVE", "KAYDET"] });
 register("PROJECTS", () => setState({ dialog: "projects" }), { alias: ["PROJELERIM", "MYPROJECTS"] });
 register("EXPORTSTEP", () => exportSolid("step"), { alias: ["STEPOUT", "STEP", "STP"] });
 register("EXPORTSTL", () => exportSolid("stl"), { alias: ["STLOUT", "STL"] });
@@ -81,7 +72,7 @@ register("EXPORTIGES", () => exportSolid("iges"), { alias: ["IGESOUT", "IGES"] }
 register("EXPORTPLT", () => savePLT(getState().doc), { alias: ["PLTOUT", "HPGLOUT"] });
 register("EXPORTDWG", () => exportDWG(), { alias: ["DWGOUT", "SAVEDWG", "DWG"] });
 register("EXPORTDXF", () => exportDXF(), { alias: ["DXFOUT", "DXF", "SAVEDXF"] });
-register("NEWTAB", () => newTab(), { alias: ["YENISEKME"] });
+register("NEWTAB", () => startNew("flat"), { alias: ["YENISEKME"] });
 register("LAYER", () => setState({ dialog: "layers" }), { alias: ["LA", "KATMAN"] });
 register("HELP", () => setState({ dialog: "help" }), { alias: ["?", "YARDIM"] });
 register("ABOUT", () => setState({ dialog: "about" }), {});

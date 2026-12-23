@@ -7,12 +7,13 @@ import { outOfSpace, pack, everyEnt } from "./spaces";
 import { payload } from "./solid";
 import { stepExtras } from "./stepfile";
 import { uid } from "./geom";
-import { extOf, isNative, isPicture, kindOf, mayHoldParts, refusal } from "./formats";
+import { IMPORT_ACCEPT, extOf, isNative, isPicture, kindOf, mayHoldParts, refusal } from "./formats";
 import { loadMesh } from "./meshfiles";
-import { getState, setState, log, setFeatures, resetDoc, newDoc, commit, runtime, newTab } from "./store";
+import { getState, setState, log, setFeatures, resetDoc, newDoc, commit, runtime, newTab, saved, untouched } from "./store";
 
 export const API = `${process.env.REACT_APP_BACKEND_URL || ""}/api`;
 
+const baseOf = (n) => n.split(/[\\/]/).pop(), stem = (n) => n.replace(/\.[^.]+$/, "");
 const toBase64 = (blob) => new Promise((res, rej) => {
   const r = new FileReader();
   r.onload = () => res(r.result.slice(r.result.indexOf(",") + 1));
@@ -21,7 +22,7 @@ const toBase64 = (blob) => new Promise((res, rej) => {
 });
 
 // Saves a file: the browser's download, or the system "save as" dialog in the desktop program.
-// Resolves to false when the user cancels or the file cannot be written.
+// Resolves to false when the user cancels or the file cannot be written, and to its path in the desktop program.
 export async function download(data, name, type = "application/octet-stream") {
   const blob = data instanceof Blob ? data : new Blob([data], { type });
   const desktop = window.pywebview?.api;
@@ -29,7 +30,7 @@ export async function download(data, name, type = "application/octet-stream") {
     const r = await desktop.save_file(name, await toBase64(blob));
     if (r.error) log(`Dosya kaydedilemedi: ${r.error}`, "err");
     else if (!r.path) log("Kaydetme iptal edildi", "warn");
-    return !!r.path;
+    return r.path || false;
   }
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -37,6 +38,33 @@ export async function download(data, name, type = "application/octet-stream") {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
   return true;
 }
+
+// Saves the drawing as the program's own file: again in its place where it has one, or where the user says.
+export async function saveProject(elsewhere = false) {
+  const { doc, file, activeTab } = getState(), text = JSON.stringify(projectData());
+  let path = false;
+  if (file && !elsewhere) {
+    const r = await window.pywebview.api.save_to(file, await toBase64(new Blob([text])));
+    if (r.path) path = r.path; else log(`${baseOf(file)} yerine kaydedilemedi (${r.error}). Başka bir yer seçin.`, "err");
+  }
+  path = path || (await download(text, `${doc.name.replace(/[\\/:*?"<>|]/g, "_")}.ocad`, "application/json"));
+  if (!path) return false;
+  const own = typeof path === "string", name = own ? baseOf(path) : `${doc.name}.ocad`;
+  saved(activeTab, doc, own ? { file: path, name: stem(name) } : {});
+  log(`${own ? path : name} kaydedildi`, "result");
+  return true;
+}
+
+// Files for OPEN. The desktop program tells where they are, so that they can be saved there again.
+export async function pickOpen() {
+  const desktop = window.pywebview?.api;
+  return desktop ? fetchGiven(await desktop.open_files(IMPORT_ACCEPT.split(",").map((e) => e.slice(1)))) : pickFiles(IMPORT_ACCEPT);
+}
+export const fetchGiven = (list) => Promise.all(list.map(async ({ name, path, url }) => {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${name} okunamadı`);
+  return Object.assign(new File([await r.blob()], name), { path });
+}));
 
 export function pickFile(accept) {
   return new Promise((res) => {
@@ -59,7 +87,6 @@ export function pickFiles(accept) {
 // ---------- pictures: DWG and DXF only name the files of their pictures, so the files travel beside the drawing in a ZIP ----------
 const zipper = () => import("three/examples/jsm/libs/fflate.module.js");
 const TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", bmp: "image/bmp", webp: "image/webp", svg: "image/svg+xml" };
-const baseOf = (n) => n.split(/[\\/]/).pop();
 // The files inside a ZIP, and all other files as they are
 async function unpack(files) {
   const out = [];
@@ -239,7 +266,8 @@ function bringOwn(p) {
   if (p.pmi) log(`${p.pmi.length} ölçü, tolerans ve referans okundu`, "result");
 }
 
-const mayLeave = () => !getState().dirty || window.confirm("Kaydedilmemiş değişiklikler kaybolacak. Dosya açılsın mı?");
+// An opened file never takes the place of another drawing
+const ownTab = () => { if (!untouched()) newTab(); };
 
 export async function importFile(file, open = false, beside = []) {
   if (!file) return;
@@ -251,8 +279,8 @@ export async function importFile(file, open = false, beside = []) {
     if (kind === "brep") {
       log(`${file.name} okunuyor...`);
       const parts = isNative(file.name) ? beside.filter((f) => isNative(f.name)) : [];
-      const got = await readSolid(file, parts), d = getState().doc;
-      if (open && (d.entities.length || d.features.length)) { newTab(); log("Önceki çizim öbür sekmede duruyor"); }
+      const got = await readSolid(file, parts);
+      if (open) { ownTab(); if (untouched()) setState((s) => ({ doc: { ...s.doc, name: got.name || base, startAs: undefined }, dirty: false })); }
       if (got.one) { addFeature("imported", got.one, got.name || base); bringOwn(got.own); }
       else { const { addAssembly } = await import("./commandsAsm"); addAssembly(got, got.name || base); }
       if (got.notes.length) log(got.notes.join(", "), "warn");
@@ -265,10 +293,9 @@ export async function importFile(file, open = false, beside = []) {
       log(`${tris} üçgenli mesh yüklendi. Delik açmak ya da kesmek için MESHTOSOLID komutuyla katıya çevirin.`, "warn");
       fit3d();
     } else if (kind === "drawing") {
-      if (open && !mayLeave()) return;
       log(`${file.name} okunuyor...`);
       const { doc, notes } = await readDrawing(file, beside);
-      if (open) resetDoc(doc);
+      if (open) { ownTab(); resetDoc(doc); }
       else {
         const { mergeDefs } = await import("./commandsDraft"), known = getState().doc.layers.length;
         commit((d) => { const m = mergeDefs(d, doc, base); return { ...m.doc, entities: [...d.entities, ...m.fix(doc.entities)] }; });
@@ -278,11 +305,10 @@ export async function importFile(file, open = false, beside = []) {
       log(`${file.name} ${open ? "açıldı" : "eklendi"}: ${doc.entities.length} nesne, ${Object.keys(doc.blocks).length} blok${open && doc.layouts ? `, ${doc.layouts.length} pafta` : ""}`, "result");
       if (notes.length) log(`Aktarılamayan ya da yaklaşık aktarılan: ${notes.join(", ")}`, "warn");
     } else if (READ[kind]) {
-      if (open && !mayLeave()) return;
       log(`${file.name} okunuyor...`);
       const { entities, layers, notes } = await READ[kind](file);
       if (!entities.length) throw new Error(notes.length ? `Alınabilecek çizgi yok: ${notes.join(", ")}` : "Dosyada alınabilecek çizgi yok");
-      if (open) resetDoc({ ...newDoc(), name: base });
+      if (open) { ownTab(); resetDoc({ ...newDoc(), name: base }); }
       const known = new Set(getState().doc.layers.map((l) => l.name));
       commit((d) => ({ ...d, layers: [...d.layers, ...layers.filter((l) => !known.has(l.name))], entities: [...d.entities, ...entities] }));
       setState({ mode: "2d", zoomFit2d: Date.now() });
@@ -297,9 +323,10 @@ export async function importFile(file, open = false, beside = []) {
       run("IMAGEPLACE");
     } else {
       const data = JSON.parse(await file.text());
-      if (!mayLeave()) return;
-      resetDoc({ ...data, cloudId: null });
-      setState({ zoomFit2d: Date.now(), zoomFit3d: Date.now() });
+      if (!Array.isArray(data.entities)) throw new Error("bu bir KadranCAD çizimi değil");
+      ownTab();
+      resetDoc({ ...data, cloudId: null, ...(file.path ? { name: base } : {}) }, { file: file.path || null });
+      (await import("./session")).showAs(getState().doc);
       log(`${file.name} açıldı`, "result");
     }
   } catch (e) {

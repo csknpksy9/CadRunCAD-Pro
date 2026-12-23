@@ -12,10 +12,11 @@ import { StatusBar } from "@/components/cad/StatusBar";
 import { RightPanel } from "@/components/cad/RightPanel";
 import { Dialogs } from "@/components/cad/Dialogs";
 import { Icon } from "@/components/cad/Icon";
+import { SaveAsk } from "@/components/cad/SaveAsk";
 import { SketchBar } from "@/components/cad/SketchBar";
-import { useStore, getState, setState, setSheet, runtime, goSpace, subscribe, resetDoc, log, switchTab, newTab, closeTab } from "@/cad/store";
-import { activeLayout, activeVp, layoutsOf, layoutSheet, pack, patchVp } from "@/cad/spaces";
-import { loadAutosave, storeAutosave } from "@/cad/autosave";
+import { useStore, getState, setState, setSheet, runtime, goSpace, log, switchTab, tabDirty, untouched } from "@/cad/store";
+import { activeLayout, activeVp, layoutsOf, layoutSheet, patchVp } from "@/cad/spaces";
+import { begin, closeDoc } from "@/cad/session";
 import { dropCon } from "@/cad/commandsCon";
 import { PALETTE_MODIFY } from "@/cad/menus";
 import { PAPERS, SCALES, scaleLabel } from "@/cad/sheet";
@@ -23,7 +24,7 @@ import { dropFeature } from "@/components/cad/FeaturePanel";
 import { run, cancel, isActive } from "@/cad/engine";
 import { watchXrefs } from "@/cad/xrefs";
 import { loadSet } from "@/cad/sheetset";
-import { openFiles } from "@/cad/io";
+import { fetchGiven, openFiles } from "@/cad/io";
 import "@/cad/commandsApp";
 
 const HeaderRight = () => (
@@ -51,10 +52,12 @@ const DocTitle = () => {
 function useGlobalKeys() {
   useEffect(() => {
     const onKey = (e) => {
-      const inField = ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName) && !(e.target.dataset.testid === "cmd-input" && !e.target.value && (e.ctrlKey || e.metaKey) && "zy".includes(e.key.toLowerCase()));
+      if (getState().leaving) return;
+      const inField = ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName) && !(e.target.dataset.testid === "cmd-input" && !e.target.value && (e.ctrlKey || e.metaKey) && "zy".includes(e.key.toLowerCase())) && !((e.ctrlKey || e.metaKey) && !e.altKey && (e.key.toLowerCase() === "s" || (e.target.dataset.testid === "cmd-input" && "nop".includes(e.key.toLowerCase()))));
       const F = { F3: "osnap", F7: "grid", F8: "ortho", F9: "snap", F10: "polar", F11: "otrack", F12: "dyn" };
       if (F[e.key]) { e.preventDefault(); const k = F[e.key]; setState({ [k]: !getState()[k] }); log(`<${k.toUpperCase()} ${getState()[k] ? "açık" : "kapalı"}>`); return; }
       if (e.key === "F1") { e.preventDefault(); return run("HELP"); }
+      if (e.key === "F5" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r" && window.pywebview)) return e.preventDefault(); // no reload in the middle of the work
       if (e.key === "Escape") { if (isActive()) cancel(); else { runtime.view2d?.dropWindow?.(); setState({ selection: [], selectedBody: null, hlBodies: [], conSel: null, selPmi: null, edit3d: null, pick3d: [], selectedFeature: getState().mode === "3d" ? null : getState().selectedFeature }); } return; }
       if (inField) return;
       const mod = e.ctrlKey || e.metaKey;
@@ -78,15 +81,12 @@ function useDroppedFiles() {
   useEffect(() => {
     const files = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
     const over = (e) => { if (files(e)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } };
-    const drop = (e) => { if (!files(e)) return; e.preventDefault(); const F = [...e.dataTransfer.files], d = getState().doc; if (F.length) openFiles(F, !d.entities.length && !d.features.length); };
+    const drop = (e) => { if (!files(e)) return; e.preventDefault(); const F = [...e.dataTransfer.files]; if (!F.length) return; const start = getState().dialog === "start"; if (start) setState({ dialog: null }); openFiles(F, start || untouched()); };
     const started = async () => {
       const list = (await window.pywebview?.api?.start_files?.()) || [];
-      const F = list.map(({ name, data }) => new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], name));
-      if (!F.length) return;
-      await runtime.restored;
-      const d = getState().doc;
-      if (d.entities.length || d.features.length) { newTab(); log("Önceki çizim öbür sekmede duruyor. Kapatmadan önce kaydedin.", "warn"); }
-      openFiles(F, true);
+      if (!list.length) return;
+      if (getState().dialog === "start") setState({ dialog: null });
+      try { openFiles(await fetchGiven(list), true); } catch (e) { log(`Dosya açılamadı: ${e.message}`, "err"); }
     };
     window.addEventListener("dragover", over); window.addEventListener("drop", drop);
     // the bridge to the desktop program is there before its functions are
@@ -96,39 +96,21 @@ function useDroppedFiles() {
   }, []);
 }
 
-function useAutosave() {
-  useEffect(() => {
-    let t, last, off = () => {};
-    const start = getState().doc;
-    runtime.restored = loadAutosave().then((saved) => {
-      if (saved?.entities && getState().doc === start) { resetDoc(saved); setState({ zoomFit2d: Date.now() }); log("Önceki oturumdaki çizim geri yüklendi (tarayıcı kaydı).", "info"); }
-    }).catch(() => { /* corrupted autosave is ignored */ }).finally(() => {
-      off = subscribe(() => {
-        const d = getState().doc;
-        if (d === last) return;
-        last = d;
-        clearTimeout(t);
-        t = setTimeout(() => storeAutosave(pack(getState().doc)), 800);
-      });
-    });
-    return () => { clearTimeout(t); off(); };
-  }, []);
-}
-
 const DocTabs = () => {
   const tabs = useStore((s) => s.tabs);
   const active = useStore((s) => s.activeTab);
   const name = useStore((s) => s.doc.name);
+  useStore((s) => s.dirty);
   return (
     <div className="flex h-[26px] items-end gap-0.5 border-b border-[#2B3240] bg-[#161A21] px-1" data-testid="doc-tabs">
       {tabs.map((t, i) => (
         <div key={t.id} data-testid={`doc-tab-${i}`} onClick={() => switchTab(t.id)}
           className={`group flex h-[23px] cursor-pointer items-center gap-2 rounded-t px-3 text-[11px] ${t.id === active ? "bg-[#0B0D10] text-[#E6EDF3]" : "bg-[#1E222B] text-[#8C97A7] hover:text-white"}`}>
-          <span>{t.id === active ? name : t.name}</span>
-          {tabs.length > 1 && <button data-testid={`doc-tab-close-${i}`} onClick={(e) => { e.stopPropagation(); closeTab(t.id); }} className="text-[#5E6877] hover:text-[#FF6B6B]">×</button>}
+          <span>{t.id === active ? name : t.name}{tabDirty(t.id) ? "*" : ""}</span>
+          <button data-testid={`doc-tab-close-${i}`} onClick={(e) => { e.stopPropagation(); closeDoc(t.id); }} title="Kapat" className="text-[#5E6877] hover:text-[#FF6B6B]">×</button>
         </div>
       ))}
-      <button data-testid="doc-tab-new" onClick={newTab} className="mb-0.5 px-2 text-[14px] text-[#8C97A7] hover:text-[#00E5FF]" title="Yeni çizim">+</button>
+      <button data-testid="doc-tab-new" onClick={() => run("NEW")} className="mb-0.5 px-2 text-[14px] text-[#8C97A7] hover:text-[#00E5FF]" title="Yeni parça, montaj, teknik resim veya çizim">+</button>
     </div>
   );
 };
@@ -181,7 +163,7 @@ export default function Workspace() {
   const vports = useStore((s) => s.vports);
   const space = useStore((s) => s.space);
   useGlobalKeys();
-  useAutosave();
+  useEffect(() => begin(), []);
   useDroppedFiles();
   useEffect(() => watchXrefs(), []);
   useEffect(() => { loadSet(); }, []);
@@ -213,6 +195,7 @@ export default function Workspace() {
       <CommandLine />
       <StatusBar />
       <Dialogs />
+      <SaveAsk />
     </div>
   );
 }

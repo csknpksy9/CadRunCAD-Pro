@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { layerCounts } from "@/cad/lookup";
-import { useStore, setState, getState, resetDoc, log, runtime } from "@/cad/store";
+import { useStore, setState, getState, resetDoc, log, runtime, newTab, untouched } from "@/cad/store";
 import { API, authHeaders, saveCloud } from "@/cad/io";
 import { commandNames } from "@/cad/engine";
 import { ltypesOf, drawEntity, makeView } from "@/cad/render2d";
@@ -23,6 +23,7 @@ import { ConfigDialog } from "./ConfigDialog";
 import { GridDialog } from "./GridDialog";
 import { CostDialog } from "./CostDialog";
 import { MachineDialog } from "./MachineDialog";
+import { StartDialog } from "./StartDialog";
 import { ProfileDialog } from "./ProfileDialog";
 import { CamDialog } from "./CamDialogs";
 import { placeSymbol } from "@/cad/commandsIso";
@@ -111,8 +112,8 @@ const ProjectsDialog = () => {
   };
   useEffect(() => { if (signedIn) load(); }, [signedIn]);
   const open = async (p) => {
-    if (getState().dirty && !window.confirm("Kaydedilmemiş değişiklikler kaybolacak. Proje açılsın mı?")) return;
     const r = await axios.get(`${API}/projects/${p.id}`, { headers: await authHeaders() });
+    if (!untouched()) newTab();
     resetDoc({ ...r.data.doc, name: r.data.name, cloudId: r.data.id });
     setState({ dialog: null, zoomFit2d: Date.now(), zoomFit3d: Date.now() });
     log(`"${r.data.name}" buluttan açıldı`, "result");
@@ -132,7 +133,7 @@ const ProjectsDialog = () => {
       <DialogHeader><DialogTitle className="text-[14px] text-white">Projelerim</DialogTitle><DialogDescription className="text-[11px] text-[#8C97A7]">Bulut projeleriniz yalnızca size görünür.</DialogDescription></DialogHeader>
       {!signedIn ? (
         <div className="rounded border border-[#2F3746] bg-[#151820] p-4 text-[12px]" data-testid="projects-signin-required">
-          {runtime.authEnabled ? <>Projeleri buluta kaydetmek için sağ üstten <b className="text-[#00E5FF]">Google ile giriş</b> yapın. Giriş yapmadan da çalışabilirsiniz: </> : <>Bu kurulumda bulut kaydı açık değil. </>}Dosya → Farklı Kaydet ile .ocad dosyası indirilir, çizim tarayıcıda otomatik saklanır.
+          {runtime.authEnabled ? <>Projeleri buluta kaydetmek için sağ üstten <b className="text-[#00E5FF]">Google ile giriş</b> yapın. Giriş yapmadan da çalışabilirsiniz: </> : <>Bu kurulumda bulut kaydı açık değil. </>}Dosya → Farklı Kaydet ile .ocad dosyası kaydedilir. Kaydedilmemiş çalışma program kapanırsa kurtarılmak üzere saklanır.
         </div>
       ) : (
         <>
@@ -306,7 +307,7 @@ const HELP = [
   ["Profil", "PROFILE (PROFIL: hazır veya kendi profilinizi taslak çizgileri ve kenarlar boyunca ya da tek boy olarak yerleştirir), PROFILENEW (PROFILOLUSTUR: kapalı bir şekli profil olarak kaydeder), PROFILESECTION (PROFILKESIT: kesiti çizime koyar), PROFILKIRP, SECONDARYMEMBER (ara eleman), BASEPLATE (bağlantı levhası), ENDCAP (UCKAPAGI), GUSSET (BERKITME), CUTLIST (KESIMLISTESI)"],
   ["Makine", "MACHINE (MAKINE: hesaplar) · MILHESABI, KAMAHESABI, RULMAN, SIKIGECME, ISOGECME, CIVATAHESABI, CIVATAGRUBU, KAYNAKHESABI, SEGMAN, DISLI, KAYIS, ZINCIR, HAREKETVIDASI, BASMAYAYI, CEKMEYAYI, BURULMAYAYI, BURKULMAHESABI, MOHR · KEYSEAT (KAMAYUVASI: mile veya göbeğe DIN 6885 yuvası), MACHTOL (TOLERANSAKTAR: modeldeki geçmeleri çizim ölçülerine yazar)"],
   ["Analiz", "SIMNEW (ANALIZ), SIMMATERIAL (MALZEME) · mesnet: ANKASTRE, KIZAK, MENTESE, VERILENYER, YAYLIMESNET · yük: KUVVET, BASINC, TORK, UZAKYUK, YATAKYUKU, YERCEKIMI, MERKEZKAC, SICAKLIKYUKU, DAGITILMISKUTLE · ısı: SICAKLIK, TASINIM, ISINIM, ISIAKISI, ISIGUCU · TEMAS (sürtünme katsayısıyla), YERELAG, AGOR (ağı gör), COZ, SONUC, CANLANDIR, DEGEROKU, KESIT3B, ANALIZRAPORU · kalıcı şekil değiştirme, büyük yer değiştirme ve kabuk: analiz panelinde Seçenekler · hazırlık: GEOMETRIDENETLE, SADELESTIR, YUZBOL"],
-  ["Dosya", "NEW, OPEN, QSAVE, SAVEAS, PROJECTS, IMPORT, EXPORTDWG (DWG), EXPORTDXF (DXF), EXPORTSTEP (STEP: 3B ölçü, tolerans ve renklerle), EXPORTSTL (STL), EXPORTIGES, EXPORT (biçim ve sürüm seçerek kaydet: DWG, DXF R12-2018, DWT, PLT, SVG, BREP, 3MF, OBJ, PLY, GLB) · dosyaları pencereye sürükleyip bırakabilirsiniz"],
+  ["Dosya", "NEW (YENI: yeni parça, montaj, teknik resim, 2B çizim ve son dosyalar), CLOSE (KAPAT), OPEN, QSAVE, SAVEAS, PROJECTS, IMPORT, EXPORTDWG (DWG), EXPORTDXF (DXF), EXPORTSTEP (STEP: 3B ölçü, tolerans ve renklerle), EXPORTSTL (STL), EXPORTIGES, EXPORT (biçim ve sürüm seçerek kaydet: DWG, DXF R12-2018, DWT, PLT, SVG, BREP, 3MF, OBJ, PLY, GLB) · dosyaları pencereye sürükleyip bırakabilirsiniz"],
   ["Görünüm", "ZOOM (Z: kapsam, önceki, nesne, merkez, ölçek), VIEW (kayıtlı), UCS, VPORTS, LWDISPLAY, 2D, 3D, TOP/FRONT/RIGHT/ISO, VSWIRE, VSSHADED, VSEDGES, LAYER (LA)"],
   ["Koordinat", "x,y mutlak · @dx,dy göreli · @mesafe<açı kutupsal · x,y,z 3B · sayı = imleç yönünde mesafe · =12/7 hesap · <30 açı kilidi · FROM, M2P, END, MID, CEN, INT, TAN, PER... bir kezlik kenetleme · 'ZOOM gibi ' ile başlayan komut çalışan komutu bozmaz"],
   ["Araçlar", "DIST (DI), AREA (AA), ID, LIST (LI), CAL, UNITS, LIMITS, DSETTINGS (DS), PTYPE, AUDIT, SCRIPT"],
@@ -331,6 +332,7 @@ export const Dialogs = () => {
   const d = useStore((s) => s.dialog);
   return (
     <Dialog open={!!d} onOpenChange={(o) => !o && setState({ dialog: null, editId: null, textDraft: null })}>
+      {d === "start" && <StartDialog />}
       {d === "layers" && <LayerDialog />}
       {d === "projects" && <ProjectsDialog />}
       {d === "plot" && <PlotDialog />}

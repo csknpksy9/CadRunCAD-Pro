@@ -30,7 +30,7 @@ export const DrawingDialog = () => {
   const doc = useStore((s) => s.doc), cv = useRef(null);
   const [o, setO] = useState(() => ({ id: uid("L"), name: newName(doc), front: "front", turns: 0, scale: null, hidden: true, smooth: true, centers: true }));
   const [sheet, setSheet] = useState(() => {
-    const { scale, sheetNo, ...own } = doc.sheet || {}, mine = kept(), part = doc.name && !/^(Çizim|cizim)\d*$/i.test(doc.name) ? doc.name : "";
+    const { scale, sheetNo, ...own } = doc.sheet || {}, mine = kept(), part = doc.name && !/^(Çizim|cizim|Parça|Montaj|Resim)\d*$/i.test(doc.name) ? doc.name : "";
     return { paper: "A3", orient: "landscape", projection: 1, mono: true, frame: true, docType: "Teknik resim", lang: "tr", rev: "A", tol: "ISO 2768-m", ...mine, ...facts(doc, getState().bodies), ...own, title: own.title || part, sheetNo: "1/1", date: today() };
   });
   const [views, setViews] = useState(() => ["front", "top", sheet.projection === 3 ? "right" : "left", "iso"]);
