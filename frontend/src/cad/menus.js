@@ -63,7 +63,7 @@ export const MENUS = [
     { l: "Yüzey Uzat", c: "SURFEXTRUDE", strong: true }, { l: "Yüzey Döndür", c: "SURFREVOLVE" }, { l: "Yüzey Süpür", c: "SURFSWEEP" }, { l: "Yüzey Loft", c: "SURFLOFT" }, { l: "Yama (kenarları kapat)", c: "SURFPATCH" }, { l: "Yüzey Ötele / Kopyala", c: "SURFOFFSET" }, "-",
     { l: "Yüzey Kırp", c: "SURFTRIM" }, { l: "Yüzeyleri Dik", c: "SURFKNIT" }, { l: "Yüzeyi Uzat", c: "SURFEXTEND" }, { l: "Cetvel Yüzey", c: "SURFRULED" }, { l: "Orta Yüzey", c: "MIDSURFACE" }, { l: "Kalınlaştır", c: "THICKEN" }, { l: "Yüzü Değiştir", c: "REPLACEFACE" }, "-",
     { l: "Kalıbı Böl (dişi ve erkek)", c: "MOLDSPLIT", strong: true }, { l: "Maça", c: "MOLDCORE" }, "-",
-    { l: "Sac Taban", c: "SHEETBASE", strong: true }, { l: "Katıyı Saca Çevir", c: "SHEETCONVERT" }, { l: "Kenar Bük", c: "SHEETFLANGE" }, { l: "Kıvır", c: "SHEETHEM" }, { l: "Taslaktan Bük", c: "SHEETBEND" }, { l: "Basamak", c: "SHEETJOG" }, { l: "Köşeyi Kapat", c: "SHEETCORNER" }, { l: "Açınım", c: "SHEETFLAT" },
+    { l: "Sac Taban", c: "SHEETBASE", strong: true }, { l: "Katıyı Saca Çevir", c: "SHEETCONVERT" }, { l: "Kenar Bük", c: "SHEETFLANGE" }, { l: "Kıvır", c: "SHEETHEM" }, { l: "Taslaktan Bük", c: "SHEETBEND" }, { l: "Basamak", c: "SHEETJOG" }, { l: "Köşeyi Kapat", c: "SHEETCORNER" }, { l: "Köşe Boşaltma", c: "SHEETRELIEF" }, { l: "Şekillendirme (kabartma, panjur, köprü)", c: "SHEETFORM" }, { l: "Loft Büküm (iki taslak arası)", c: "SHEETLOFT" }, { l: "Açınım", c: "SHEETFLAT" },
   ] },
   { id: "mesh", label: "Mesh", items: [
     { l: "Mesh Dosyası Aç (STL, OBJ, 3MF, PLY)", c: "IMPORT", strong: true }, { l: "Gövdeyi Mesh'e Çevir", c: "MESHMAKE" }, "-",
@@ -257,9 +257,10 @@ export const RIBBON = {
   ] },
   sac: { label: "Sac Levha", d3: 1, panels: [
     { title: "Taslak", tools: [["SKETCH3D", "Taslak", "PencilRuler", 1], ["SKETCHEDIT", "Taslağı Düzenle", "PencilLine"], ["PLANE", "Düzlem", "SquareDashed"]] },
-    { title: "Sac", tools: [["SHEETBASE", "Sac Taban", "Square", 1], ["SHEETCONVERT", "Saca Çevir", "PackageOpen", 1]] },
+    { title: "Sac", tools: [["SHEETBASE", "Sac Taban", "Square", 1], ["SHEETCONVERT", "Saca Çevir", "PackageOpen", 1], ["SHEETLOFT", "Loft Büküm", "Combine", 1]] },
     { title: "Bük", tools: [["SHEETFLANGE", "Kenar Bük", "CornerDownRight", 1], ["SHEETHEM", "Kıvır", "CornerLeftUp", 1], ["SHEETBEND", "Taslaktan Bük", "CornerRightUp", 1], ["SHEETJOG", "Basamak", "ChartNoAxesGantt", 1]] },
-    { title: "Köşe ve Kesim", tools: [["SHEETCORNER", "Köşeyi Kapat", "SquareDashedBottom", 1], ["EXTRUDECUT", "Kes", "SquaresSubtract"], ["HOLE", "Delik", "CircleDot"], ["FILLETEDGE", "Köşe Yuvarla", "CornerDownRight"], ["CHAMFEREDGE", "Köşe Kır", "TriangleRight"], ["LINEARPATTERN", "Desen", "Grid2x2"], ["MIRRORFEATURE", "Ayna", "FlipHorizontal2"]] },
+    { title: "Şekillendir", tools: [["SHEETFORM", "Şekillendirme", "Stamp", 1]] },
+    { title: "Köşe ve Kesim", tools: [["SHEETCORNER", "Köşeyi Kapat", "SquareDashedBottom", 1], ["SHEETRELIEF", "Köşe Boşalt", "CircleDashed"], ["EXTRUDECUT", "Kes", "SquaresSubtract"], ["HOLE", "Delik", "CircleDot"], ["FILLETEDGE", "Köşe Yuvarla", "CornerDownRight"], ["CHAMFEREDGE", "Köşe Kır", "TriangleRight"], ["LINEARPATTERN", "Desen", "Grid2x2"], ["MIRRORFEATURE", "Ayna", "FlipHorizontal2"]] },
     { title: "Açınım", tools: [["SHEETFLAT", "Açınım", "Maximize", 1], ["VIEWBASE", "Teknik Resim", "FileText"], ["MEASURE3D", "Ölç", "Ruler"]] },
   ] },
   profil: { label: "Yapı ve Profil", d3: 1, panels: [

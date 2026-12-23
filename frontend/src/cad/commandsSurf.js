@@ -6,7 +6,7 @@ import { fmt, uid, sub, add, gctx } from "./geom";
 import { addFeature } from "./commands3d";
 import { API } from "./io";
 import { addRow, confOf, applyRow } from "./configs";
-import { areasOf, extEntity, payload } from "./solid";
+import { areasOf, extEntity, payload, toFrame } from "./solid";
 import { sketchOf } from "./spaces";
 import { choose, chooseSketch, closeSketch, curvesIn, freeName, number, oneBody, pick, pickAxis } from "./commandsSketch";
 
@@ -185,11 +185,50 @@ register("SHEETCONVERT", function* () {
   const t = yield* number("Sac kalınlığı", 2), r = t > 0 ? yield* number("Büküm iç yarıçapı", t) : 0;
   if (r > 0) addFeature("smconvert", { face: f.ref, refs: L.map((q) => q.ref), t, r, gap: 0.5, out: 0 }, freeName("Sac"));
 }, { alias: ["SACACEVIR", "CONVERTTOSHEETMETAL"], mode: "3d" });
+// Shapes pressed into the sheet
+register("SHEETFORM", function* () {
+  const kind = yield* choose("Şekillendirme takımı", [["Y", "Yuvarlak kabartma", "round"], ["D", "Dikdörtgen kabartma", "rect"], ["P", "Panjur", "louver"], ["K", "Köprü", "bridge"], ["B", "Boyunlu delik", "collar"], ["T", "Taslaktaki biçim", "own"]]);
+  if (!kind) return;
+  let shape = null;
+  if (kind === "own") {
+    shape = yield* chooseSketch("Kabartılacak kapalı şeklin taslağını seçin");
+    if (!shape) return;
+    if (!areasOf(sketchOf(doc(), shape).params.ents).length) return log("Bu taslakta kapalı şekil yok", "err");
+  }
+  const f = yield* pick(kind === "own" ? "Sacın, biçimin çıkacağı taraftaki düz yüzünü seçin" : "Takımın yerini sacın düz yüzünde tıklayın (o yana çıkar)", ["face"], { fresh: true });
+  if (!f) return;
+  if (!f.flat) return log("Sacın düz yüzünü seçin", "err");
+  const [u, v] = toFrame(f.frame, f.p).map((q) => +q.toFixed(2)), p = { face: f.ref, kind, ...(shape ? { shape } : { u, v, angle: 0 }) };
+  if (kind === "round" || kind === "collar") p.d = yield* number("Çap", kind === "collar" ? 12 : 20);
+  else if (kind !== "own") { p.l = yield* number("Boy", 40); p.w = p.l > 0 ? yield* number("En", { louver: 12, bridge: 8 }[kind] || 20) : 0; }
+  if ([p.d, p.l, p.w].some((q) => q !== undefined && !(q > 0))) return;
+  p.h = yield* number("Yükseklik", kind === "collar" ? 5 : 6);
+  if (!(p.h > 0)) return;
+  addFeature("smform", { ...p, r: kind === "collar" ? 0.5 : 1, ...(kind === "collar" ? {} : { taper: 20 }), flip: 0 }, freeName({ louver: "Panjur", bridge: "Köprü", collar: "BoyunluDelik" }[kind] || "Kabartma"));
+}, { alias: ["SEKILLENDIR", "FORMINGTOOL", "PANJUR"], mode: "3d" });
+register("SHEETRELIEF", function* () {
+  const f = yield* pick("Bükümlerin çevrelediği düz yüzü seçin; bütün köşeleri boşaltılır", ["face"]);
+  if (!f) return;
+  if (!f.flat) return log("Sacın düz yüzünü seçin", "err");
+  const kind = yield* choose("Boşaltmanın biçimi", [["Y", "Yuvarlak", "round"], ["K", "Kare", "square"]]), d = kind && (yield* number("Çap veya kenar", 4));
+  if (d > 0) addFeature("smrelief", { face: f.ref, kind, d }, freeName("KöşeBoşaltma"));
+}, { alias: ["KOSEBOSALT", "CORNERRELIEF"], mode: "3d" });
+register("SHEETLOFT", function* () {
+  closeSketch();
+  const L = yield* pick("Sacın iki ucundaki taslakları seçin, sonra Enter", ["sketch"], { multi: true });
+  if (!L) return;
+  if (L.length !== 2) return log("Tam iki taslak seçin", "err");
+  const ids = L.map((q) => q.ref.sketch), closed = areasOf(sketchOf(doc(), ids[0]).params.ents).length > 0, t = yield* number("Sac kalınlığı", 2);
+  if (!(t > 0)) return;
+  const gap = closed ? yield* number("Ek yerindeki boşluk", 1) : 0;
+  if (closed && !(gap > 0)) return;
+  addFeature("smloft", { sketches: ids, t, ...(closed ? { gap } : {}), op: "new", flip: 0 }, freeName("LoftBüküm"));
+}, { alias: ["LOFTBUKUM", "LOFTEDBEND"], mode: "3d" });
 const last = { k: 0.44 };
 // Puts the flat pattern into the 2D drawing: the outline on layer 0, bend lines on a layer of their own
 export async function drawFlat(params, features) {
   const { data: q } = await axios.post(`${API}/cad/flat`, { features, params });
-  const L = "Büküm", o = [0, 0], all = [...q.curves].flatMap((c) => (c.t === "line" ? [c.p1, c.p2] : c.t === "poly" ? c.pts : [sub(c.c, [c.r, c.r]), add(c.c, [c.r, c.r])])), right = Math.max(0, ...(doc().model || doc().entities).flatMap((e) => (e.p1 && e.p2 ? [e.p1[0], e.p2[0]] : e.pts ? e.pts.map((p) => p[0]) : e.c ? [e.c[0] + (e.r || e.rx || 0)] : [])));
+  const L = "Büküm", M = "Şekillendirme", o = [0, 0], all = [...q.curves].flatMap((c) => (c.t === "line" ? [c.p1, c.p2] : c.t === "poly" ? c.pts : [sub(c.c, [c.r, c.r]), add(c.c, [c.r, c.r])])), right = Math.max(0, ...(doc().model || doc().entities).flatMap((e) => (e.p1 && e.p2 ? [e.p1[0], e.p2[0]] : e.pts ? e.pts.map((p) => p[0]) : e.c ? [e.c[0] + (e.r || e.rx || 0)] : [])));
   o[0] = (right ? right + 20 * gctx.anno : 0) - Math.min(...all.map((p) => p[0])); o[1] = -Math.min(...all.map((p) => p[1]));
   const at = (p) => add(p, o), move = (c) => ({ ...c, ...(c.p1 ? { p1: at(c.p1), p2: at(c.p2) } : {}), ...(c.c ? { c: at(c.c) } : {}), ...(c.pts ? { pts: c.pts.map(at) } : {}) }), g = uid("g");
   const out = q.curves.map((c) => extEntity(move(c), { id: uid(), layer: "0", color: "BYLAYER", group: g }));
@@ -198,6 +237,8 @@ export async function drawFlat(params, features) {
     out.push({ id: uid(), type: "line", layer: L, color: "BYLAYER", group: g, p1, p2 });
     out.push({ id: uid(), type: "text", anno: true, layer: L, color: "BYLAYER", group: g, h: h * 0.8, rot, align: "center", p: add([(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2], [-Math.sin(rot) * h * 0.4 * gctx.anno, Math.cos(rot) * h * 0.4 * gctx.anno]), text: `${b.up ? "YUKARI" : "AŞAĞI"} ${fmt(b.angle, 1)}° R${fmt(b.r, 2)}` });
   }
+  out.push(...(q.forms || []).map((c) => extEntity(move(c), { id: uid(), layer: M, color: "BYLAYER", group: g })));
+  if (q.forms?.length && !doc().layers.some((l) => l.name === M)) commit((d) => ({ ...d, layers: [...d.layers, { name: M, color: "#5ac8fa", ltype: "Dashed", on: true, locked: false, lw: 0.25 }] }));
   if (!doc().layers.some((l) => l.name === L)) commit((d) => ({ ...d, layers: [...d.layers, { name: L, color: "#ff9f0a", ltype: "Center", on: true, locked: false, lw: 0.25 }] }));
   setEntities((l) => [...l, ...out]);
   setState({ mode: "2d", ribbon: "giris", zoomFit2d: Date.now() });

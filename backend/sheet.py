@@ -9,9 +9,11 @@ import math
 import cadquery as cq
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+from OCP.BRepTools import BRepTools
 from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol
 from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane
-from OCP.gp import gp_Ax1, gp_Vec
+from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
+from OCP.gp import gp_Ax1, gp_Lin, gp_Vec
 
 import drawing2d
 import features
@@ -277,26 +279,46 @@ class Lay:
             d = (a if a > -1e-6 else a + 2 * math.pi) * n
         return (self.P[0] + self.U[0] * s + self.W[0] * d, self.P[1] + self.U[1] * s + self.W[1] * d)
 
-    def edge(self, e):
-        e = cq.Edge(e) if not isinstance(e, cq.Edge) else e
-        if self.round is None:
-            return None
+    def track(self, e):
+        """An edge of the round face as points in the pattern."""
         n = 1 if e.geomType() == "LINE" else 24
-        Q = [self.at(e.positionAt(i / n)) for i in range(n + 1)]
-        V = [cq.Vector(*q, 0) for q in Q]
-        if n > 1 and max(_off(q, Q[0], Q[-1]) for q in Q) < 1e-6 and math.dist(Q[0], Q[-1]) > 1e-6:
-            V = [V[0], V[-1]]
-        return cq.Edge.makeLine(*V) if len(V) == 2 else cq.Edge.makeSpline(V)
+        return [self.at(e.positionAt(i / n)) for i in range(n + 1)]
+
+    def moved(self, shape):
+        """A flat shape of the face brought to its place in the pattern."""
+        f = Frame(self.p.toTuple(), self.u.cross(self.w).toTuple(), self.u.toTuple())
+        back = cq.Shape.cast(BRepBuilderAPI_Transform(shape, f.trsf().Inverted(), True).Shape())
+        g = Frame((*self.P, 0), (0, 0, self.U[0] * self.W[1] - self.U[1] * self.W[0]), (*self.U, 0))
+        return cq.Shape.cast(BRepBuilderAPI_Transform(back.wrapped, g.trsf(), True).Shape())
+
+    def patch(self, wire):
+        return cq.Face.makeFromWires(self.moved(wire.wrapped))
 
     def flat(self):
         if self.round is None:
-            f = Frame(self.p.toTuple(), self.u.cross(self.w).toTuple(), self.u.toTuple())
-            back = cq.Shape.cast(BRepBuilderAPI_Transform(self.face, f.trsf().Inverted(), True).Shape())
-            g = Frame((*self.P, 0), (0, 0, self.U[0] * self.W[1] - self.U[1] * self.W[0]), (*self.U, 0))
-            return cq.Shape.cast(BRepBuilderAPI_Transform(back.wrapped, g.trsf(), True).Shape())
-        F = cq.Face(self.face)
-        W = [cq.Wire.assembleEdges([self.edge(e) for e in w.Edges()]) for w in [F.outerWire(), *F.innerWires()]]
-        return cq.Face.makeFromWires(W[0], W[1:])
+            return self.moved(self.face)
+        return rolled_out(self)
+
+
+def rolled_out(lay):
+    """The face of a layout as a flat one, from its edges taken point by point."""
+    F, W = cq.Face(lay.face), []
+    for w in [F.outerWire(), *F.innerWires()]:
+        rows, nodes, E = [lay.track(e) for e in w.Edges()], [], []
+        for Q in rows:  # ends that belong together lie on the very same point, or the outline does not close
+            for i in (0, -1):
+                near = next((q for q in nodes if math.dist(q, Q[i]) < 1e-3), None)
+                if near is None:
+                    nodes.append(Q[i])
+                else:
+                    Q[i] = near
+            L = math.dist(Q[0], Q[-1])
+            if L > 1e-6 and max(_off(q, Q[0], Q[-1]) for q in Q) < 1e-5:
+                Q = [Q[0], Q[-1]]
+            V = [cq.Vector(*q, 0) for q in Q]
+            E.append(cq.Edge.makeLine(*V) if len(V) == 2 else cq.Edge.makeSpline(V))
+        W.append(cq.Wire.assembleEdges(E))
+    return cq.Face.makeFromWires(W[0], W[1:])
 
 
 def _off(q, a, b):
@@ -310,13 +332,13 @@ def _normal_at(face, p):
 
 def unfold(body, face, k=0.44):
     """→ (flat faces in the XY plane, thickness, bends [{p1, p2, angle, r, up}])"""
-    if not is_flat(face):
-        raise ValueError("Açınımda sabit kalacak düz bir yüz seçin")
-    t = thickness_at(body, face)
-    n, _ = face_normal(face)
-    fr = Frame(cq.Shape.cast(face).Center().toTuple(), n.toTuple())
-    first = Lay(face, fr.o, fr.x, fr.n.cross(fr.x), (0, 0), (1, 0), (0, 1), t, k)
-    lays, bends, queue, rows = {body.map.FindIndex(face): first}, [], [first], body.edges()
+    t, fr = start(body, face)
+    if is_flat(face):
+        first = Lay(face, fr.o, fr.x, fr.n.cross(fr.x), (0, 0), (1, 0), (0, 1), t, k)
+    else:
+        first = forming.Strip(face, fr.o, fr.x, fr.n.cross(fr.x), (0, 0), (1, 0), (0, 1), t, k)
+    lays, bends, queue, rows = {body.map.FindIndex(face): first}, [] if is_flat(face) else first.bends(), [first], body.edges()
+    pressed = {body.map.FindIndex(f) for f, names in body.faces() if forming.is_form(names)}
     faces = {body.map.FindIndex(f): f for f, _ in body.faces()}
     near = {}
     for i, f in faces.items():
@@ -335,14 +357,14 @@ def unfold(body, face, k=0.44):
         for j, other in by.get(me, []):
             g = faces[other]
             s = BRepAdaptor_Surface(g).GetType()
-            if other in lays:
+            if other in lays or other in pressed:
                 continue
             e = cq.Edge(rows[j][0])
             m = e.positionAt(0.5)
             if (_normal_at(lay.face, m) - _normal_at(g, m)).Length > 1e-3:
                 continue
-            if s not in (GeomAbs_Plane, GeomAbs_Cylinder) or e.geomType() != "LINE":
-                raise ValueError("Yalnızca düz kenarlı silindirik bükümler açılabilir; konik veya çift eğrili yüz var")
+            if not _straight(e):
+                raise ValueError("Yalnızca düz çizgi boyunca birleşen yüzler açılabilir; çift eğrili yüz var")
             u = e.tangentAt(0.5).normalized()
             w = _normal_at(g, m).cross(u).normalized()
             if _dist(g, m + w * 1e-3) > _dist(g, m - w * 1e-3):
@@ -352,11 +374,52 @@ def unfold(body, face, k=0.44):
             # the pattern keeps being seen from the same side
             sign = 1 if u.cross(w).dot(_normal_at(g, m)) > 0 else -1
             W = (-U[1] * sign, U[0] * sign)
-            new = lays[other] = Lay(g, m, u, w, A, U, W, t, k)
+            new = lays[other] = (Lay if s in (GeomAbs_Plane, GeomAbs_Cylinder) else forming.Strip)(g, m, u, w, A, U, W, t, k)
             queue.append(new)
             if new.round:
                 bends.append(_bend(new, e))
-    return [q.flat() for q in lays.values()], t, bends
+            elif isinstance(new, forming.Strip):
+                bends += new.bends()
+    # places where a shape is pressed in are whole sheet in the pattern; their outline is kept as marks
+    marks = []
+    for lay in lays.values():
+        for w in cq.Face(lay.face).innerWires() if pressed and is_flat(lay.face) else []:
+            E = w.Edges()
+            if all(any(i in pressed for i in near.get(j, [])) for e in E for j, (x, *_) in enumerate(rows) if e.wrapped.IsSame(x)):
+                marks.append(lay.patch(w))
+    return [q.flat() for q in lays.values()] + marks, t, bends, marks
+
+
+def start(body, face):
+    """How thick the sheet is at a face, and a frame on it whose x runs along a straight line of the face."""
+    if is_flat(face):
+        return thickness_at(body, face), Frame(cq.Shape.cast(face).Center().toTuple(), face_normal(face)[0].toTuple())
+    s, F = BRepAdaptor_Surface(face), cq.Face(face)
+    u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
+    ray, best = IntCurvesFace_ShapeIntersector(), None
+    ray.Load(body.shape, 1e-6)
+    for x, y in ((0.5, 0.5), (0.3, 0.5), (0.7, 0.5), (0.5, 0.2), (0.5, 0.8), (0.15, 0.15), (0.85, 0.15), (0.15, 0.85), (0.85, 0.85)):
+        x, y = u0 + (u1 - u0) * x, v0 + (v1 - v0) * y
+        o = cq.Vector(s.Value(x, y))
+        if F.distance(cq.Vertex.makeVertex(*o.toTuple())) > 1e-6:
+            continue  # in a hole
+        n = F.normalAt(o)
+        ray.Perform(gp_Lin(o.toPnt(), (n * -1).toDir()), 1e-4, 1e4)
+        best = min((ray.WParameter(i) for i in range(1, ray.NbPnt() + 1)), default=None)
+        if best is not None:
+            break
+    if best is None:
+        raise ValueError("Bu yüzün arkasında sacın öbür yüzü yok; sac parça değil")
+    P = [cq.Vector(s.Value(a, b)) for a, b in ((x, v0), (x, y), (x, v1), (u0, y), (u1, y))]
+    bow = lambda a, m, b: (m - a).cross(b - a).Length / max((b - a).Length, 1e-9)  # noqa: E731
+    d = P[2] - P[0] if bow(P[0], P[1], P[2]) <= bow(P[3], P[1], P[4]) else P[4] - P[3]
+    return best, Frame(o.toTuple(), n.toTuple(), d.normalized().toTuple())
+
+
+def _straight(e):
+    a, b = e.positionAt(0), e.positionAt(1)
+    L = (b - a).Length
+    return L > 1e-7 and all((e.positionAt(i / 8) - a).cross(b - a).Length / L < 1e-5 * max(1, L) for i in range(1, 8))
 
 
 def _dist(face, p):
@@ -375,7 +438,7 @@ def _bend(lay, start):
 def whole(faces):
     """The flat faces as one outline, with no lines left where they met."""
     solids = [cq.Shape.cast(BRepPrimAPI_MakePrism(f.wrapped, gp_Vec(0, 0, 1)).Shape()) for f in faces]
-    one = solids[0].fuse(*solids[1:]).clean() if len(solids) > 1 else solids[0]
+    one = solids[0].fuse(*solids[1:], tol=1e-5).clean() if len(solids) > 1 else solids[0]
     low = [f for f in one.Faces() if f.BoundingBox().zmax < 0.5]
     if len(low) != 1:
         raise ValueError("Açınım tek parça çıkmadı")
@@ -384,26 +447,28 @@ def whole(faces):
 
 def pattern(st, p):
     bid, face = find_face(st.bodies, p.get("face") or {"f": None})
-    faces, t, bends = unfold(st.bodies[bid], face, features.num(p, "k", 0.44))
+    faces, t, bends, marks = unfold(st.bodies[bid], face, features.num(p, "k", 0.44))
     f = whole(faces)
     if abs(f.Area() - sum(q.Area() for q in faces)) > 1e-4 * f.Area():
         raise ValueError("Açınım kendi üstüne biniyor; bu parça tek sacdan bükülemez")
-    return bid, f, t, bends
+    return bid, f, t, bends, marks
 
 
 def drawing(st, p):
     """The flat pattern as 2D curves: {curves, bends, t, w, h}"""
-    _, f, t, bends = pattern(st, p)
+    _, f, t, bends, marks = pattern(st, p)
     bb = f.BoundingBox()
-    return {"curves": [c for c in (drawing2d.flat(e.wrapped) for e in f.Edges()) if c], "bends": bends, "t": round(t, 6), "w": round(bb.xlen, 4), "h": round(bb.ylen, 4)}
+    return {"curves": [c for c in (drawing2d.flat(e.wrapped) for e in f.Edges()) if c], "bends": bends, "forms": [c for m in marks for c in (drawing2d.flat(e.wrapped) for e in m.Edges()) if c], "t": round(t, 6), "w": round(bb.xlen, 4), "h": round(bb.ylen, 4)}
 
 
 def make_flat(st, fid, p):
     """Shows the part unbent, lying where its fixed face is."""
-    bid, f, t, _ = pattern(st, p)
-    face = find_face(st.bodies, p["face"])[1]
-    n, _ = face_normal(face)
-    fr = Frame(cq.Shape.cast(face).Center().toTuple(), n.toTuple())
+    bid, f, t, *_ = pattern(st, p)
+    fr = start(st.bodies[bid], find_face(st.bodies, p["face"])[1])[1]
+    n = fr.n
     b = BRepPrimAPI_MakePrism(features.placed(f, fr).wrapped, gp_Vec(*(n * -t).toTuple()))
     st.bodies[bid] = Body(solid(b.Shape()), fid=fid)
     st.gone[fid] = bid
+
+
+import forming  # noqa: E402  (it needs this module first)

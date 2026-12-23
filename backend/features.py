@@ -20,6 +20,7 @@ from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Vec
 import assembly
 import drawing2d
 import folding
+import forming
 import lettering
 import members
 import molds
@@ -984,7 +985,10 @@ def repeat(st, fid, p, moves):
             if not copies:
                 continue
             home = st.owner(x) or st.real(target)
-            if op == "new" or op == "add":
+            if op == "form":
+                forming.press(st, fid, copies, home)
+                st.tools[fid] = (copies, op, home)
+            elif op == "new" or op == "add":
                 st.apply(fid, copies, "add", home if home in st.bodies else None)
             else:
                 st.apply(fid, copies, op, home if home in st.bodies else None)
@@ -1074,7 +1078,7 @@ MAKERS = {
     "moveface": make_moveface, "delface": make_delface, "rib": make_rib, "helix": make_helix, "path3d": make_path3d, "split": make_split, "scale": make_scale,
     "curvepat": make_curvepat, "pointpat": make_pointpat,
     "patch": surfaces.make_patch, "offsurf": surfaces.make_offsurf, "knit": surfaces.make_knit, "trim": surfaces.make_trim, "thicken": surfaces.make_thicken,
-    "smbase": sheet.make_base, "smflange": sheet.make_flange, "smflat": sheet.make_flat, "smhem": sheet.make_hem, "smbend": folding.make_sketch_bend, "smjog": folding.make_jog, "smcorner": folding.make_corner, "smconvert": folding.make_convert,
+    "smbase": sheet.make_base, "smflange": sheet.make_flange, "smflat": sheet.make_flat, "smhem": sheet.make_hem, "smbend": folding.make_sketch_bend, "smjog": folding.make_jog, "smcorner": folding.make_corner, "smconvert": folding.make_convert, "smform": forming.make_form, "smrelief": forming.make_relief, "smloft": forming.make_loftbend,
     "member": members.make_member, "endcap": members.make_endcap, "gusset": members.make_gusset,
     "ruled": surfaces.make_ruled, "midsurf": surfaces.make_midsurf, "replace": surfaces.make_replace, "mold": molds.make_mold, "core": molds.make_core, "subs": members.make_subs, "baseplate": members.make_baseplate, "dome": shapes.make_dome, "wrap": shapes.make_wrap, "thread": shapes.make_thread, "splitline": shapes.make_splitline, "flex": shapes.make_flex,
     "fillpat": shapes.make_fillpat, "delbody": shapes.make_delbody, "boss": shapes.make_boss, "lip": shapes.make_lip, "axis": shapes.make_axis,
