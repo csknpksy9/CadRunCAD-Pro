@@ -4,9 +4,12 @@ Milling: Fanuc, Mazak (EIA/ISO), Siemens Sinumerik, Heidenhain (Klartext), gener
 and GRBL. Written after the programming manuals, not tried on a machine: the first run of a program belongs in the air."""
 import math
 
+from . import mazatrol
 from .path import arc_length, lathe
 
 FLAT = str.maketrans("çğıöşüÇĞİÖŞÜâîûÂÎÛØ×,", "cgiosuCGIOSUaiuAIUDX.")
+# Codes for driven tools on a lathe: C axis on, tool turning, tool stopped, C axis off. They differ by the builder of the machine.
+LIVE = {"fanuc": ("M45", "M13 S{s}", "M15", "M46"), "mazak": ("M200", "M203 S{s}", "M205", "M202"), "siemens": ("SPOS=0", "S2={s} M2=3", "M2=5", ""), "iso": ("M45", "M13 S{s}", "M15", "M46")}
 CYCLES = ("drill", "spot", "peck", "chip", "tap", "ream", "bore")
 
 
@@ -23,8 +26,12 @@ class ISO:
     """Fanuc-like code; the others change parts of it."""
     name, ext, dec, canned = "ISO", "nc", 3, True
     G28 = True  # goes home over G28
+    tilts = False  # knows tilted planes
 
-    def __init__(self, cam, setup, res):
+    def __init__(self, cam, setup, res, tilted=()):
+        if tilted and not self.tilts:
+            raise ValueError(f"{self.name} çıktısında eğik düzlem yok. Eğik yüzler için Fanuc, Mazak, Siemens veya Heidenhain seçin")
+        self.tilted, self.plane = tilted, None
         self.cam, self.setup, self.res, self.o = cam, setup, res, cam.get("prog") or {}
         self.out, self.n, self.at, self.mode, self.fnow, self.notes = [], 0, [None] * 3, None, None, []
         self.turn = setup.get("kind") == "turn"
@@ -81,22 +88,105 @@ class ISO:
 
     # ---------- the program ----------
     def write(self):
-        self.head()
-        last = None
-        ops = [(op, self.res["ops"][op["id"]]) for op in self.setup["ops"] if not op.get("off")]
+        ops = [(op, r["ops"][op["id"]], q) for s, r, q in [(self.setup, self.res, None), *self.tilted] for op in s["ops"] if not op.get("off")]
+        self.ops = [q[0] for q in ops]
         if not ops:
             raise ValueError(f"{self.setup.get('name')}: açık işlem yok")
-        for i, (op, r) in enumerate(ops):
+        self.head()
+        last = None
+        if self.tilted:
+            self.note("Eğik düzlemler tezgahın iki döner eksenini ister. Dönüşleri ilk seferde parçasız ve yavaş deneyin; takım tutucusunun ve tablanın çarpmadığını denetleyin")
+        for i, (op, r, plane) in enumerate(ops):
             t = self.tools[op["tool"]]
-            nxt = next((self.tools[q["tool"]] for q, _ in ops[i + 1:] if q["tool"] != op["tool"]), None)
+            nxt = next((self.tools[q["tool"]] for q, _, _ in ops[i + 1:] if q["tool"] != op["tool"]), None)
             self.fnow, self.mode = None, None
             self.say(op.get("name") or op["k"])
+            if self.turn and op["k"] == "drill":
+                self.live(op, t, r, t is not last)
+                last = t
+                continue
+            if plane is not self.plane:
+                if last is not None and (t is last or self.reload):  # else the change of the tool does this
+                    self.home()
+                    self.flat()
+                self.plane, self.moved = plane, True
+                last = None if self.reload else last
             self.begin(op, t, r, t is not last, nxt)
+            self.moved = False
             self.body(op, t, r)
-            self.stop(op, i + 1 < len(ops) and ops[i + 1][0]["tool"] == op["tool"])
+            self.stop(op, i + 1 < len(ops) and ops[i + 1][0]["tool"] == op["tool"] and ops[i + 1][2] is plane)
             last = t
         self.foot()
         return "\n".join(self.out) + "\n"
+
+    # ---------- tilted planes ----------
+    moved, tilt_on, reload = False, False, False  # reload: a tool is called again after the plane has changed
+
+    def flat(self):
+        if self.tilt_on:
+            self.line("G49")
+            self.line("G69")
+            self.tilt_on = False
+
+    def swivel(self):
+        """The plane of the operation, after the tool is in the spindle and before it moves."""
+        if self.plane and not self.tilt_on:
+            a = euler_zxz(self.plane["R"])
+            self.line("G49")
+            self.line("G90", self.wcs())
+            self.line("G68.2", *(k + self.num(v) for k, v in zip("XYZIJK", (*self.plane["o"], *a))))
+            self.line("G53.1")
+            self.tilt_on, self.mode = True, None
+
+    # ---------- driven tools on a lathe ----------
+    minute, turnwise, angle = "G98", "G99", "C{}"
+
+    def codes(self):
+        own = (self.cam.get("mach") or {}).get("live") or {}
+        k = next((q for q, c in POSTS.items() if type(self) is c), "")
+        if k not in LIVE:
+            raise ValueError(f"{self.name} çıktısında tornada canlı takım yok")
+        return [str(own[n]) if own.get(n) not in (None, "") else d for n, d in zip(("on", "cw", "stop", "off"), LIVE[k])]
+
+    def live(self, op, t, r, change):
+        """Holes beside the axis: the spindle turns each to the tool as a C axis. Written move by move, without a cycle."""
+        on, cw, stop, off = self.codes()
+        if op.get("cycle") == "tap":
+            raise ValueError(f"{op.get('name')}: canlı takımla kılavuz yazılamıyor; delikleri delin, dişi ayrı çekin")
+        self.note(f"Canlı takım kodları ({', '.join(q for q in (on, cw, stop, off) if q)}) tezgah üreticisine göre değişir; Tezgah penceresinden kendi kodlarınızı yazın")
+        if change:
+            self.home()
+            self.pick(t)
+        self.line("M5")
+        self.line(self.wcs(), self.minute)
+        self.line(on)
+        self.line(cw.replace("{s}", str(self.speed(op))), self.coolant(op))
+        at, c0, dw = [None] * 3, None, (r.get("cycle") or {}).get("dwell")
+        for m in r["moves"]:
+            rad, z = 2 * math.hypot(m[1], m[2]), m[3]
+            c = c0 if rad < 1e-6 and c0 is not None else round(math.degrees(math.atan2(m[2], m[1])) % 360, 3)
+            now = [round(rad, self.dec), c, round(z, self.dec)]
+            w = [k for k, a, b in ((f"X{self.num(rad)}", now[0], at[0]), (self.angle.format(self.num(c, 3)), c, at[1]), (f"Z{self.num(z)}", now[2], at[2])) if a != b]
+            down = m[0] != 0 and at[2] is not None and now[2] < at[2]
+            if at[0] is None:  # first outside the part, then to the hole
+                self.line("G0", w[2])
+                w = w[:2]
+            if w:
+                self.line("G0" if m[0] == 0 else "G1", *w, "" if m[0] == 0 else f"F{self.num(m[4], 1)}")
+            if dw and down and m is [q for q in r["moves"] if q[1:3] == m[1:3] and q[3] == min(p[3] for p in r["moves"] if p[1:3] == m[1:3])][0]:
+                self.line("G4", self.wait(dw))
+            at, c0 = now, c
+        self.line("M9" if op.get("cool") != "off" else "")
+        self.line(stop)
+        self.line(off)
+        self.line(self.turnwise)
+        self.at, self.mode, self.fnow = [None] * 3, None, None
+
+    def pick(self, t):
+        self.line(f"T{self.toolno(t):02d}{self.toolno(t):02d}")
+
+    def wait(self, s):
+        return f"P{int(round(s * 1000))}"
 
     def wcs(self):
         return f"G{int(self.setup.get('wcs') or 54)}"
@@ -119,9 +209,9 @@ class ISO:
         b = self.res["box"]
         self.say(f"HAM PARCA {b[3] - b[0]:g} X {b[4] - b[1]:g} X {b[5] - b[2]:g}" if not self.turn else f"HAM PARCA CAP {b[3] - b[0]:g} BOY {b[5] - b[2]:g}")
         seen = []
-        for op in self.setup["ops"]:
+        for op in self.ops:
             t = self.tools.get(op.get("tool"))
-            if t and not op.get("off") and t["id"] not in seen:
+            if t and t["id"] not in seen:
                 seen.append(t["id"])
                 self.say(f"T{self.toolno(t)} {t.get('name') or ''}")
 
@@ -143,11 +233,12 @@ class ISO:
             self.line(f"T{self.toolno(t)} M6")
             if nxt and self.o.get("pre"):
                 self.line(f"T{self.toolno(nxt)}")
+        self.swivel()
         self.at = [None] * 3
         x = self.xyz([p[0], p[1], 0], True)[:2]
         self.at[2] = None
-        self.line("G90", self.wcs(), self.g("G0"), *x, f"S{self.speed(op)}", self.spindle(op, t))
-        if change:
+        self.line("G90", "" if self.tilt_on else self.wcs(), self.g("G0"), *x, f"S{self.speed(op)}", self.spindle(op, t))
+        if change or self.moved:
             self.line(f"G43 H{self.toolno(t)}", *self.xyz(p), self.coolant(op))
         else:
             self.line(*self.xyz(p), self.coolant(op))
@@ -177,6 +268,8 @@ class ISO:
             self.line("G91 G28 Z0.")
             self.line("G90")
         self.at, self.mode = [None] * 3, None
+        if self.tilt_on:  # the tool is changed in the plane of the clamping
+            self.flat()
 
     def stop(self, op, stay):
         if not stay:
@@ -285,14 +378,14 @@ class ISO:
 
 
 class Fanuc(ISO):
-    name = "Fanuc"
+    name, tilts = "Fanuc", True
 
     def tapmode(self, op):
         self.line(f"M29 S{self.speed(op)}")
 
 
 class Mazak(ISO):
-    name, ext = "Mazak EIA/ISO", "eia"
+    name, ext, tilts = "Mazak EIA/ISO", "eia", True
 
 
 class Linux(ISO):
@@ -378,7 +471,26 @@ class Grbl(ISO):
 
 
 class Siemens(ISO):
-    name, ext, dec = "Siemens Sinumerik", "mpf", 4
+    name, ext, dec, tilts = "Siemens Sinumerik", "mpf", 4, True
+    minute, turnwise, angle = "G94", "G95", "C=DC({})"
+
+    def pick(self, t):
+        self.line(self.tool(t), "D1")
+
+    def wait(self, s):
+        return f"F{self.num(s, 2)}"
+
+    def flat(self):
+        if self.tilt_on:
+            self.line("CYCLE800()")
+            self.tilt_on = False
+
+    def swivel(self):
+        """The swivel cycle, axis by axis: X, then the new Y, then the new Z (mode 57)."""
+        if self.plane and not self.tilt_on:
+            self.line(self.wcs(), "D1")
+            self.line(f"CYCLE800(0,\"\",0,57,{','.join(self.num(v) for v in (*self.plane['o'], *euler_xyz(self.plane['R'])))},0,0,0,-1)")
+            self.tilt_on, self.mode = True, None
 
     def num(self, v, dec=None):
         t = super().num(v, dec).rstrip(".")
@@ -400,7 +512,8 @@ class Siemens(ISO):
             b = self.res["box"]
             self.line("G0", f"X{self.num(2 * b[3] + 100)}", f"Z{self.num(b[5] + 100)}")
         else:
-            self.line("G0 G53 Z0 D0")
+            self.line("G0 SUPA Z0 D0" if self.tilted else "G0 G53 Z0 D0")
+            self.flat()
         self.at, self.mode = [None] * 3, None
 
     def begin(self, op, t, r, change, nxt):
@@ -413,8 +526,9 @@ class Siemens(ISO):
             self.line("M6")
             if nxt and self.o.get("pre"):
                 self.line(self.tool(nxt))
+        self.swivel()
         self.at = [None] * 3
-        self.line(self.wcs(), "D1")
+        self.line("" if self.tilt_on else self.wcs(), "D1")
         self.line(self.g("G0"), *self.xyz([p[0], p[1], 0])[:2], f"S{self.speed(op)}", self.spindle(op, t))
         self.at[2] = None
         self.line(*self.xyz(p), self.coolant(op))
@@ -472,7 +586,24 @@ class Siemens(ISO):
 
 
 class Heidenhain(ISO):
-    name, ext, dec = "Heidenhain", "h", 4
+    name, ext, dec, tilts, reload = "Heidenhain", "h", 4, True, True
+
+    def home(self):
+        self.line("L Z+0 R0 FMAX M91")
+        self.at = [None] * 3
+
+    def flat(self):
+        if self.tilt_on:
+            self.line("PLANE RESET STAY")
+            self.line("TRANS DATUM AXIS X+0 Y+0 Z+0")
+            self.tilt_on = False
+
+    def swivel(self):
+        """The origin first, then the spatial angles: about the X, Y and Z of the clamping, in this order."""
+        if self.plane and not self.tilt_on:
+            self.line("TRANS DATUM AXIS", *(k + self.num(v) for k, v in zip("XYZ", self.plane["o"])))
+            self.line("PLANE SPATIAL", *(k + self.num(v) for k, v in zip(("SPA", "SPB", "SPC"), spatial(self.plane["R"]))), "TURN FMAX")
+            self.tilt_on = True
 
     def num(self, v, dec=None):
         t = super().num(v, dec).rstrip(".") or "0"
@@ -495,12 +626,18 @@ class Heidenhain(ISO):
         self.line(f"BLK FORM 0.1 Z X{self.num(b[0])} Y{self.num(b[1])} Z{self.num(b[2])}")
         self.line(f"BLK FORM 0.2 X{self.num(b[3])} Y{self.num(b[4])} Z{self.num(b[5])}")
         self.listing()
+        if self.tilted:
+            self.line("PLANE RESET STAY")
 
     def begin(self, op, t, r, change, nxt):
         p = self.first(r)
+        if self.tilt_on and change:  # another tool for the same plane: away and level first
+            self.home()
+            self.flat()
         self.line(f"TOOL CALL {self.toolno(t)} Z S{self.speed(op)}")
         if change and nxt and self.o.get("pre"):
             self.line(f"TOOL DEF {self.toolno(nxt)}")
+        self.swivel()
         self.at = [None] * 3
         if not change:
             self.line("L", *self.xyz([p[0], p[1], p[2]])[2:], "R0 FMAX")
@@ -522,6 +659,11 @@ class Heidenhain(ISO):
             self.line("M5")
 
     def foot(self):
+        if self.tilted:
+            self.home()
+            if self.tilt_on:
+                self.line("PLANE RESET TURN FMAX")
+                self.line("TRANS DATUM AXIS X+0 Y+0 Z+0")
         self.line("M30")
         self.line(f"END PGM {self.pgm} MM")
 
@@ -577,17 +719,51 @@ class Heidenhain(ISO):
         self.at, self.fnow = [None] * 3, None
 
 
+# ---------- angles of a tilted plane, in degrees, from its axes as the columns of R ----------
+def deg(*a):
+    return tuple(round(math.degrees(v), 5) + 0.0 for v in a)
+
+
+def euler_zxz(R):
+    """R = Rz(I) Rx(J) Rz(K): the angles of G68.2"""
+    j = math.acos(max(-1.0, min(1.0, R[2][2])))
+    if math.sin(j) < 1e-7:  # facing up or down: one turn is enough
+        return deg(math.atan2(R[1][0], R[0][0]), j, 0.0)
+    return deg(math.atan2(R[0][2], -R[1][2]), j, math.atan2(R[2][0], R[2][1]))
+
+
+def euler_xyz(R):
+    """R = Rx(A) Ry(B) Rz(C)"""
+    b = math.asin(max(-1.0, min(1.0, R[0][2])))
+    if math.cos(b) < 1e-7:
+        return deg(math.atan2(R[2][1], R[1][1]), b, 0.0)
+    return deg(math.atan2(-R[1][2], R[2][2]), b, math.atan2(-R[0][1], R[0][0]))
+
+
+def spatial(R):
+    """R = Rz(C) Ry(B) Rx(A)"""
+    b = math.asin(max(-1.0, min(1.0, -R[2][0])))
+    if math.cos(b) < 1e-7:
+        return deg(math.atan2(-R[1][2], R[1][1]), b, 0.0)
+    return deg(math.atan2(R[2][1], R[2][2]), b, math.atan2(R[1][0], R[0][0]))
+
+
 POSTS = {"iso": ISO, "fanuc": Fanuc, "mazak": Mazak, "siemens": Siemens, "heidenhain": Heidenhain, "linuxcnc": Linux, "grbl": Grbl}
 
 
 def write(cam, parts):
-    """[(setup, computed paths)] → {files: [{name, text}], notes}"""
-    k = cam.get("post") or "fanuc"
+    """[(setup, computed paths, [(tilted setup, its paths, its plane)])] → {files: [{name, text}], notes}"""
+    k, files, notes = cam.get("post") or "fanuc", [], []
+    if k == "mazatrol":
+        for s, r, _ in parts:
+            t, more = mazatrol.write(cam, s, r, r["job"])
+            files.append({"name": f"{word(f'{(cam.get("prog") or {}).get("name") or "OPENCAD"} {s.get("name") or ""}', 40)}_mazatrol.txt", "text": t})
+            notes += [q for q in more if q not in notes]
+        return {"files": files, "notes": notes}
     if k not in POSTS:
         raise ValueError(f"Bilinmeyen kumanda: {k}")
-    files, notes = [], []
-    for i, (s, r) in enumerate(parts):
-        c = POSTS[k]({**cam, "prog": {**(cam.get("prog") or {}), "no": int((cam.get("prog") or {}).get("no") or 1000) + i}}, s, r)
+    for i, (s, r, tilted) in enumerate(parts):
+        c = POSTS[k]({**cam, "prog": {**(cam.get("prog") or {}), "no": int((cam.get("prog") or {}).get("no") or 1000) + i}}, s, r, tilted)
         if c.turn and k == "grbl":
             raise ValueError("GRBL çıktısı yalnızca freze için")
         t = c.write()

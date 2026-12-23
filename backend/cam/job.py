@@ -32,6 +32,7 @@ class Job:
         if not self.bodies:
             raise ValueError("İşlenecek katı gövde yok" if not want else "Seçilen gövde artık modelde yok")
         self.rounds = self.found = self.names = self._prof = None
+        self.base = Job(st, setup["base"]) if setup.get("base") else None  # a tilted plane of the same clamping
         self.frame = self.axes()
         self.mesh = Mesh(self.bodies, self.matrix(self.frame))
         self.place()
@@ -71,7 +72,13 @@ class Job:
         lo, hi = M.lo.copy(), M.hi.copy()
         side, top, low = num(q, "side", 2), num(q, "top", 1), num(q, "low", 0)
         z0, z1 = lo[2] - low, hi[2] + top
-        if k == "body":
+        if self.base:  # the stock is the one of the clamping, seen from here
+            B = self.base
+            C = np.array(shapely.convex_hull(B.stock).exterior.coords)
+            P = np.array([B.frame.at(x, y, z).toTuple() for z in (B.bottom, B.top) for x, y in C]) @ M.T[:, :3].T + M.T[:, 3]
+            shape, z0, z1 = shapely.MultiPoint(P[:, :2]).convex_hull, float(P[:, 2].min()), float(P[:, 2].max())
+            box = shape.bounds
+        elif k == "body":
             b = self.st.bodies.get(self.st.real(q.get("body")))
             if b is None:
                 raise ValueError("Ham parça olarak bir gövde seçin")
@@ -95,7 +102,10 @@ class Job:
             shape = shapely.box(*box)
         # the origin: a point of the stock (or of the model), then a shift
         o, org = np.zeros(3), s.get("org") or {}
-        if not org.get("model"):
+        if self.base:  # zero in the middle of the picked face, or where the clamping has it
+            p = (s.get("dir") or {}).get("p")
+            o = M.T[:, :3] @ np.array(p if p else self.base.frame.o.toTuple(), float) + M.T[:, 3]
+        elif not org.get("model"):
             i, j = int(num(org, "x", 0 if self.kind == "turn" else -1)), int(num(org, "y", 0 if self.kind == "turn" else -1))
             if self.kind != "turn":
                 o[0], o[1] = [box[0], (box[0] + box[2]) / 2, box[2]][i + 1], [box[1], (box[1] + box[3]) / 2, box[3]][j + 1]
@@ -158,7 +168,7 @@ def text(*a):
     return hashlib.sha1(json.dumps(a, sort_keys=True).encode()).hexdigest()
 
 
-SETUP = ("kind", "bodies", "dir", "flip", "rot", "stock", "org", "clear", "avoid")
+SETUP = ("kind", "bodies", "dir", "flip", "rot", "stock", "org", "clear", "avoid", "base")
 
 
 def job_of(feats, setup):
@@ -258,22 +268,37 @@ def recognise(feats, setup):
     with cad_engine._lock:
         key, job = job_of(feats, setup)
         if job.kind == "turn":
-            return {**job.json(), "features": job.turned()["features"] + [f for f in holes.features(job) if f["k"] == "hole" and math.hypot(f["x"], f["y"]) < 1e-3]}
+            return {**job.json(), "features": job.turned()["features"] + [{**f, **({"off": True} if math.hypot(f["x"], f["y"]) > 1e-3 else {})} for f in holes.features(job) if f["k"] == "hole"]}
         return {**job.json(), "features": holes.features(job)}
 
 
 def program(feats, cam, setups):
     """The program for the machine: {text, name, notes}"""
-    parts = []
+    parts, main = [], {}
     for s in setups:
         r = compute(feats, s, s["ops"], cam["tools"])
+        if cam.get("post") == "mazatrol" and not r.get("error"):
+            r["job"] = job_of(feats, s)[1]
         if r.get("error"):
             raise ValueError(f"{s.get('name')}: {r['error']}")
         for op in s["ops"]:
             if not op.get("off") and r["ops"][op["id"]].get("error"):
                 raise ValueError(f"{op.get('name')}: {r['ops'][op['id']]['error']}. Düzeltin veya işlemi kapatın")
-        parts.append((s, r))
+        if s.get("base"):
+            if s.get("on") not in main:
+                raise ValueError(f"{s.get('name')}: bağlı olduğu bağlama programda yok")
+            b = main[s["on"]]
+            b[2].append((s, r, plane(b[1]["frame"], r["frame"])))
+        else:
+            main[s.get("id")] = q = (s, r, [])
+            parts.append(q)
     return post.write(cam, parts)
+
+
+def plane(base, tilt):
+    """A tilted plane seen from the main one: its origin, and its axes as the columns of a matrix."""
+    A, B = (np.array([f["x"], np.cross(f["n"], f["x"]), f["n"]], float).T for f in (base, tilt))
+    return {"o": A.T @ (np.array(tilt["o"], float) - np.array(base["o"], float)), "R": A.T @ B}
 
 
 __all__ = ["Job", "arc_points", "compute", "cq", "program", "recognise"]

@@ -77,7 +77,7 @@ export const MENUS = [
     { l: "Kesim Listesi", c: "CUTLIST" },
   ] },
   { id: "cam", label: "CAM", items: [
-    { l: "Tezgah ve Kumanda...", c: "CAMMACHINE" }, { l: "Freze Bağlaması", c: "CAMSETUP", strong: true }, { l: "Torna Bağlaması", c: "CAMTURN", strong: true }, { l: "Takım Yönü / Dönme Ekseni", c: "CAMAXIS" }, { l: "Yasak Bölge (pabuçlar)", c: "CAMAVOID" }, { l: "Takım Listesi...", c: "CAMTOOLS" }, "-",
+    { l: "Tezgah ve Kumanda...", c: "CAMMACHINE" }, { l: "Freze Bağlaması", c: "CAMSETUP", strong: true }, { l: "Torna Bağlaması", c: "CAMTURN", strong: true }, { l: "Eğik Düzlem Ekle (3+2 eksen)", c: "CAMTILT" }, { l: "Takım Yönü / Dönme Ekseni", c: "CAMAXIS" }, { l: "Yasak Bölge (pabuçlar)", c: "CAMAVOID" }, { l: "Takım Listesi...", c: "CAMTOOLS" }, "-",
     { l: "Özellikleri Tanı", c: "CAMFEATURES" }, { l: "İşlem Planı Oluştur", c: "CAMPLAN", strong: true }, { l: "Takım Yollarını Hesapla", c: "CAMPATHS" }, "-",
     { l: "Toleransları Tanı...", c: "CAMTBMLIST" }, { l: "Toleransa Göre Plan", c: "CAMTBM" }, { l: "Tolerans Aralıkları...", c: "CAMTBMSET" }, "-",
     { l: "Simülasyon", c: "CAMSIM", strong: true }, { l: "Adım Adım İzle", c: "CAMSTEP" }, { l: "Programı Yaz (G-kodu)...", c: "CAMPOST", strong: true }, { l: "Ayar Sayfası...", c: "CAMSHEET" },
@@ -270,7 +270,7 @@ export const RIBBON = {
     { title: "Liste", tools: [["CUTLIST", "Kesim Listesi", "List", 1], ["VIEWBASE", "Teknik Resim", "FileText"], ["MEASURE3D", "Ölç", "Ruler"], ["CONFIGS", "Çeşitler", "TableProperties"]] },
   ] },
   cam: { label: "CAM", d3: 1, panels: [
-    { title: "Hazırlık", tools: [["CAMMACHINE", "Tezgah", "Factory", 1], ["CAMSETUP", "Freze Bağlaması", "Box", 1], ["CAMTURN", "Torna Bağlaması", "Cylinder", 1], ["CAMTOOLS", "Takımlar", "Wrench"], ["CAMAXIS", "Takım Yönü", "Axis3d"], ["CAMAVOID", "Yasak Bölge", "Ban"]] },
+    { title: "Hazırlık", tools: [["CAMMACHINE", "Tezgah", "Factory", 1], ["CAMSETUP", "Freze Bağlaması", "Box", 1], ["CAMTURN", "Torna Bağlaması", "Cylinder", 1], ["CAMTILT", "Eğik Düzlem", "Rotate3d"], ["CAMTOOLS", "Takımlar", "Wrench"], ["CAMAXIS", "Takım Yönü", "Axis3d"], ["CAMAVOID", "Yasak Bölge", "Ban"]] },
     { title: "Plan", tools: [["CAMFEATURES", "Özellikleri Tanı", "ScanSearch", 1], ["CAMPLAN", "İşlem Planı", "ListChecks", 1], ["CAMPATHS", "Takım Yolları", "Route", 1]] },
     { title: "Tolerans (TBM)", tools: [["CAMTBMLIST", "Tolerans Tanı", "Diff"], ["CAMTBM", "Toleranslı Plan", "Target"], ["CAMTBMSET", "Aralıklar", "Settings2"]] },
     { title: "Çıktı", tools: [["CAMSIM", "Simülasyon", "Play", 1], ["CAMPOST", "Program (G-kodu)", "FileCode2", 1], ["CAMSTEP", "Adım Adım", "StepForward"], ["CAMSHEET", "Ayar Sayfası", "ClipboardList"]] },

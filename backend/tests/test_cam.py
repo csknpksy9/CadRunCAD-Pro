@@ -9,6 +9,7 @@ from cam_check import Block
 from test_parametric import F, circle, rect, sketch
 
 import cam.job as J
+from cam import post
 from cam.path import arc_points
 from cam.turn import Turn
 
@@ -297,3 +298,130 @@ def test_a_program_is_refused_while_an_operation_fails():
         J.program(PART, {"tools": TOOLS, "post": "fanuc"}, [{**MILL, "ops": [op("a", "pocket", "f50", refs=floor(), ap=2, ae=20)]}])
     with pytest.raises(ValueError, match="Tornalama"):
         J.program(shaft(), {"tools": CUTTERS, "post": "heidenhain"}, [{**LATHE, "ops": TURNING[:1]}])
+
+
+# ---------- tilted planes ----------
+
+def tilted():
+    """A block with one upper edge cut away at 30°, and a hole square to that slope."""
+    P = [(0, 0), (80, 0), (80, 20), (80 - 20 / math.tan(math.radians(30)), 40), (0, 40)]
+    return [sketch("s1", {"std": "XZ"}, [{"id": f"q{i}", "t": "line", "p1": P[i], "p2": P[(i + 1) % 5]} for i in range(5)]), F("e1", "extrude", sketch="s1", h=50, op="new"),
+            F("h1", "hole", face={"f": "e1/s/q2"}, u=-25, v=-39.28, d=8, depth=10, tip=118)]
+
+
+def spin(axis, a):
+    c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
+    return np.array({"x": [[1, 0, 0], [0, c, -s], [0, s, c]], "y": [[c, 0, s], [0, 1, 0], [-s, 0, c]], "z": [[c, -s, 0], [s, c, 0], [0, 0, 1]]}[axis])
+
+
+def test_angles_of_a_tilted_plane():
+    for a, b, c in [(0, 0, 0), (90, 0, 90), (0, 90, 30), (25, -40, 110), (180, 0, 45), (0, -90, 0), (35, 0, 0)]:
+        R = spin("z", c) @ spin("y", b) @ spin("x", a)
+        i, j, k = post.euler_zxz(R)
+        assert spin("z", i) @ spin("x", j) @ spin("z", k) == pytest.approx(R, abs=1e-6)
+        x, y, z = post.euler_xyz(R)
+        assert spin("x", x) @ spin("y", y) @ spin("z", z) == pytest.approx(R, abs=1e-6)
+        x, y, z = post.spatial(R)
+        assert spin("z", z) @ spin("y", y) @ spin("x", x) == pytest.approx(R, abs=1e-6)
+    assert post.spatial(spin("z", 90) @ spin("x", 90)) == pytest.approx((90, 0, 90))  # the right side of a cube, as in the example of the maker
+
+
+def slope_setup(part):
+    base = {**MILL, "id": "base", "stock": {"side": 2, "top": 1}}
+    return base, {"id": "tilt", "name": "Eğik", "kind": "mill", "dir": {"f": "e1/s/q2", "p": [62.68, -25, 30]}, "on": "base", "base": base}
+
+
+def test_a_tilted_plane_shares_the_stock_of_its_clamping():
+    base, tilt = slope_setup(tilted())
+    r = J.recognise(tilted(), tilt)
+    hole = next(f for f in r["features"] if f["k"] == "hole")
+    assert hole["d"] == 8 and hole["top"] == pytest.approx(0, abs=1e-3)
+    job = J.job_of(tilted(), tilt)[1]
+    assert job.stock.covers(job.mesh.shadow(job.mesh.lo[2] - 1)) and job.bottom < job.mesh.lo[2]  # the part lies in the stock
+    assert r["box"][5] > hole["top"] + 5
+
+
+@pytest.mark.parametrize("kind", ["fanuc", "mazak", "siemens", "heidenhain"])
+def test_tilted_program(kind):
+    part = tilted()
+    base, tilt = slope_setup(part)
+    hole = next(f for f in J.recognise(part, tilt)["features"] if f["k"] == "hole")["refs"]
+    S = [{**base, "ops": [op("a", "face", "f50", ap=2, ae=35)]}, {**tilt, "ops": [op("b", "drill", "d8", refs=hole), op("c", "drill", "e6", cycle="ream", refs=hole)]}]
+    q = J.program(part, {"tools": TOOLS, "post": kind}, S)
+    assert len(q["files"]) == 1 and any("döner eksen" in n for n in q["notes"])
+    t = q["files"][0]["text"]
+    # the point of the hole on the machine, through the plane that the program sets
+    job, tj = J.job_of(part, base)[1], J.job_of(part, tilt)[1]
+    word = {"fanuc": r"G68\.2 (.*)", "mazak": r"G68\.2 (.*)", "siemens": r'CYCLE800\(0,"",0,57,(.*?),0,0,0,-1\)', "heidenhain": r"TRANS DATUM AXIS (.*)\n\d+ PLANE SPATIAL (.*) TURN"}[kind]
+    v = [float(x) for x in re.findall(r"[-+]?\d+\.?\d*", " ".join(re.search(word, t).groups()))]
+    R = {"siemens": lambda a, b, c: spin("x", a) @ spin("y", b) @ spin("z", c), "heidenhain": lambda a, b, c: spin("z", c) @ spin("y", b) @ spin("x", a)}.get(kind, lambda a, b, c: spin("z", a) @ spin("x", b) @ spin("z", c))(*v[3:])
+    for p in ((0, 0, 0), (3, 7, -5)):
+        world = np.array([tj.frame.at(*p).toTuple()])
+        assert R @ p + v[:3] == pytest.approx(job.mesh.put(world)[0], abs=2e-3)
+    lines = t.splitlines()
+    on, off = {"siemens": ("CYCLE800(0", "CYCLE800()"), "heidenhain": ("PLANE SPATIAL", "PLANE RESET")}.get(kind, ("G68.2", "G69"))
+    state = False
+    for s in lines:
+        if on in s:
+            assert not state
+            state = True
+        elif off in s:
+            state = False
+        assert not (state and (re.search(r"\bM6\b", s) or "TOOL CALL" in s)), "tool change in a tilted plane"
+        assert not (state and kind != "siemens" and re.search(r"\bG54\b", s) and on not in s)
+    assert not state
+
+
+def test_tilted_planes_need_a_control_that_knows_them():
+    part = tilted()
+    base, tilt = slope_setup(part)
+    hole = next(f for f in J.recognise(part, tilt)["features"] if f["k"] == "hole")["refs"]
+    with pytest.raises(ValueError, match="eğik düzlem yok"):
+        J.program(part, {"tools": TOOLS, "post": "grbl"}, [{**base, "ops": []}, {**tilt, "ops": [op("b", "drill", "d8", refs=hole)]}])
+
+
+# ---------- driven tools and the Mazatrol list ----------
+
+def flange():
+    return [
+        sketch("s1", {"std": "XY"}, circle(0, 0, 30)), F("e1", "extrude", sketch="s1", h=20, op="new"),
+        F("h1", "hole", face={"f": "e1/end"}, u=20, v=0, d=6), F("h2", "hole", face={"f": "e1/end"}, u=0, v=20, d=6)]
+
+
+@pytest.mark.parametrize("kind", ["fanuc", "siemens"])
+def test_holes_beside_the_axis_with_a_driven_tool(kind):
+    f = [q for q in J.recognise(flange(), LATHE)["features"] if q["k"] == "hole"]
+    assert len(f) == 2 and all(q["off"] for q in f)
+    T6 = {"id": "d6", "n": 9, "k": "drill", "d": 6}
+    o = op("a", "drill", "d6", cycle="peck", q=5, refs=f[0]["refs"] + f[1]["refs"])
+    r = J.compute(flange(), LATHE, [o], [T6])["ops"]["a"]
+    t = J.program(flange(), {"tools": [T6], "post": kind, "mach": {"live": {"cw": "M133 P{s}"}}}, [{**LATHE, "ops": [o]}])["files"][0]["text"]
+    assert "M133 P3000" in t
+    at, ends = {"X": 0, "C": 0, "Z": 0}, set()
+    for s in t.splitlines():
+        if re.match(r"G[01] ", s):
+            at.update({k: float(v) for k, v in re.findall(r"([XZ])(-?[\d.]+)", s)})
+            c = re.search(r"C(?:=DC\()?(-?[\d.]+)", s)
+            at["C"] = float(c[1]) if c else at["C"]
+            if s.startswith("G1"):
+                a = math.radians(at["C"])
+                ends.add((round(at["X"] / 2 * math.cos(a), 2) + 0.0, round(at["X"] / 2 * math.sin(a), 2) + 0.0, at["Z"]))
+    want = {(round(m[1], 2) + 0.0, round(m[2], 2) + 0.0, m[3]) for m in r["moves"] if m[0] == 1}
+    assert {q[:2] for q in ends} == {q[:2] for q in want} and min(q[2] for q in ends) == pytest.approx(min(q[2] for q in want), abs=1e-3)
+
+
+def test_mazatrol_list():
+    ops = [{**o, "name": o["k"]} for o in TURNING]
+    q = J.program(shaft(), {"tools": CUTTERS, "post": "mazatrol", "mat": "Çelik"}, [{**LATHE, "ops": ops}])
+    t = q["files"][0]["text"]
+    print(t)
+    rows = [s.split() for s in t.splitlines()]
+    bar = next(i for i, s in enumerate(rows) if s[1:3] == ["BAR", "OUT"])
+    got = [s for s in rows[bar + 2: bar + 7]]
+    assert got[0][:4] == ["1", "LIN", "C", "1."] and got[0][-3:-1] == ["30.", "22."]  # Ø30 with a chamfer of 1 to a depth of 22
+    assert got[1][1] == "LIN" and got[1][-3:-1] == ["40.", "55."]  # over the groove to the slope
+    assert got[2][1] == "TPR" and got[2][2:6] == ["40.", "55.", "50.", "60."]
+    assert got[3][-3:-1] == ["50.", "80."]
+    grv = next(i for i, s in enumerate(rows) if s[1:3] == ["GRV", "OUT"])
+    assert rows[grv + 2][1:5] == ["40.", "35.", "34.", "35."]
+    assert any(s[1:3] == ["BAR", "IN"] for s in rows) and "NOTLAR" in t

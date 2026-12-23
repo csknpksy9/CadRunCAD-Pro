@@ -54,9 +54,11 @@ const Tools = () => {
 
 const NOTES = {
   fanuc: "M6 ile takım değişimi, G43 boy telafisi, G81/G83/G73/G84/G85 çevrimleri.", siemens: "CYCLE81/82/83/84/85 ve MCALL çevrimleri, G54 sıfır kaydı, .mpf dosyası. Daha eski 802 serisinde T adları ve çevrim değerleri farklı olabilir.",
-  mazak: "Mazatrol kumandanın EIA/ISO programı olarak yazılır; kumandada EIA programı olarak açılır. Doğrudan Mazatrol (diyalog) dosyası değildir.", heidenhain: "Klartext (.h) freze programı: TOOL CALL, L, CC/C, CYCL DEF 200/201/203/207. Torna çıktısı yoktur.",
-  iso: "Çoğu kumandanın anladığı genel G-kodu.", linuxcnc: "LinuxCNC (.ngc).", grbl: "GRBL: çevrim ve telafi kullanılmaz, yalnızca freze.",
+  mazak: "Mazatrol kumandanın EIA/ISO programı olarak yazılır; kumandada EIA programı olarak açılır. Doğrudan Mazatrol (diyalog) dosyası değildir.", heidenhain: "Klartext (.h) freze programı: TOOL CALL, L, CC/C, CYCL DEF 200/201/203/207, eğik yüzler için PLANE SPATIAL. Torna çıktısı yoktur.",
+  iso: "Çoğu kumandanın anladığı genel G-kodu.", linuxcnc: "LinuxCNC (.ngc).", grbl: "GRBL: çevrim ve telafi kullanılmaz, yalnızca freze.", mazatrol: "Torna işlemlerini Mazatrol birimleri olarak sıralar (BAR, GRV, DRL, THR, MDR). Kumandada elle girmek içindir; tezgaha dosya olarak yüklenmez.",
 };
+// as in backend/cam/post.py
+const LIVE = { fanuc: ["M45", "M13 S{s}", "M15", "M46"], mazak: ["M200", "M203 S{s}", "M205", "M202"], siemens: ["SPOS=0", "S2={s} M2=3", "M2=5", ""], iso: ["M45", "M13 S{s}", "M15", "M46"] };
 const Machine = () => {
   const cam = useStore((s) => camOf(s.doc)), M = cam.mach || {}, set = (p) => setCam((c) => ({ ...c, mach: { ...c.mach, ...p } })), prog = (p) => setCam((c) => ({ ...c, prog: { ...c.prog, ...p } }));
   const F = ({ l, children }) => <label className="flex items-center justify-between gap-2 text-[11.5px] text-[#8C97A7]">{l}{children}</label>;
@@ -71,6 +73,10 @@ const Machine = () => {
         <F l="En yüksek torna devri (d/dk)"><Cell value={M.tmax} w={90} onChange={(v) => v > 0 && set({ tmax: v })} /></F>
         <F l="Program numarası (O)"><Cell id="cammachine-no" value={cam.prog?.no} w={90} onChange={(v) => v > 0 && prog({ no: Math.round(v) })} /></F>
         <F l="Satır numaraları (N10, N20…)"><input type="checkbox" checked={!!cam.prog?.numbers} onChange={(e) => prog({ numbers: e.target.checked || undefined })} /></F>
+        {cam.setups.some((s) => s.kind === "turn") && LIVE[cam.post] && <div className="space-y-1 rounded border border-[#2F3746] p-2" data-testid="cammachine-live">
+          <p className="text-[11px] text-[#8C97A7]">Canlı takım kodları tezgah üreticisine göre değişir. Tezgahınızın kitabındakileri yazın; {"{s}"} devrin yeridir.</p>
+          {[["on", "C eksenini aç"], ["cw", "Takımı döndür"], ["stop", "Takımı durdur"], ["off", "C eksenini kapat"]].map(([k, l], i) => <F key={k} l={l}><Cell id={`cammachine-live-${k}`} text value={M.live?.[k] ?? LIVE[cam.post][i]} w={150} onChange={(v) => set({ live: { ...M.live, [k]: v } })} /></F>)}
+        </div>}
         {cam.post === "siemens" && <F l="Takımı adıyla çağır (T=&quot;…&quot;)"><input type="checkbox" checked={!!cam.prog?.byname} onChange={(e) => prog({ byname: e.target.checked || undefined })} /></F>}
       </div>
       <button className={MAIN} onClick={() => setState({ dialog: null })}>Tamam</button>
@@ -102,8 +108,8 @@ const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 export function sheetHTML(doc, cam, RES) {
   const used = new Set(cam.setups.flatMap((s) => s.ops.filter((o) => !o.off).map((o) => o.tool))), tr = (L, c = "td") => `<tr>${L.map((x) => `<${c}>${esc(x)}</${c}>`).join("")}</tr>`, d1 = (v) => (+v).toFixed(2).replace(".", ",");
   const setups = cam.setups.map((s) => {
-    const r = RES[s.id], b = r?.box, turn = s.kind === "turn", rows = s.ops.filter((o) => !o.off).map((o, i) => { const q = ready(o, cam), t = cam.tools.find((x) => x.id === o.tool), m = r?.ops?.[o.id]; return tr([i + 1, opName(o), t ? `T${t.n} ${toolName(t)}` : "", turn && o.k !== "tdrill" && q.vc ? `Vc ${q.vc} m/dk` : `S ${q.s}`, `${q.f} ${turn ? "mm/dev" : "mm/dk"}`, m?.time ? minutes(m.time) : "", [m?.error, o.note].filter(Boolean).join(". ")]); }).join("");
-    return `<h2>${esc(s.name)} (${turn ? "torna" : "freze"}, G${s.wcs || 54})</h2>${b ? `<p>Ham parça: ${turn ? `Ø${d1(b[3] - b[0])} × ${d1(b[5] - b[2])}` : `${d1(b[3] - b[0])} × ${d1(b[4] - b[1])} × ${d1(b[5] - b[2])}`} mm. Sıfır noktasından hama: ${turn ? "" : `X ${d1(b[0])} … ${d1(b[3])}, Y ${d1(b[1])} … ${d1(b[4])}, `}Z ${d1(b[2])} … ${d1(b[5])}. Toplam süre: ${minutes(s.ops.reduce((a, o) => a + ((!o.off && r.ops[o.id]?.time) || 0), 0))} (takım değişimi hariç).</p>` : ""}<table>${tr(["No", "İşlem", "Takım", "Devir", "İlerleme", "Süre", "Not"], "th")}${rows}</table>`;
+    const r = RES[s.id], b = r?.box, turn = s.kind === "turn", rows = s.ops.filter((o) => !o.off).map((o, i) => { const q = ready(o, cam), t = cam.tools.find((x) => x.id === o.tool), m = r?.ops?.[o.id]; return tr([i + 1, opName(o), t ? `T${t.n} ${toolName(t)}` : "", turn && !["tdrill", "drill"].includes(o.k) && q.vc ? `Vc ${q.vc} m/dk` : `S ${q.s}`, `${q.f} ${turn && o.k !== "drill" ? "mm/dev" : "mm/dk"}`, m?.time ? minutes(m.time) : "", [m?.error, o.note].filter(Boolean).join(". ")]); }).join("");
+    return `<h2>${esc(s.name)} (${turn ? "torna" : s.on ? "freze, eğik düzlem" : "freze"}${s.on ? "" : `, G${s.wcs || 54}`})</h2>${b ? `<p>Ham parça: ${turn ? `Ø${d1(b[3] - b[0])} × ${d1(b[5] - b[2])}` : `${d1(b[3] - b[0])} × ${d1(b[4] - b[1])} × ${d1(b[5] - b[2])}`} mm. Sıfır noktasından hama: ${turn ? "" : `X ${d1(b[0])} … ${d1(b[3])}, Y ${d1(b[1])} … ${d1(b[4])}, `}Z ${d1(b[2])} … ${d1(b[5])}. Toplam süre: ${minutes(s.ops.reduce((a, o) => a + ((!o.off && r.ops[o.id]?.time) || 0), 0))} (takım değişimi hariç).</p>` : ""}<table>${tr(["No", "İşlem", "Takım", "Devir", "İlerleme", "Süre", "Not"], "th")}${rows}</table>`;
   }).join("");
   const tools = cam.tools.filter((t) => used.has(t.id)).sort((a, b) => a.n - b.n).map((t) => tr([`T${t.n}`, toolName(t), t.d ? `Ø${d1(t.d)}` : "", t.l ? d1(t.l) : "", t.mat === "hss" ? "HSS" : "Karbür"])).join("");
   return `<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><title>${esc(doc.name)} ayar sayfası</title><style>body{font:13px sans-serif;margin:24px;color:#111}h1{font-size:18px}h2{font-size:14px;margin-top:22px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:3px 6px;text-align:left}th{background:#eee}</style></head><body><h1>${esc(doc.name)}: ayar sayfası</h1><p>Kumanda: ${esc(postName(cam.post))}. Malzeme: ${esc(cam.mat)}. ${new Date().toLocaleDateString("tr-TR")}</p><h2>Takımlar</h2><table>${tr(["No", "Takım", "Çap", "Kesme boyu", "Kesici"], "th")}${tools}</table>${setups}</body></html>`;
@@ -126,7 +132,7 @@ const Tbm = () => {
       <Head title="Toleransa göre işleme">Modeldeki toleranslar ve yüzey pürüzlülükleri, seçilen işleme yöntemiyle birlikte.</Head>
       {q?.table.length ? <table className="w-full text-[11.5px]"><thead><tr><TH>Yer</TH><TH>Tolerans</TH><TH>İşleme</TH></tr></thead><tbody>{q.table.map((t, i) => <tr key={i} className="border-t border-[#232936]"><td className="px-1 py-1">{t.what}</td><td className="px-1 font-mono">{t.tol}</td><td className="px-1 text-[#9CCBFF]">{t.way}</td></tr>)}</tbody></table>
         : <p className="text-[12px] text-[#8C97A7]" data-testid="camtbm-none">{pmi?.length ? "Bu bağlamadan işlenen yerlerde tolerans bulunmadı." : "Modelde tolerans yok. Önce modele toleranslı ölçü veya yüzey pürüzlülüğü verin."}</p>}
-      {q?.left > 0 && <p className="rounded bg-[#33290F] px-2 py-1 text-[11px] text-[#FFD27A]">{q.left} tolerans bu bağlamada karşılık bulmadı. Konum ve biçim toleransları (geometrik toleranslar) planı değiştirmez; onları ölçerek denetleyin.</p>}
+      {q?.left > 0 && <p className="rounded bg-[#33290F] px-2 py-1 text-[11px] text-[#FFD27A]">{q.left} tolerans bu bağlamada karşılık bulmadı. Onları ölçerek denetleyin.</p>}
       <div className="flex gap-2"><button data-testid="camtbm-run" className={MAIN} onClick={() => { setState({ dialog: null }); if (q) selCam(q.setup); run("CAMTBM"); }} disabled={!q?.table.length}>Planı toleranslara göre yap</button><button className={PLAIN} onClick={() => setState({ dialog: "camtbmset" })}>Aralıkları ayarla</button></div>
     </DialogContent>
   );
@@ -141,6 +147,7 @@ const TbmSet = () => {
         <tr key={i}><td className="px-1 py-0.5"><Cell id={`camtbm-to-${i}`} value={r.to} w={90} onChange={(v) => v > 0 && row("holes", i, { to: v })} /></td><td className="px-1"><Cell value={r.d0} onChange={(v) => row("holes", i, { d0: v || 0 })} /></td><td className="px-1"><Cell value={r.d1} onChange={(v) => v > 0 && row("holes", i, { d1: v })} /></td>
           <td className="px-1"><select data-testid={`camtbm-way-${i}`} value={r.way} onChange={(e) => row("holes", i, { way: e.target.value })} className="h-6 rounded border border-[#2F3746] bg-[#0F1217] text-[11px]">{WAYS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></td><td><button title="Satırı sil" onClick={() => set({ holes: R.holes.filter((_, j) => j !== i) })} className="px-1 text-[#8C97A7] hover:text-[#FF6B6B]">×</button></td></tr>
       ))}</tbody></table>
+      <label className="flex items-center gap-2 text-[11.5px]">Konum veya diklik toleransı şundan dar olan delik baralanır (mm)<Cell id="camtbm-pos" value={R.pos} onChange={(v) => v > 0 && set({ pos: v })} /></label>
       <button className="self-start text-[11px] text-[#5AB0FF]" onClick={() => set({ holes: [{ to: 0.02, d0: 0, d1: 200, way: "bore" }, ...R.holes] })}>+ Satır ekle</button>
       <table className="text-[11.5px]"><thead><tr><TH>Duvarda Ra (µm) ≤</TH><TH>Boş paso</TH><TH>İlerleme %</TH></tr></thead><tbody>{R.finish.map((r, i) => <tr key={i}><td className="px-1 py-0.5"><Cell value={r.to} w={90} onChange={(v) => v > 0 && row("finish", i, { to: v })} /></td><td className="px-1"><Cell value={r.spring} onChange={(v) => row("finish", i, { spring: Math.max(0, Math.round(v || 0)) })} /></td><td className="px-1"><Cell value={r.f} onChange={(v) => v > 0 && row("finish", i, { f: v })} /></td></tr>)}</tbody></table>
       <div className="flex gap-2"><button className={MAIN} onClick={() => setState({ dialog: null })}>Tamam</button><button className={PLAIN} onClick={() => set(newRules())}>Baştaki değerler</button></div>
