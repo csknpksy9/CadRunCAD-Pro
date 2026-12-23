@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { MENUS } from "@/cad/menus";
 import { run } from "@/cad/engine";
+import { Logo } from "./Logo";
 
 const slug = (s) => s.toLowerCase().normalize("NFD").replace(/[^\w]+/g, "-").replace(/(^-|-$)/g, "");
 
@@ -15,9 +16,8 @@ export const MenuBar = ({ right }) => {
   const exec = (c) => { setOpen(null); run(c); };
   return (
     <div ref={ref} className="relative z-40 flex h-[28px] select-none items-center gap-0.5 border-b border-[#2B3240] bg-[#1E222B] px-2 text-[12px] text-[#D1D7E0]" data-testid="menubar">
-      <div className="mr-3 flex items-center gap-1.5 font-semibold tracking-wide text-[#E6EDF3]" data-testid="app-logo">
-        <span className="grid h-[18px] w-[18px] place-items-center rounded-sm bg-[#00E5FF] font-mono text-[10px] font-bold text-[#0B0D10]">C</span>
-        <span>CAD<span className="text-[#00E5FF]">RUN</span></span>
+      <div className="mr-3 flex items-center text-[#F4F6F8]" data-testid="app-logo">
+        <Logo size={18} />
       </div>
       {MENUS.map((m) => (
         <div key={m.id} className="relative">

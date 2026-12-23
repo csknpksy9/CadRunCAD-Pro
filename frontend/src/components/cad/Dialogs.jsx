@@ -30,6 +30,7 @@ import { placeSymbol } from "@/cad/commandsIso";
 import { placePmi } from "@/cad/commandsPmi";
 import { setEntities } from "@/cad/store";
 import { Icon } from "./Icon";
+import { Logo } from "./Logo";
 
 const DLG = "border border-[#2F3746] bg-[#1A1E27] text-[#D1D7E0] sm:rounded-md";
 const close = () => setState({ dialog: null });
@@ -323,7 +324,7 @@ const HelpDialog = () => (
 );
 const AboutDialog = () => (
   <DialogContent className={`${DLG} max-w-[480px]`} data-testid="about-modal">
-    <DialogHeader><DialogTitle className="text-[14px] text-white">CADRUN</DialogTitle><DialogDescription className="text-[11px] text-[#8C97A7]">Web CAD Studio · OpenCASCADE B-rep çekirdeği</DialogDescription></DialogHeader>
+    <DialogHeader><DialogTitle className="text-white"><Logo size={30} /></DialogTitle><DialogDescription className="text-[11px] text-[#8C97A7]">Web CAD Studio · OpenCASCADE B-rep çekirdeği</DialogDescription></DialogHeader>
     <p className="text-[12px] leading-relaxed text-[#C9D1D9]">2B çizim tarayıcıda, 3B katı modelleme OpenCASCADE ile sunucuda yapılır. STEP çıktısı gerçek B-rep geometri içerir. Native masaüstü sürümünün kaynağı <a href="/native" className="text-[#00E5FF] underline">/native</a> sayfasındadır. Özgür yazılımdır; GNU GPL sürüm 3 veya sonrası ile dağıtılır.</p>
   </DialogContent>
 );

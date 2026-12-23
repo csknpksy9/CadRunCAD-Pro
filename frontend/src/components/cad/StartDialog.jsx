@@ -7,6 +7,7 @@ import { fetchGiven, openFiles } from "@/cad/io";
 import { run } from "@/cad/engine";
 import { DLG, Head } from "./DraftDialogs";
 import { Icon } from "./Icon";
+import { Logo } from "./Logo";
 
 const KINDS = [
   ["part", "Yeni Parça", "Box", "Tek bir 3B parça tasarla"],
@@ -57,6 +58,7 @@ export const StartDialog = () => {
   const models = tabs.filter((t) => tabDoc(t.id)?.features.length);
   return (
     <DialogContent className={`${DLG} max-w-[760px]`} data-testid="start-modal">
+      <div className="text-[#F4F6F8]"><Logo size={34} /></div>
       <Head title="Ne yapmak istiyorsunuz?">{sheet ? "Teknik resim neden yapılsın?" : "Yeni bir çalışma başlatın ya da kayıtlı bir dosya açın."}</Head>
       {sheet ? (
         <div className="flex flex-col gap-2">
