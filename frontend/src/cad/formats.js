@@ -2,7 +2,7 @@
 import { MESH_EXT } from "./meshfiles";
 
 export const OPENS = [
-  { l: "YontuCAD çizimi", ext: ["ocad", "json"], kind: "own" },
+  { l: "KadranCAD çizimi", ext: ["ocad", "json"], kind: "own" },
   { l: "AutoCAD / ZWCAD çizimi, şablonu ve yedekleri", ext: ["dwg", "dxf", "dwt", "dws", "bak", "sv$", "zs$", "ac$"], kind: "drawing" },
   { l: "Resimleriyle çizim", ext: ["zip"], kind: "drawing" },
   { l: "PDF ve Illustrator çizimi", ext: ["pdf", "ai"], kind: "pdf" },
@@ -46,6 +46,6 @@ export function refusal(name) {
 // AutoCAD versions a DXF or DWG can be saved for; R12 is what old laser and plasma machines read
 export const VERSIONS = [["2018", "AutoCAD 2018 ve sonrası"], ["2013", "AutoCAD 2013"], ["2010", "AutoCAD 2010"], ["2007", "AutoCAD 2007"], ["2004", "AutoCAD 2004"], ["2000", "AutoCAD 2000"], ["12", "R12 (eski lazer ve plazma tezgâhları)"]];
 export const SAVES = [
-  { g: "2B çizim", list: [["ocad", "YontuCAD çizimi", "Her şey korunur"], ["dwg", "DWG", "AutoCAD, ZWCAD"], ["dxf", "DXF", "CAD programları, lazer, plazma"], ["dwt", "DWT", "AutoCAD, ZWCAD şablonu"], ["pdf", "PDF", "Paftanın çıktısı"], ["svg", "SVG", "Web, Illustrator, Inkscape"], ["plt", "PLT (HPGL)", "Plotter, folyo kesici"], ["png", "PNG", "Paftanın resmi"]] },
+  { g: "2B çizim", list: [["ocad", "KadranCAD çizimi", "Her şey korunur"], ["dwg", "DWG", "AutoCAD, ZWCAD"], ["dxf", "DXF", "CAD programları, lazer, plazma"], ["dwt", "DWT", "AutoCAD, ZWCAD şablonu"], ["pdf", "PDF", "Paftanın çıktısı"], ["svg", "SVG", "Web, Illustrator, Inkscape"], ["plt", "PLT (HPGL)", "Plotter, folyo kesici"], ["png", "PNG", "Paftanın resmi"]] },
   { g: "3B model", list: [["step", "STEP", "SolidWorks, CATIA, NX ve öbür CAD programları"], ["iges", "IGES", "Eski CAD programları"], ["brep", "BREP", "FreeCAD, OpenCASCADE"], ["stl", "STL", "3B yazıcı"], ["3mf", "3MF", "3B yazıcı, birim ve adlarla"], ["obj", "OBJ", "Görselleştirme"], ["ply", "PLY", "Üçgen ağ programları"], ["glb", "GLB (glTF)", "Web ve sunum"]] },
 ];

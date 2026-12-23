@@ -1,4 +1,4 @@
-# YontuCAD — Native (Masaüstü) Minimum Sürüm
+# KadranCAD — Native (Masaüstü) Minimum Sürüm
 
 C++20 + Qt 6 + OpenCASCADE ile yazılmış, web sürümüyle aynı özellik modelini kullanan sade masaüstü uygulaması.
 

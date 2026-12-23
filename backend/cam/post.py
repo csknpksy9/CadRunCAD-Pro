@@ -204,7 +204,7 @@ class ISO:
         self.line("G21 G18 G40 G80 G97 G99" if self.turn else "G21 G17 G40 G49 G80 G90 G94")
 
     def title(self):
-        return f"{self.o.get('name') or 'YONTUCAD'} {self.setup.get('name') or ''}"
+        return f"{self.o.get('name') or 'KADRANCAD'} {self.setup.get('name') or ''}"
 
     def listing(self):
         b = self.res["box"]
@@ -758,13 +758,13 @@ def write(cam, parts):
     if k == "pbq":
         for s, r, _ in parts:
             data, more = pbq.write(cam, s, r, r["job"])
-            files.append({"name": f"{word(f'{(cam.get("prog") or {}).get("name") or "YONTUCAD"} {s.get("name") or ""}', 28)}.PBQ", "text": pbq.read(data)[0], "data": base64.b64encode(data).decode()})
+            files.append({"name": f"{word(f'{(cam.get("prog") or {}).get("name") or "KADRANCAD"} {s.get("name") or ""}', 28)}.PBQ", "text": pbq.read(data)[0], "data": base64.b64encode(data).decode()})
             notes += [q for q in more if q not in notes]
         return {"files": files, "notes": notes}
     if k == "mazatrol":
         for s, r, _ in parts:
             t, more = mazatrol.write(cam, s, r, r["job"])
-            files.append({"name": f"{word(f'{(cam.get("prog") or {}).get("name") or "YONTUCAD"} {s.get("name") or ""}', 40)}_mazatrol.txt", "text": t})
+            files.append({"name": f"{word(f'{(cam.get("prog") or {}).get("name") or "KADRANCAD"} {s.get("name") or ""}', 40)}_mazatrol.txt", "text": t})
             notes += [q for q in more if q not in notes]
         return {"files": files, "notes": notes}
     if k not in POSTS:

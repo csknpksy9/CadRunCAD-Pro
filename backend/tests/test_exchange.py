@@ -82,7 +82,7 @@ def test_mesh_to_solid():
         exchange.solid_from_mesh(pos[9:])
 
 
-@pytest.mark.parametrize("fmt,head", [("obj", b"# YontuCAD"), ("ply", b"ply"), ("3mf", b"PK"), ("glb", b"glTF"), ("brep", b""), ("iges", b" ")])
+@pytest.mark.parametrize("fmt,head", [("obj", b"# KadranCAD"), ("ply", b"ply"), ("3mf", b"PK"), ("glb", b"glTF"), ("brep", b""), ("iges", b" ")])
 def test_model_formats(fmt, head):
     r = requests.post(f"{API}/cad/export/{fmt}", json={"features": [{"id": "b", "type": "box", "name": "Kutu & <1>", "params": {"l": 10, "w": 10, "h": 10}}]}, timeout=60)
     assert r.status_code == 200 and r.content.startswith(head)

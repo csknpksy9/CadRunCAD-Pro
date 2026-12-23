@@ -122,7 +122,7 @@ def write(st, names, pmi, looks, paint, path):
     top = None
     if len(st.bodies) > 1:  # several bodies go as an assembly; some programs open only the first of loose ones
         top = shapes.NewShape()
-        TDataStd_Name.Set_s(top, TCollection_ExtendedString("YontuCAD_Model"))
+        TDataStd_Name.Set_s(top, TCollection_ExtendedString("KadranCAD_Model"))
     for bid, b in st.bodies.items():
         if b.base:  # a placed copy: faces are pointed at where they lie, so the place goes into the shape
             src, loc, prefix = b.base
@@ -274,7 +274,7 @@ def write(st, names, pmi, looks, paint, path):
         w.SetDimTolMode(True)
         if not w.Transfer(doc, STEPControl_AsIs):
             raise ValueError("STEP dosyası oluşturulamadı")
-        APIHeaderSection_MakeHeader(w.ChangeWriter().Model()).SetName(_text("YontuCAD"))
+        APIHeaderSection_MakeHeader(w.ChangeWriter().Model()).SetName(_text("KadranCAD"))
         if w.Write(path) != IFSelect_RetDone:
             raise ValueError("STEP dosyası yazılamadı")
     finally:

@@ -1,4 +1,4 @@
-# Backend regression tests for YontuCAD: CAD build/export/import, DXF import, projects (Clerk auth), native source
+# Backend regression tests for KadranCAD: CAD build/export/import, DXF import, projects (Clerk auth), native source
 import io
 import os
 import sys

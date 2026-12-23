@@ -18,5 +18,5 @@ a = Analysis(
     hiddenimports=["server", "cad_engine", "clerk_auth", *collect_submodules("uvicorn"), *collect_submodules("pyamg", filter=lambda n: ".tests" not in n)],
     excludes=["tkinter", "matplotlib", "IPython", "pytest", "PyQt5", "PyQt6", "PySide6"],
 )
-exe = EXE(PYZ(a.pure), a.scripts, exclude_binaries=True, name="YontuCAD", console=False, icon=str(ROOT / "desktop" / "opencad.ico"))
-COLLECT(exe, a.binaries, a.datas, name="YontuCAD")
+exe = EXE(PYZ(a.pure), a.scripts, exclude_binaries=True, name="KadranCAD", console=False, icon=str(ROOT / "desktop" / "opencad.ico"))
+COLLECT(exe, a.binaries, a.datas, name="KadranCAD")

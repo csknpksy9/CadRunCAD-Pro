@@ -1,4 +1,4 @@
-# YontuCAD
+# KadranCAD
 
 Tarayıcıda çalışan, açık kaynaklı 2B çizim ve 3B katı modelleme programı. Aynı program masaüstünde de çalışır. Parça ve montajlarda dayanım, titreşim, burkulma ve ısı analizi yapar. CAM bölümü freze ve torna için takım yolu, simülasyon ve G-kodu üretir (Fanuc, Siemens, Mazak EIA/ISO, Heidenhain ve diğerleri).
 
@@ -29,7 +29,7 @@ Kendiniz derlemek için, `frontend` klasöründe `yarn build` çalıştırdıkta
 
 ```bash
 pip install -r desktop/requirements.txt
-pyinstaller desktop/opencad.spec      # sonuç: dist/YontuCAD
+pyinstaller desktop/opencad.spec      # sonuç: dist/KadranCAD
 ```
 
 ## Dosya türleri

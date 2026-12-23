@@ -1,5 +1,5 @@
 {
-  "name": "yontucad",
+  "name": "kadrancad",
   "version": "0.2.0",
   "private": true,
   "proxy": "http://localhost:8001",

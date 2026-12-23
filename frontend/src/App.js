@@ -7,7 +7,7 @@ import NativePage from "@/pages/NativePage";
 
 const AuthPage = ({ children }) => (
   <div className="flex min-h-screen flex-col items-center justify-center gap-6 bg-[#0B0D10] p-4">
-    <Link to="/" className="text-[13px] font-semibold text-[#E6EDF3]" data-testid="auth-back-link">← Yontu<span className="text-[#00E5FF]">CAD</span></Link>
+    <Link to="/" className="text-[13px] font-semibold text-[#E6EDF3]" data-testid="auth-back-link">← Kadran<span className="text-[#00E5FF]">CAD</span></Link>
     {children}
   </div>
 );

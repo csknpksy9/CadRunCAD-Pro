@@ -3,7 +3,7 @@
 
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
-    QApplication::setApplicationName("YontuCAD Native");
+    QApplication::setApplicationName("KadranCAD Native");
     MainWindow w;
     w.resize(1400, 900);
     w.show();

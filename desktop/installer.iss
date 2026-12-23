@@ -4,11 +4,11 @@
 #endif
 [Setup]
 AppId={{6E0B5D1C-6B0E-4E0B-9C5A-2D7F2C1B8A43}
-AppName=YontuCAD
+AppName=KadranCAD
 AppVersion={#AppVersion}
-AppPublisher=YontuCAD
-DefaultDirName={autopf}\YontuCAD
-DefaultGroupName=YontuCAD
+AppPublisher=KadranCAD
+DefaultDirName={autopf}\KadranCAD
+DefaultGroupName=KadranCAD
 ; the first versions were called OpenCAD Pro: they are updated in place, but the start menu gets the new name
 UsePreviousGroup=no
 DisableProgramGroupPage=yes
@@ -17,10 +17,10 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 LicenseFile=..\LICENSE
 SetupIconFile=opencad.ico
-UninstallDisplayIcon={app}\YontuCAD.exe
+UninstallDisplayIcon={app}\KadranCAD.exe
 ChangesAssociations=yes
 OutputDir=..\dist
-OutputBaseFilename=YontuCAD-Kurulum-{#AppVersion}
+OutputBaseFilename=KadranCAD-Kurulum-{#AppVersion}
 Compression=lzma2/fast
 SolidCompression=yes
 [Languages]
@@ -33,12 +33,12 @@ Type: files; Name: "{app}\OpenCAD Pro.exe"
 Type: files; Name: "{autodesktop}\OpenCAD Pro.lnk"
 Type: filesandordirs; Name: "{autoprograms}\OpenCAD Pro"
 [Files]
-Source: "..\dist\YontuCAD\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+Source: "..\dist\KadranCAD\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 [Registry]
 ; .ocad files belong to the program; other kinds only list it under "Open with" and keep the program they open in
-Root: HKA; Subkey: "Software\Classes\OpenCADPro.File"; ValueType: string; ValueData: "YontuCAD"; Flags: uninsdeletekey
-Root: HKA; Subkey: "Software\Classes\OpenCADPro.File\DefaultIcon"; ValueType: string; ValueData: "{app}\YontuCAD.exe,0"
-Root: HKA; Subkey: "Software\Classes\OpenCADPro.File\shell\open\command"; ValueType: string; ValueData: """{app}\YontuCAD.exe"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\OpenCADPro.File"; ValueType: string; ValueData: "KadranCAD"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\OpenCADPro.File\DefaultIcon"; ValueType: string; ValueData: "{app}\KadranCAD.exe,0"
+Root: HKA; Subkey: "Software\Classes\OpenCADPro.File\shell\open\command"; ValueType: string; ValueData: """{app}\KadranCAD.exe"" ""%1"""
 Root: HKA; Subkey: "Software\Classes\.ocad"; ValueType: string; ValueData: "OpenCADPro.File"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.dwg\OpenWithProgids"; ValueType: string; ValueName: "OpenCADPro.File"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.dxf\OpenWithProgids"; ValueType: string; ValueName: "OpenCADPro.File"; ValueData: ""; Flags: uninsdeletevalue
@@ -59,7 +59,7 @@ Root: HKA; Subkey: "Software\Classes\.prt\OpenWithProgids"; ValueType: string; V
 Root: HKA; Subkey: "Software\Classes\.x_t\OpenWithProgids"; ValueType: string; ValueName: "OpenCADPro.File"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.x_b\OpenWithProgids"; ValueType: string; ValueName: "OpenCADPro.File"; ValueData: ""; Flags: uninsdeletevalue
 [Icons]
-Name: "{group}\YontuCAD"; Filename: "{app}\YontuCAD.exe"
-Name: "{autodesktop}\YontuCAD"; Filename: "{app}\YontuCAD.exe"; Tasks: desktopicon
+Name: "{group}\KadranCAD"; Filename: "{app}\KadranCAD.exe"
+Name: "{autodesktop}\KadranCAD"; Filename: "{app}\KadranCAD.exe"; Tasks: desktopicon
 [Run]
-Filename: "{app}\YontuCAD.exe"; Description: "{cm:LaunchProgram,YontuCAD}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\KadranCAD.exe"; Description: "{cm:LaunchProgram,KadranCAD}"; Flags: nowait postinstall skipifsilent
