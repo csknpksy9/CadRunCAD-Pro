@@ -22,6 +22,7 @@ import { MaterialDialog, StudyDialog } from "./SimDialogs";
 import { ConfigDialog } from "./ConfigDialog";
 import { GridDialog } from "./GridDialog";
 import { CostDialog } from "./CostDialog";
+import { MachineDialog } from "./MachineDialog";
 import { ProfileDialog } from "./ProfileDialog";
 import { CamDialog } from "./CamDialogs";
 import { placeSymbol } from "@/cad/commandsIso";
@@ -303,6 +304,7 @@ const HELP = [
   ["Yüzey", "SURFEXTRUDE, SURFREVOLVE, SURFSWEEP, SURFLOFT, SURFPATCH (YAMA: kenar halkasını kapatır), SURFOFFSET, SURFTRIM (tıklanan taraf kalır; katıyı da yüzeyle böler), SURFRULED (cetvel yüzey), SURFEXTEND (yüzeyi uzatma), MIDSURFACE (orta yüzey), REPLACEFACE (yüzü değiştirme), MOLDSPLIT (kalıp), MOLDCORE (maça), SURFKNIT (dikme; kapanınca katı olur), THICKEN (KALINLASTIR) · LOFT kılavuz eğri de sorar"],
   ["Sac ve çeşitler", "SHEETBASE (SAC: kapalı taslak düz, açık taslak bükümlü sac), SHEETFLANGE (SACBUK: kenar bükme), SHEETHEM (kıvırma), SHEETBEND (taslaktan büküm), SHEETJOG (basamak), SHEETCORNER (köşe kapatma), SHEETCONVERT (katıyı saca çevirme), SHEETFORM (SEKILLENDIR: kabartma, panjur, köprü, boyunlu delik, kendi biçiminiz), SHEETRELIEF (KOSEBOSALT), SHEETLOFT (LOFTBUKUM: iki taslak arasında sac), SHEETFLAT (ACINIM: 2B çizime veya modelde), CONFIGS (CESITLER: aynı parçanın farklı ölçüleri)"],
   ["Profil", "PROFILE (PROFIL: hazır veya kendi profilinizi taslak çizgileri ve kenarlar boyunca ya da tek boy olarak yerleştirir), PROFILENEW (PROFILOLUSTUR: kapalı bir şekli profil olarak kaydeder), PROFILESECTION (PROFILKESIT: kesiti çizime koyar), PROFILKIRP, SECONDARYMEMBER (ara eleman), BASEPLATE (bağlantı levhası), ENDCAP (UCKAPAGI), GUSSET (BERKITME), CUTLIST (KESIMLISTESI)"],
+  ["Makine", "MACHINE (MAKINE: hesaplar) · MILHESABI, KAMAHESABI, RULMAN, SIKIGECME, ISOGECME, CIVATAHESABI, CIVATAGRUBU, KAYNAKHESABI, SEGMAN, DISLI, KAYIS, ZINCIR, HAREKETVIDASI, BASMAYAYI, CEKMEYAYI, BURULMAYAYI, BURKULMAHESABI, MOHR · KEYSEAT (KAMAYUVASI: mile veya göbeğe DIN 6885 yuvası), MACHTOL (TOLERANSAKTAR: modeldeki geçmeleri çizim ölçülerine yazar)"],
   ["Analiz", "SIMNEW (ANALIZ), SIMMATERIAL (MALZEME) · mesnet: ANKASTRE, KIZAK, MENTESE, VERILENYER, YAYLIMESNET · yük: KUVVET, BASINC, TORK, UZAKYUK, YATAKYUKU, YERCEKIMI, MERKEZKAC, SICAKLIKYUKU, DAGITILMISKUTLE · ısı: SICAKLIK, TASINIM, ISINIM, ISIAKISI, ISIGUCU · TEMAS (sürtünme katsayısıyla), YERELAG, AGOR (ağı gör), COZ, SONUC, CANLANDIR, DEGEROKU, KESIT3B, ANALIZRAPORU · kalıcı şekil değiştirme, büyük yer değiştirme ve kabuk: analiz panelinde Seçenekler · hazırlık: GEOMETRIDENETLE, SADELESTIR, YUZBOL"],
   ["Dosya", "NEW, OPEN, QSAVE, SAVEAS, PROJECTS, IMPORT, EXPORTDWG (DWG), EXPORTDXF (DXF), EXPORTSTEP (STEP: 3B ölçü, tolerans ve renklerle), EXPORTSTL (STL), EXPORTIGES, EXPORT (biçim ve sürüm seçerek kaydet: DWG, DXF R12-2018, DWT, PLT, SVG, BREP, 3MF, OBJ, PLY, GLB) · dosyaları pencereye sürükleyip bırakabilirsiniz"],
   ["Görünüm", "ZOOM (Z: kapsam, önceki, nesne, merkez, ölçek), VIEW (kayıtlı), UCS, VPORTS, LWDISPLAY, 2D, 3D, TOP/FRONT/RIGHT/ISO, VSWIRE, VSSHADED, VSEDGES, LAYER (LA)"],
@@ -350,6 +352,7 @@ export const Dialogs = () => {
       {d === "configs" && <ConfigDialog />}
       {d === "cost" && <CostDialog />}
       {d === "grid" && <GridDialog />}
+      {d === "machine" && <MachineDialog />}
       <CamDialog d={d} />
       {d === "help" && <HelpDialog />}
       {d === "about" && <AboutDialog />}
