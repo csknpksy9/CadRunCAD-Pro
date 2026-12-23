@@ -298,7 +298,7 @@ export const Canvas2D = () => {
         S.cx = g.W / 2; S.cy = g.H / 2; S.scale = Math.min(CW / g.W, CH / g.H) * 0.94;
         return redraw();
       }
-      const back = getState().ghost?.id === doc.space?.id && doc.space ? getState().ghost.edges.flatMap((g) => g.pts) : [];
+      const back = getState().ghost && getState().ghost.id === doc.space?.id ? getState().ghost.edges.flatMap((g) => g.pts) : [];
       if (!ents.some((e) => !e.org) && !back.length) { if (doc.space?.kind === "sketch") { S.cx = 0; S.cy = 0; S.scale = Math.max(0.5, canvas.clientWidth / 300); return redraw(); } S.cx = 100; S.cy = 60; S.scale = Math.max(0.5, canvas.clientWidth / 300); return redraw(); }
       const b = bbox([...back, ...ents.flatMap((e) => { const q = boxOf(e); return [[q[0], q[1]], [q[2], q[3]]]; })].filter((p) => isFinite(p[0]) && Math.abs(p[0]) < 1e7));
       S.cx = (b[0] + b[2]) / 2; S.cy = (b[1] + b[3]) / 2;
