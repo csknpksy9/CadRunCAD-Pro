@@ -1,6 +1,7 @@
 // CAM: tools, cutting values and the operations made from what was recognised on a part. Pure functions; the commands are in
 // commandsCam.js, the paths come from the server (backend/cam). doc.cam = { mat, post, prog, mach, tools, setups: [{ …, ops }], tbm }.
 import { uid } from "./geom";
+import { sizesOn } from "./tbm";
 
 const R2 = (v, n = 2) => +v.toFixed(n);
 
@@ -280,7 +281,7 @@ function turning(rows, crib, add, notes, o) {
   if (of("outside")[0]) add("tfinish", fine, { ...(o.turned || {}) });
   for (const g of of("groove")) {
     const t = crib.all.filter((q) => q.k === "groove" && q.w <= g.w + 1e-6).sort((a, b) => b.w - a.w)[0];
-    add("groove", crib.put(t || { k: "groove", w: Math.max(0.5, Math.floor(g.w * 2) / 2), rc: 0, mat: "carb" }), { z0: g.z0, z1: g.z1, name: `Kanal ${mm(g.w)} mm` });
+    add("groove", crib.put(t || { k: "groove", w: Math.max(0.5, Math.floor(g.w * 2) / 2), rc: 0, mat: "carb" }), { z0: g.z0, z1: g.z1, name: `Kanal ${mm(g.w)} mm`, ...sizesOn((o.grooves || []).filter((s) => Math.abs(s.d - g.d) < 1e-3)) });
   }
   // holes beside the axis, with a driven tool and the spindle as a C axis
   const ways = o.ways || new Map(), of1 = (h) => (ways.get(h)?.way === "ream" ? "ream" : "drill");

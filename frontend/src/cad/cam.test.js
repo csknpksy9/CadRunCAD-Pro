@@ -1,6 +1,6 @@
 import { Crib, autoValues, dropSetup, newCam, newSetup, newTilt, plan, putTilt, ready, suits, threadOf, toolName } from "./cam";
 import { MillStock, TurnStock, arcPoints, insertOf, pieces, profileOf } from "./camsim";
-import { demands, facing, feedForRa, onFaces, turnedTo, zone } from "./tbm";
+import { demands, facing, feedForRa, onFaces, sizesOn, turnedTo, zone } from "./tbm";
 
 const ref = (f) => ({ f, i: 0, n: 1, p: [0, 0, 0] });
 const hole = (d, depth, id, o = {}) => ({ k: "hole", d, depth, through: true, x: 0, y: 0, refs: [ref(`${id}/s/0.1`)], sink: null, bore: null, ...o });
@@ -73,8 +73,20 @@ test("walls are machined to the middle of the tolerance", () => {
   const D = demands([POCKET], [{ id: 1, k: "dist", refs: [ref("e2/s/a"), ref("e2/s/b")], v: 20, tol: { t: "dev", up: 0.1, lo: 0 } }, { id: 2, k: "dist", refs: [ref("e1/s/a"), ref("e1/s/b")], v: 80, tol: { t: "dev", up: 0, lo: -0.2 } }], cam, faces);
   expect(D.walls([POCKET])).toEqual({ allow: -0.025 }); // the pocket wider, so each wall further out
   expect(D.outside()).toEqual({ allow: -0.05 }); // the block narrower
-  expect(turnedTo([{ id: 1, k: "dia", refs: [ref("r/s/1")], v: 20, tol: { t: "fit", code: "h6" } }], cam, []).out.allow).toBeCloseTo(-0.00325, 4);
   expect(feedForRa(1.6, 0.4)).toBeGreaterThan(0.1);
+});
+test("turning takes every diameter to the middle of its own tolerance", () => {
+  const dia = (id, f, v, code, k = "dia") => ({ id, k, refs: [ref(f)], v, tol: { t: "fit", code } }), r = (f) => ({ f, i: 0 });
+  const rows = [{ k: "outside", d: 40, l: 80, rounds: [r("r/s/1"), r("r/s/2"), r("r/s/3")] }, { k: "groove", z0: -40, z1: -36, d: 28, h: 3, w: 4 }, { k: "inside", d: 16, big: 16, z: -20, l: 20, rounds: [r("r/s/8")] }];
+  const pmi = [dia(1, "r/s/1", 30, "k6"), dia(2, "r/s/2", 35, "h6"), dia(3, "r/s/8", 16, "H7"), dia(4, "x/s/9", 5, "H7"), dia(5, "r/s/3", 28, "h11")], { out, table } = turnedTo(pmi, cam, [], rows);
+  expect(out.sizes.map((s) => [s.refs[0].f, s.a])).toEqual([["r/s/1", 0.00425], ["r/s/2", -0.004], ["r/s/3", -0.0325]]);
+  expect(out.bore.map((s) => [s.refs[0].f, s.a])).toEqual([["r/s/8", 0.0045]]);
+  expect(table.map((t) => t.id)).toEqual([1, 2, 3, 5]); // not the hole across the shaft
+  expect(table[0].way).toBe("Toleransın ortasına tornalanır (Ø30,0085)");
+  const p = plan(rows, newSetup(cam, "turn"), cam, { turned: sizesOn(out.sizes), bore: sizesOn(out.bore), grooves: out.sizes, tight: true }), op = (k) => p.ops.find((o) => o.k === k);
+  expect([op("tfinish").sizes.length, op("borefin").sizes.length, op("groove").sizes[0].a, op("trough").sizes]).toEqual([3, 1, -0.0325, undefined]);
+  expect(op("borefin").note).toContain("16,009");
+  expect(turnedTo(pmi, { ...cam, tbm: { mid: 0 } }, [], rows).out).toEqual({});
 });
 
 // ---------- simulation ----------

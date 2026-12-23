@@ -103,6 +103,7 @@ class Sheet:
 
 def write(cam, setup, r, job):
     """→ (text, notes)"""
+    from .turn import sized
     tools, S, notes = {t["id"]: t for t in cam["tools"]}, Sheet(), []
     ops = [(o, r["ops"][o["id"]]) for o in setup["ops"] if not o.get("off")]
     if setup.get("kind") != "turn":
@@ -129,7 +130,7 @@ def write(cam, setup, r, job):
             R, F = (o, mate) if k == pair[0] else (None, o)
             if mate:
                 done.add(mate["id"])
-            P = outline(g, s, z1, float((F or {}).get("allow") or 0))
+            P = outline(sized(job, (F or {}).get("sizes"))[0], s, z1, float((F or {}).get("allow") or 0))
             end = z1 - float(o["bot"]) if o.get("bot") not in (None, "") else None
             rows = shapes(P, s, end)
             if not rows:
@@ -147,7 +148,8 @@ def write(cam, setup, r, job):
             S.unit("EDG FCE", ["CPT-X", "CPT-Z", "RV", "FV", "R-FEED", "R-DEP.", "R-TOOL", "F-TOOL"], [num(od), num(z1 - job.top), v(o), v(o), val(o, "f"), val(o, "ap"), no(o), ""], ["SPT-X", "SPT-Z", "FPT-X", "FPT-Z", "ROUGH"], [[num(od), num(z1 - job.top), num(hole), "0.", ""]])
         elif k == "groove":
             z0, zz = float(o["z0"]), float(o["z1"])
-            mid, lin = (z0 + zz) / 2, lambda z: max((c[1] for q in polys(g) for c in q.intersection(shapely.box(z - 5e-3, 0, z + 5e-3, 1e4)).envelope.exterior.coords), default=0)  # noqa: E731
+            h = sized(job, o.get("sizes"))[0]
+            mid, lin = (z0 + zz) / 2, lambda z: max((c[1] for q in polys(h) for c in q.intersection(shapely.box(z - 5e-3, 0, z + 5e-3, 1e4)).envelope.exterior.coords), default=0)  # noqa: E731
             if o.get("inside"):
                 raise ValueError(f"{o.get('name')}: iç kanal Mazatrol listesine yazılamıyor; işlemi kapatın ve kumandada GRV IN olarak girin")
             S.unit("GRV OUT", ["#", "No.", "PITCH", "WIDTH", "FINISH", "RV", "FV", "FEED", "DEP.", "R-TOOL", "F-TOOL"], ["", 1, "", num(zz - z0), "0.", v(o), v(o), val(o, "f"), val(o, "q"), no(o), no(o)],

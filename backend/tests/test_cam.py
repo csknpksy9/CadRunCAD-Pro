@@ -12,8 +12,9 @@ from test_parametric import F, circle, rect, sketch
 
 import cam.job as J
 from cam import pbq, post
+from cam.holes import refs
 from cam.path import arc_points
-from cam.turn import Turn
+from cam.turn import Turn, seats, sized, upper
 
 PART = [
     sketch("s1", {"std": "XY"}, rect(0, 0, 100, 60)), F("e1", "extrude", sketch="s1", h=20, op="new"),
@@ -200,6 +201,31 @@ def test_turning_leaves_the_part_and_nothing_else():
             raw = raw.difference(w)
     left = raw.intersection(shapely.box(-79.9, 0, 5, 50)).difference(part.buffer(0.02))
     assert left.area < 0.6 and left.buffer(-0.1).is_empty
+
+
+def test_every_diameter_at_the_middle_of_its_own_tolerance():
+    found = {q["k"]: q for q in J.recognise(shaft(), LATHE)["features"]}
+    job = J.job_of(shaft(), LATHE)[1]
+    S = {(round(q["z1"]), q["hollow"]): (2 * q["r0"], refs(job)[q["k"]]) for q in seats(job)}
+    assert len(found["outside"]["rounds"]) == 5 and len(found["inside"]["rounds"]) == 1
+    want = {(-1, False): 0.00425, (-22, False): -0.004, (-35, False): -0.05, (-40, False): 0.003, (0, True): 0.0075}  # by the front end of the face
+    sizes = [{"refs": [S[k][1]], "a": a} for k, a in want.items()]
+    ops = [{**o, **({"sizes": sizes} if o["k"] in ("tfinish", "borefin", "groove") else {})} for o in TURNING]
+    r = J.compute(shaft(), LATHE, ops, CUTTERS)["ops"]
+    assert not any("error" in q or q["notes"] for q in r.values()), r
+    levels = {round(a[1], 4) for o in r.values() for rapid, a, b in lathe_points(o["moves"]) if not rapid and abs(a[1] - b[1]) < 1e-6 and abs(a[0] - b[0]) > 1}
+    for k, a in want.items():
+        d = S[k][0] / 2
+        assert any(abs(q - (d + a)) < 2e-4 for q in levels), (k, d + a, sorted(levels))
+    # what has no tolerance stays, and so do the shoulders
+    g0, (g, ok) = job.turned()["g"], sized(job, sizes)
+    assert ok and g.bounds[0] == g0.bounds[0] and g.bounds[2] == g0.bounds[2] and upper(g, -70) == pytest.approx(25)
+    assert g.symmetric_difference(g0).area < 2.2
+    gone = J.compute(shaft(), LATHE, [{**TURNING[2], "sizes": [{"refs": [{"f": "r/yok", "i": 0}], "a": 0.01}]}], CUTTERS)["ops"]["3"]
+    assert "bulunamadı" in gone["notes"][0]
+    for cam in ({"tools": CUTTERS, "post": "mazatrol", "mat": "Çelik"}, PBQ, {"tools": CUTTERS, "post": "fanuc"}):  # the shape of a unit, and plain moves
+        t = J.program(shaft(), cam, [{**LATHE, "ops": ops[:4]}])["files"][0]["text"]
+        assert all(re.search(rf"(?<!\d){d}(?!\d)", t) for d in (r"30\.00(?:85|9)", r"39\.992", r"40\.006", r"33\.9")), t
 
 
 def test_groove_and_boring_know_what_was_done_before():
