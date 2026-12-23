@@ -5,7 +5,9 @@ import { getState, setState, log, commit, layerOf, runtime } from "./store";
 import { register, submitText, resolveName, isActive } from "./engine";
 import { dimGeom, num } from "./dims";
 import { measured } from "./drive";
-import { driveTied, freshName, baseName, nameOk, sketchPars, swapName, usedNames, valuesOf } from "./constrain";
+import { findRefs } from "./assoc";
+import { regular } from "./regular";
+import { isPar, driveTied, freshName, baseName, nameOk, sketchPars, swapName, usedNames, valuesOf } from "./constrain";
 import { rewrite } from "./solid";
 import { calc } from "./calc";
 import { add, mul } from "./geom";
@@ -24,6 +26,13 @@ export const closeValue = () => setState({ valueEdit: null });
 
 // ---------- dimensions that hold their value ----------
 export const parText = (d) => `${d.par.name}=${d.par.expr}`;
+// All sizes of a regular polygon belong together: other dimensions on it that hold a number grow by the same factor.
+function together(ents, d, v) {
+  const refs = (q) => { const r = q.ref && Object.keys(q.ref).length ? q.ref : findRefs(q, ents); return new Set(r.src ? [r.src] : Object.values(r).map((x) => x[0])); };
+  const own = refs(d), e = own.size === 1 && ents.find((x) => own.has(x.id)), k = v / shownValue(d);
+  if (!e || d.kind === "angular" || regular(e)?.m !== 1 || !(k > 0) || Math.abs(k - 1) < 1e-12) return ents;
+  return ents.map((q) => { if (q.id === d.id || !isPar(q) || q.kind === "angular" || !/^\s*[\d.,]+\s*$/.test(q.par.expr)) return q; const R = refs(q), n = calc(q.par.expr); return R.size === 1 && R.has(e.id) && n > 0 ? { ...q, par: { ...q.par, expr: String(+(n * k).toFixed(9)) } } : q; });
+}
 // Gives a dimension a name and a value or formula ("40", "d1/2", "genişlik=d1*2") that the drawing keeps from now on.
 export function setPar(d, raw) {
   const cur = getState().doc, m = String(raw).match(/^\s*([^=]*?)\s*(?:=\s*(.*?)\s*)?$/), named = m[2] != null && m[1] !== "", now = [...cur.entities, ...sketchPars(cur)].find((e) => e.id === d.id) || d, here = cur.entities.some((e) => e.id === d.id);
@@ -35,6 +44,7 @@ export function setPar(d, raw) {
   const next = { ...mapFeatures(cur, (F) => rewrite(here ? F : F.map((f) => (f.params.ents?.some((e) => e.id === d.id) ? { ...f, params: { ...f.params, ents: f.params.ents.map(own) } } : f)), re)), params: cur.params?.map((p) => ({ ...p, expr: re(p.expr) })), entities: cur.entities.map((e) => (e.id === d.id ? own(e) : e.par ? { ...e, par: { ...e.par, expr: re(e.par.expr) } } : e)) };
   const v = valuesOf(next)[name.toLowerCase()];
   if (v == null) return bad(`"${expr}" hesaplanamıyor`);
+  if (here) next.entities = together(next.entities, next.entities.find((e) => e.id === d.id), v);
   const err = commit(() => (old ? renameInConfs(next, old, name) : next));
   if (!err) log(`${name} = ${expr}${String(+v.toFixed(6)) === String(expr).replace(",", ".") ? "" : ` = ${num(v, 4)}`}`, "result");
   return err;
@@ -45,12 +55,12 @@ export function applyValue(d, raw) {
   if (d.id && getState().doc.entities.find((e) => e.id === d.id)?.par) return setPar(d, raw);
   const v = calc(String(raw).replace(/^=/, "").replace(/[Ø°R]/gi, "").trim());
   if (v == null) { log(`"${raw}" bir sayı değil`, "err"); return "Bir sayı yazın"; }
-  const { doc: cur } = getState(), now = d.id ? cur.entities.find((e) => e.id === d.id) || d : d, was = shownValue(now);
+  const { doc: drawn } = getState(), now = d.id ? drawn.entities.find((e) => e.id === d.id) || d : d, was = shownValue(now), cur = { ...drawn, entities: together(drawn.entities, now, v) };
   const r = driveTied(now, v, cur.entities, cur, (e) => layerOf(cur, e.layer).locked);
   if (r.error) { log(r.error, "err"); return r.error; }
   // a fixed text would hide the new value
   const fixed = now.id && now.text && !now.text.includes("<>");
-  const no = (r.map.size || fixed) && commit((c) => ({ ...c, entities: c.entities.map((e) => { const n = r.map.get(e.id) || e; return fixed && e.id === now.id ? { ...n, text: undefined } : n; }) }));
+  const no = (r.map.size || fixed) && commit((c) => ({ ...c, entities: cur.entities.map((e) => { const n = r.map.get(e.id) || e; return fixed && e.id === now.id ? { ...n, text: undefined } : n; }) }));
   if (no) return no;
   log(`Ölçü ${num(was, 4)} → ${num(v, 4)}`, "result");
   return null;

@@ -3,7 +3,7 @@ import { gctx, uid } from "./geom";
 import { RIBBON } from "./menus";
 import { idSet } from "./lookup";
 import { syncDims } from "./assoc";
-import { baseName, freshName, isPar, syncCons } from "./constrain";
+import { baseName, freedom, freshName, isPar, syncCons } from "./constrain";
 import { fieldValue } from "./fields";
 import { keepValues, solveSketches, valuesMoved } from "./solid";
 import { measured } from "./drive";
@@ -89,10 +89,18 @@ const HELD = new Set(["linear", "aligned", "radius", "diameter", "angular"]);
 function holdDims(prev, doc) {
   if (doc.space?.kind !== "sketch" || doc.entities.length <= prev.length || doc.entities.length > prev.length + 50) return doc;
   const old = new Set(prev.map((e) => e.id));
-  let d = doc;
+  let d = doc, open;
+  const few = doc.entities.filter((e) => e.type === "dim" && !old.has(e.id)).length < 4;
   for (const e of doc.entities) if (e.type === "dim" && !old.has(e.id) && !isPar(e) && HELD.has(e.kind)) {
     const v = measured(e), near = +v.toFixed(4), par = { name: freshName(d, baseName(e)), expr: String(Math.abs(v - near) < 1e-7 ? near : +v.toFixed(9)) };
-    d = { ...d, entities: d.entities.map((x) => (x.id === e.id ? { ...x, par } : x)) };
+    const next = { ...d, entities: d.entities.map((x) => (x.id === e.id ? { ...x, par } : x)) };
+    if (few) { // a size that follows from the others only informs
+      if (open === undefined) open = freedom(d);
+      const left = open == null ? null : freedom(next);
+      if (left != null && left === open) { log("Bu ölçü zaten belirli; yalnızca bilgi olarak eklendi", "warn"); continue; }
+      open = left;
+    }
+    d = next;
   }
   return d;
 }

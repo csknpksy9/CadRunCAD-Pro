@@ -10,17 +10,19 @@ import { linearDir } from "./dims";
 import { findRefs } from "./assoc";
 import { calc } from "./calc";
 import { idMap } from "./lookup";
+import { regular, alikeCorners } from "./regular";
 
 export const KINDS = {
   coin: { l: "Çakışık", g: "•" }, coll: { l: "Doğrusal hizalı", g: "⟋" }, conc: { l: "Eş merkezli", g: "◎" }, fix: { l: "Sabit", g: "⚓" }, par: { l: "Paralel", g: "∥" }, perp: { l: "Dik", g: "⊥" },
-  hor: { l: "Yatay", g: "―" }, ver: { l: "Düşey", g: "❘" }, tan: { l: "Teğet", g: "⌒" }, smooth: { l: "Yumuşak geçiş", g: "∿" }, sym: { l: "Simetrik", g: "⋈" }, eq: { l: "Eşit", g: "=" },
+  hor: { l: "Yatay", g: "―" }, ver: { l: "Düşey", g: "❘" }, tan: { l: "Teğet", g: "⌒" }, smooth: { l: "Yumuşak geçiş", g: "∿" }, sym: { l: "Simetrik", g: "⋈" }, eq: { l: "Eşit", g: "=" }, reg: { l: "Düzgün çokgen", g: "⬡" },
 };
 const T = 1e-6;
 const isCurve = (part) => part === "e" || /^s\d+$/.test(part);
 
 // ---------- parts of an object ----------
 // The unknowns of an object, and the object made from them again. t: "x"/"y" place, "l" length, "a" angle or ratio
-const codec = (e) => {
+// whole: also for a regular polygon all its corners, instead of its centre, size and direction
+const codec = (e, whole) => {
   const pt = (p) => [["x", p[0]], ["y", p[1]]];
   switch (e.type) {
     case "line": return { v: [...pt(e.p1), ...pt(e.p2)], put: (x) => ({ ...e, p1: [x[0], x[1]], p2: [x[2], x[3]] }) };
@@ -28,6 +30,11 @@ const codec = (e) => {
     case "arc": return { v: [...pt(e.c), ["l", e.r], ["a", e.a0], ["a", e.a1]], put: (x) => ({ ...e, c: [x[0], x[1]], r: x[2], a0: x[3], a1: x[4] }) };
     case "ellipse": return { v: [...pt(e.c), ["l", e.rx], ["l", e.ry], ["a", e.rot || 0]], put: (x) => ({ ...e, c: [x[0], x[1]], rx: x[2], ry: x[3], rot: x[4] }) };
     case "polyline": {
+      const R = !whole && regular(e);
+      if (R) {
+        const J = e.pts.slice(0, R.m), B = J.map((_, i) => i).filter((i) => Math.abs(e.bulges?.[i] || 0) > 1e-9), a = (p) => { const t = Math.atan2(p[1] - R.c[1], p[0] - R.c[0]); return t < 1e-9 - Math.PI ? Math.PI : t; };
+        return { reg: true, v: [...pt(R.c), ...J.flatMap((p) => [["l", dist(p, R.c)], ["a", a(p)]]), ...B.map((i) => ["a", e.bulges[i]])], put: (x) => ({ ...e, pts: e.pts.map((_, i) => { const j = i % R.m; return polar([x[0], x[1]], x[2 + 2 * j], x[3 + 2 * j] + Math.floor(i / R.m) * R.t); }), ...(B.length ? { bulges: e.bulges.map((b, i) => { const j = B.indexOf(i % R.m); return j < 0 ? b : x[2 + 2 * R.m + j]; }) } : {}) }) };
+      }
       const n = e.pts.length, B = (e.bulges || []).map((b, i) => (Math.abs(b) > 1e-9 ? i : -1)).filter((i) => i >= 0 && i < n);
       return { n, B, v: [...e.pts.flatMap(pt), ...B.map((i) => ["a", e.bulges[i]])], put: (x) => ({ ...e, pts: e.pts.map((_, i) => [x[2 * i], x[2 * i + 1]]), ...(B.length ? { bulges: e.bulges.map((b, i) => { const j = B.indexOf(i); return j < 0 ? b : x[2 * n + j]; }) } : {}) }) };
     }
@@ -42,6 +49,7 @@ const uses = (e, part, c) => {
   const all = c.v.map((_, i) => i);
   if (e.type === "line" && part !== "e" && part !== "m") return part === "p1" ? [0, 1] : [2, 3];
   if (part === "c") return [0, 1];
+  if (c.reg) return all;
   if (e.type !== "polyline") return all;
   if (typeof part === "number") return [2 * part, 2 * part + 1];
   const i = +part.slice(1), j = (i + 1) % c.n, b = c.B.indexOf(i);
@@ -54,6 +62,7 @@ export function pointOf(e, part) {
     case "line": return part === "p1" ? e.p1 : part === "p2" ? e.p2 : part === "m" ? mid(e.p1, e.p2) : null;
     case "polyline": {
       if (typeof part === "number") return e.pts[part] || null;
+      if (part === "c") return regular(e)?.c || null;
       const s = /^[mc]\d+$/.test(part) && polySegs(e)[+part.slice(1)];
       return !s ? null : part[0] === "c" ? s.c || null : s.t === "line" ? mid(s.p1, s.p2) : polar(s.c, s.r, s.a0 + span(s.a0, s.a1) / 2);
     }
@@ -76,7 +85,7 @@ export function curveOfPart(e, part) {
   }
 }
 const sides = (e) => (e.type === "polyline" ? polySegs(e).map((_, i) => `s${i}`) : curveOfPart(e, "e") ? ["e"] : []);
-const pointParts = (e) => (e.type === "polyline" ? [...e.pts.keys(), ...polySegs(e).flatMap((s, i) => (s.t === "arc" ? [`m${i}`, `c${i}`] : [`m${i}`]))] : ["p1", "p2", "m", "c", "a", "b", "p"]).filter((k) => pointOf(e, k));
+const pointParts = (e) => (e.type === "polyline" ? [...e.pts.keys(), ...polySegs(e).flatMap((s, i) => (s.t === "arc" ? [`m${i}`, `c${i}`] : [`m${i}`])), ...(regular(e) ? ["c"] : [])] : ["p1", "p2", "m", "c", "a", "b", "p"]).filter((k) => pointOf(e, k));
 const partOf = (e, part) => (isCurve(part) ? curveOfPart(e, part) : pointOf(e, part));
 // The ends of a curve part as point parts
 const endsOf = (e, part) => (e.type === "line" ? ["p1", "p2"] : e.type === "polyline" ? [+part.slice(1), (+part.slice(1) + 1) % e.pts.length] : ["a", "b"].filter((k) => pointOf(e, k)));
@@ -132,7 +141,8 @@ function lack(o, get, k) {
     }
     case "coll": return [along(A, B.p1) * k, along(A, B.p2) * k];
     case "conc": return [(A.c[0] - B.c[0]) * k, (A.c[1] - B.c[1]) * k];
-    case "fix": return o.v.map((v, i) => { const q = codec(E[0]), at = isCurve(o.a[0][1]) ? q.v[i] : ["x", A[i]]; return (at[1] - v) * (at[0] === "a" ? 1 : k); });
+    case "fix": return o.v.map((v, i) => { const q = codec(E[0], true), at = isCurve(o.a[0][1]) ? q.v[i] : ["x", A[i]]; return (at[1] - v) * (at[0] === "a" ? 1 : k); });
+    case "cut": return [cross(dirOf(A), dirOf(B)) - o.v];
     case "par": return [cross(dirOf(A), dirOf(B))];
     case "perp": return [dot(dirOf(A), dirOf(B))];
     case "hor": case "ver": { const v = G.length === 1 ? dirOf(A) : mul(sub(B, A), k), t = (o.v || 0) + (o.k === "ver" ? Math.PI / 2 : 0); return [cross([Math.cos(t), Math.sin(t)], v)]; }
@@ -201,15 +211,16 @@ export const swapName = (expr, from, to) => String(expr).replace(/[a-zçğıöş
 // ---------- solving ----------
 // ents: objects as they are now; prev: as they were before the edit; seeds: ids to start from; held: [{ d, v }] dimensions to hold
 function solveGroup(ids, by, prev, cons, held, locked) {
-  const E = ids.map((i) => by.get(i)), C = E.map(codec), pts = C.flatMap((c) => c.v.map(([t, v], i) => (t === "x" ? [v, c.v[i + 1][1]] : null)).filter(Boolean));
+  const E = ids.map((i) => by.get(i)), C = E.map((e) => codec(e)), pts = C.flatMap((c) => c.v.map(([t, v], i) => (t === "x" ? [v, c.v[i + 1][1]] : null)).filter(Boolean));
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  C.forEach((c, j) => c.reg && pts.push(...E[j].pts));
   for (const p of pts) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
   E.forEach((e) => { if (e.r) { x0 = Math.min(x0, e.c[0] - e.r); x1 = Math.max(x1, e.c[0] + e.r); } });
   const k = 1 / Math.max(x1 - x0, y1 - y0, 1e-9), x = [], weight = [], base = new Map(), slot = new Map();
   const inn = (t, v) => (t === "x" ? (v - x0) * k : t === "y" ? (v - y0) * k : t === "l" ? v * k : v), out = (t, v) => (t === "x" ? v / k + x0 : t === "y" ? v / k + y0 : t === "l" ? v / k : v);
   const tied = new Set(cons.flatMap((o) => (o.k === "coin" ? o.a.map((r) => r[0]) : []))), rest = [], pins = [], own = [], radii = [];
   E.forEach((e, j) => {
-    const c = C[j], old = prev.get(e.id), o = old && old !== e && old.type === e.type ? codec(old) : null, like = o && o.v.length === c.v.length;
+    const c = C[j], old = prev.get(e.id), o = old && old !== e && old.type === e.type ? codec(old) : null, like = o && o.v.length === c.v.length && o.reg === c.reg;
     slot.set(e.id, j);
     if (locked(e)) return;
     base.set(e.id, x.length);
@@ -268,10 +279,18 @@ function joints(cons, get) {
   });
 }
 
+// The corners of a rectangle that stay alike
+const alike = (ids, by) => [...new Set(ids)].flatMap((id) => {
+  const e = by.get(id), K = alikeCorners(e);
+  if (!K) return [];
+  const s = curveOfPart(e, "s0"), flat = line(s) ? [{ k: "cut", a: [[id, "s0"], [id, "s1"]], v: cross(dirOf(s), dirOf(curveOfPart(e, "s1"))) }] : [];
+  return [...K.slice(1).map((i) => ({ k: "eq", a: [[id, "s0"], [id, `s${i}`]] })), ...flat];
+});
+
 // Solves everything tied to the seeds. Returns { map } or { error }.
 export function settle(seeds, ents, prevEnts, doc, opt = {}) {
   const by = idMap(ents), prev = idMap(prevEnts), vals = valuesOf(doc, ents), locked = opt.locked || (() => false);
-  const cons = joints((doc.cons || []).filter((o) => o.a.every((r) => by.has(r[0]))), (id) => by.get(id));
+  const cons = joints([...(doc.cons || []).filter((o) => o.a.every((r) => by.has(r[0]))), ...alike(seeds, by)], (id) => by.get(id));
   const held = ents.filter((d) => isPar(d) && d.id !== opt.hold?.d.id).map((d) => { const v = vals[d.par.name.toLowerCase()]; return { d: { ...d, ref: refOf(d, prevEnts) }, v: v > 0 && !opt.loose ? inner(d, v) : quick(again({ ...d, ref: refOf(d, prevEnts) }, by) || d) }; });
   if (opt.hold) held.push(opt.hold);
   const idsOf = (h) => (h.d.ref.src ? [h.d.ref.src] : Object.values(h.d.ref).map((r) => r[0]));
@@ -324,7 +343,7 @@ export function applyValues(doc, ents, locked) {
 
 // How many ways the shapes of a space can still move: 0 means that sizes and constraints fix everything. null: too many to tell.
 export function freedom(doc) {
-  const E = doc.entities.filter((e) => canTie(e) && !["text", "insert", "image", "table", "attdef", "dim", "sym", "leader"].includes(e.type)), C = E.map(codec), base = new Map(), x = [];
+  const E = doc.entities.filter((e) => canTie(e) && !["text", "insert", "image", "table", "attdef", "dim", "sym", "leader"].includes(e.type)), C = E.map((e) => codec(e)), base = new Map(), x = [];
   E.forEach((e, i) => { base.set(e.id, x.length); x.push(...C[i].v.map((q) => q[1])); });
   if (x.length > 240) return null;
   const by = idMap(doc.entities), at = new Map(E.map((e, i) => [e.id, i])), make = (id, X) => { const i = at.get(id); return i == null ? by.get(id) : C[i].put(C[i].v.map((_, j) => X[base.get(id) + j])); }, L = Math.max(1, ...x.map(Math.abs)), F = [];
@@ -387,7 +406,7 @@ export function syncCons(prev, next, cmd, locked = () => false) {
       const a = o.a.map((r) => {
         const e = by.get(r[0]), p = was.get(r[0]);
         if (!e || !p || e === p) return r;
-        const c = codec(e), q = codec(p), alike = c && q && e.type === p.type && c.v.length === q.v.length && isClosed(e) === isClosed(p);
+        const c = codec(e, true), q = codec(p, true), alike = c && q && partOf(e, r[1]) && e.type === p.type && c.v.length === q.v.length && isClosed(e) === isClosed(p);
         if (alike && !(relax && (o.k === "coin" || o.k === "eq" || o.k === "fix" || o.k === "sym"))) return r;
         if (alike && isCurve(r[1]) && o.k !== "eq" && o.k !== "fix") return r;
         const k = c && refind(e, p, r[1]);
@@ -402,7 +421,7 @@ export function syncCons(prev, next, cmd, locked = () => false) {
       const src = [...new Set(cons.flatMap((o) => o.a.map((r) => r[0])))].map((i) => was.get(i)).filter(Boolean), groups = new Map();
       for (const n of born) for (const s of src) {
         if (n.type !== s.type) continue;
-        const a = codec(n).v, b = codec(s).v;
+        const a = codec(n, true).v, b = codec(s, true).v;
         if (a.length !== b.length) continue;
         const d = [a[0][1] - b[0][1], a[1][1] - b[1][1]];
         if (a.every(([t, v], i) => Math.abs(v - b[i][1] - (t === "x" ? d[0] : t === "y" ? d[1] : 0)) < 1e-7)) { const k = d.map((v) => Math.round(v * 1e5)).join(); if (!groups.has(k)) groups.set(k, new Map()); if (!groups.get(k).has(s.id)) groups.get(k).set(s.id, n.id); }
@@ -459,7 +478,7 @@ export function makeCon(k, a, ents, o = {}) {
     case "par": case "perp": case "coll": return line(A) && line(B) ? con : "İki çizgi seçin";
     case "hor": case "ver": return G.length === 2 || line(A) ? con : "Bir çizgi veya iki nokta seçin";
     case "conc": { const c = (g) => (g.t === "ellipse" ? { c: g.e.c } : g); return c(A).c && c(B).c ? { ...con, k: "coin", a: a.map((r) => [r[0], r[1] === "e" ? "c" : `c${r[1].slice(1)}`]), conc: true } : "Daire, yay veya elips seçin"; }
-    case "fix": return { ...con, v: isCurve(a[0][1]) ? codec(E[0]).v.map((q) => q[1]) : [...A] };
+    case "fix": return { ...con, v: isCurve(a[0][1]) ? codec(E[0], true).v.map((q) => q[1]) : [...A] };
     case "tan": {
       if (line(A) && line(B)) return "Teğet için en az bir daire, yay veya eğri gerekir";
       const at = meet(E, a), ok = at || (line(A) && ["arc", "ellipse"].includes(B.t)) || (line(B) && ["arc", "ellipse"].includes(A.t)) || (A.t === "arc" && B.t === "arc");
@@ -496,7 +515,7 @@ export function detect(born, ents, cons = [], o = {}) {
   const out = [], bornIds = new Set(born.map((e) => e.id)), pool = o.only ? born : ents.filter((e) => canTie(e) && !["text", "insert", "image", "table", "attdef"].includes(e.type)), has = new Set(cons.flatMap((c) => [JSON.stringify([c.k, ...c.a]), JSON.stringify([c.k, ...[...c.a].reverse()])]));
   const push = (k, a, x = {}) => { const s = JSON.stringify([k, ...a]), t = JSON.stringify([k, ...[...a].reverse()]); if (has.has(s) || has.has(t)) return; has.add(s); has.add(t); out.push({ id: uid("k"), k, a, ...x }); };
   const tol = o.tol || 1e-5, cells = new Map(), key = (p) => `${Math.round(p[0] / (tol * 10))},${Math.round(p[1] / (tol * 10))}`;
-  const ends = (e) => (e.type === "circle" ? ["c"] : e.type === "polyline" ? [...e.pts.keys()] : ["p1", "p2", "a", "b", "c", "p"].filter((k) => pointOf(e, k)));
+  const ends = (e) => (e.type === "circle" ? ["c"] : e.type === "polyline" ? [...e.pts.keys(), ...(regular(e) ? ["c"] : [])] : ["p1", "p2", "a", "b", "c", "p"].filter((k) => pointOf(e, k)));
   const P = pool.flatMap((e) => ends(e).map((k) => ({ e, k, p: pointOf(e, k), cen: k === "c" })));
   const free = []; // one representative of every place
   for (const q of P) {
@@ -514,7 +533,11 @@ export function detect(born, ents, cons = [], o = {}) {
     if (on) push("coin", [[q.e.id, q.k], [r.e.id, r.k]]);
   }
   const u = o.a || 0, X = [Math.cos(u), Math.sin(u)], classes = [];
+  // one side tells the direction of a regular polygon, the others follow from it
+  const lead = new Map(), level = (q) => Math.abs(cross(X, dirOf(q.s))) < 1e-6 || Math.abs(dot(X, dirOf(q.s))) < 1e-6;
+  for (const q of L) if (regular(q.e) && (!lead.has(q.e) || (level(q) && !level(lead.get(q.e))))) lead.set(q.e, q);
   for (const q of L) {
+    if (lead.has(q.e) && lead.get(q.e) !== q) continue;
     const mine = bornIds.has(q.e.id), d = dirOf(q.s), endless = q.e.type === "xline" || q.e.type === "ray";
     if (Math.abs(cross(X, d)) < 1e-6) { if (mine) push("hor", [[q.e.id, q.k]], u ? { v: u } : {}); continue; }
     if (Math.abs(dot(X, d)) < 1e-6) { if (mine) push("ver", [[q.e.id, q.k]], u ? { v: u } : {}); continue; }
@@ -530,7 +553,7 @@ export function detect(born, ents, cons = [], o = {}) {
     if (at) { if (Math.abs(cross(leaving(r.e, r.k, at[0]).u, leaving(q.e, q.k, at[1]).u)) < 1e-6) push("tan", a, { at }); }
     else if (line(r.s) ? !open && Math.abs(Math.abs(along(r.s, q.s.c)) - q.s.r) < tol && (() => { const f = dot(sub(q.s.c, r.s.p1), dirOf(r.s)); return f > -tol && f < dist(r.s.p1, r.s.p2) + tol; })() : !open && r.e.type === "circle" && (Math.abs(dist(q.s.c, r.s.c) - q.s.r - r.s.r) < tol || (dist(q.s.c, r.s.c) > tol && Math.abs(dist(q.s.c, r.s.c) - Math.abs(q.s.r - r.s.r)) < tol))) push("tan", a, line(r.s) ? {} : { in: dist(q.s.c, r.s.c) < Math.max(q.s.r, r.s.r) });
   }
-  if (o.equal) { const G = []; for (const q of S) { const v = line(q.s) ? dist(q.s.p1, q.s.p2) : q.s.t === "arc" ? q.s.r : null; if (v == null) continue; const g = G.find((r) => r.s.t === q.s.t && Math.abs(r.v - v) < tol); if (g) push("eq", [[g.e.id, g.k], [q.e.id, q.k]]); else G.push({ ...q, v }); } }
+  if (o.equal) { const G = []; for (const q of S) { if (regular(q.e)) continue; const v = line(q.s) ? dist(q.s.p1, q.s.p2) : q.s.t === "arc" ? q.s.r : null; if (v == null) continue; const g = G.find((r) => r.s.t === q.s.t && Math.abs(r.v - v) < tol); if (g) push("eq", [[g.e.id, g.k], [q.e.id, q.k]]); else G.push({ ...q, v }); } }
   return out;
 }
 

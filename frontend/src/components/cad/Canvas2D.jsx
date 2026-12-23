@@ -235,7 +235,7 @@ export const Canvas2D = () => {
       }
       if (S.ink) { ctx.strokeStyle = "#FF9F0A"; ctx.lineWidth = 2; ctx.lineJoin = "round"; ctx.beginPath(); S.ink.forEach((p, i) => (i ? ctx.lineTo : ctx.moveTo).apply(ctx, v.toS(p))); ctx.stroke(); }
       if (pr?.preview && S.mouse) {
-        try { const scaled = doc.entities.some((e) => e.vs); const L = pr.preview(S.world) || [], step = Math.ceil(L.length / 4000); for (let i = 0; i < L.length; i += step) { const q = L[i];  const e = scaled && q.type === "dim" ? previewDim(q, doc.entities) : q; drawEntity(ctx, v, doc, { layer: doc.currentLayer, ...e }, { color: ink, dash: e.ltype ? [6, 4] : [] }); } } catch (err) { /* preview of incomplete geometry */ }
+        try { const scaled = doc.entities.some((e) => e.vs); const L = pr.preview(S.world, pr.hits ? S.hit : null) || [], step = Math.ceil(L.length / 4000); for (let i = 0; i < L.length; i += step) { const q = L[i];  const e = scaled && q.type === "dim" ? previewDim(q, doc.entities) : q; drawEntity(ctx, v, doc, { layer: doc.currentLayer, ...e }, { color: ink, dash: e.ltype ? [6, 4] : [] }); } } catch (err) { /* preview of incomplete geometry */ }
       }
       renderOpts.sheet = false;
       const ray = (o, d) => { const a = v.toS(o), R = (W + H) * 2 / v.scale, b = v.toS(add(o, mul(d, dot(sub(S.world, o), d) < 0 ? -R : R))); ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke(); };
@@ -391,6 +391,8 @@ export const Canvas2D = () => {
       acquire(s, wantsPoint);
       S.ghostHover = pr?.kind === "ghost" ? nearGhost(raw) : null;
       S.hover = pr?.kind !== "ghost" && !wantsPoint && !S.win && !S.pan ? pickEnt(raw)?.id || null : null;
+      const over = wantsPoint && pr.hits ? pickEnt(raw) : null; // a dimension being placed may take a second object
+      S.hit = over ? { id: over.id, p: raw } : null;
       setCursor(S.world);
       redraw();
     };
@@ -415,7 +417,7 @@ export const Canvas2D = () => {
       if (pr && ["point", "dist", "point3d"].includes(pr.kind)) {
         onMove(ev);
         S.press = m;
-        return respond(pr.kind === "point3d" ? { type: "point3d", p: [...S.world, 0] } : { type: "point", p: S.world });
+        return respond(pr.kind === "point3d" ? { type: "point3d", p: [...S.world, 0] } : { type: "point", p: S.world, ...(pr.hits && S.hit ? { hit: S.hit } : {}) });
       }
       if (pr?.kind === "ink") { S.ink = [w]; return; }
       if (pr?.kind === "entity") { const e = pickEnt(w, pr.locked); if (e) respond({ type: "entity", id: e.id, p: w, shift: ev.shiftKey }); return; }
@@ -453,7 +455,7 @@ export const Canvas2D = () => {
       // a rectangle or circle may also be drawn by holding the button down
       const pr = getState().prompt, p = S.press;
       if (ev.button === 0) S.press = null;
-      if (ev.button === 0 && p && (pr?.corner || pr?.drag)) { const m = local(ev); if (Math.hypot(m[0] - p[0], m[1] - p[1]) > 10) { onMove(ev); return respond({ type: "point", p: S.world }); } }
+      if (ev.button === 0 && p && (pr?.corner || pr?.drag)) { const m = local(ev); if (Math.hypot(m[0] - p[0], m[1] - p[1]) > 10) { onMove(ev); return respond({ type: "point", p: S.world, ...(pr.hits && S.hit ? { hit: S.hit } : {}) }); } }
       if (ev.button === 0 && S.win && S.downAt) {
         const m = local(ev);
         if (Math.hypot(m[0] - S.downAt[0], m[1] - S.downAt[1]) > 6) finishWindow(m);

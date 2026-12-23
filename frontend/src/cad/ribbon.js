@@ -46,7 +46,7 @@ const ATTRS = [["ATTDEF", "Attribute", "Tag"], ["EATTEDIT", "Edit Attr", "Tags"]
 const TOLS = [["DIMTOL", "Boyut Toleransı", "Diff"], ["TOLERANCE", "Geometrik", "Frame"], ["DATUM", "Referans", "Triangle"], "-", ["FITS", "Geçme", "Calculator"]];
 const SYMBOLS = [["ROUGHNESS", "Yüzey", "Check"], ["WELD", "Kaynak", "Flame"], ["EDGE", "Kenar", "CornerDownRight"], ["THREAD", "Diş", "CircleDashed"]];
 const CENTERS = [["DIMCENTER", "Merkez İşareti", "Crosshair"], ["CENTERLINE", "Merkez Çizgisi", "SeparatorVertical"]];
-const CONS = [["GCCOINCIDENT", "Çakışık", "Dot"], ["GCCOLLINEAR", "Hizalı", "Slash"], ["GCCONCENTRIC", "Eş Merkezli", "CircleDot"], ["GCFIX", "Sabit", "Anchor"], ["GCPARALLEL", "Paralel", "Pause"], ["GCPERPENDICULAR", "Dik", "CornerDownLeft"], ["GCHORIZONTAL", "Yatay", "Minus"], ["GCVERTICAL", "Düşey", "SeparatorVertical"], ["GCTANGENT", "Teğet", "Rainbow"], ["GCSMOOTH", "Yumuşak", "Spline"], ["GCSYMMETRIC", "Simetrik", "FlipHorizontal2"], ["GCEQUAL", "Eşit", "Equal"]];
+const CONS = [["GCCOINCIDENT", "Çakışık", "Dot"], ["GCCOLLINEAR", "Hizalı", "Slash"], ["GCCONCENTRIC", "Eş Merkezli", "CircleDot"], ["GCFIX", "Sabit", "Anchor"], ["GCPARALLEL", "Paralel", "Pause"], ["GCPERPENDICULAR", "Dik", "CornerDownLeft"], ["GCHORIZONTAL", "Yatay", "Minus"], ["GCVERTICAL", "Düşey", "SeparatorVertical"], ["GCTANGENT", "Teğet", "Rainbow"], ["GCSMOOTH", "Yumuşak", "Spline"], ["GCSYMMETRIC", "Simetrik", "FlipHorizontal2"], ["GCREGULAR", "Düzgün Çokgen", "Hexagon"], ["GCEQUAL", "Eşit", "Equal"]];
 
 export const RIBBON = {
   giris: { label: "Giriş", panels: [
@@ -87,7 +87,7 @@ export const RIBBON = {
     { title: "Kesinleştir", tools: [["AUTOCONSTRAIN", "Kısıtları Bul", "Wand2", 1], ["DIM", "Ölçü", "Ruler", 1], ["DIMVALUE", "Değeri Değiştir", "PencilRuler", 1]] },
   ] },
   parametrik: { label: "Parametrik", panels: [
-    { title: "Geometrik Kısıtlar", tools: [["AUTOCONSTRAIN", "Kendiliğinden Bul", "Wand2", 1], ["", "Konum", "Crosshair", 1, CONS.filter(([c]) => ["GCCOINCIDENT", "GCCOLLINEAR", "GCCONCENTRIC", "GCFIX", "GCSYMMETRIC"].includes(c))], ["", "Yön", "CornerDownLeft", 1, CONS.filter(([c]) => ["GCPARALLEL", "GCPERPENDICULAR", "GCHORIZONTAL", "GCVERTICAL"].includes(c))], ["", "Eğri ve Boy", "Rainbow", 1, CONS.filter(([c]) => ["GCTANGENT", "GCSMOOTH", "GCEQUAL"].includes(c))]] },
+    { title: "Geometrik Kısıtlar", tools: [["AUTOCONSTRAIN", "Kendiliğinden Bul", "Wand2", 1], ["", "Konum", "Crosshair", 1, CONS.filter(([c]) => ["GCCOINCIDENT", "GCCOLLINEAR", "GCCONCENTRIC", "GCFIX", "GCSYMMETRIC"].includes(c))], ["", "Yön", "CornerDownLeft", 1, CONS.filter(([c]) => ["GCPARALLEL", "GCPERPENDICULAR", "GCHORIZONTAL", "GCVERTICAL"].includes(c))], ["", "Eğri ve Boy", "Rainbow", 1, CONS.filter(([c]) => ["GCTANGENT", "GCSMOOTH", "GCEQUAL", "GCREGULAR"].includes(c))]] },
     { title: "Değer Tutan Ölçüler", tools: [["DCLINEAR", "Ölçü", "Ruler", 1, [["DCLINEAR", "Doğrusal", "Ruler"], ["DCALIGNED", "Hizalı", "MoveDiagonal2"], ["DCRADIUS", "Yarıçap", "Radius"], ["DCDIAMETER", "Çap", "Diameter"], ["DCANGULAR", "Açı", "Triangle"]]], ["DCCONVERT", "Ölçüyü Dönüştür", "Lock", 1]] },
     { title: "Yönet", tools: [["PARAMETERS", "Parametreler", "Variable", 1], ["CONSTRAINTINFER", "Çizerken Ekle", "Magnet"], ["CONSTRAINTBAR", "İşaretler", "Eye"], ["DELCONSTRAINT", "Kısıtları Sil", "Trash2"]] },
   ] },

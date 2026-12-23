@@ -2,8 +2,9 @@
 // sides, right angles, parallels, tangent arcs and joined ends. Whatever may stay in place does, and radii and other
 // dimensions hold as long as the shape allows it. Found as a least squares solution over the points of the shape.
 import { dist, sub, add, mul, dot, cross, norm, perp, len, polar, ang, mid, span, rad, bbox, samplePts, polySegs, bulgeOf, snapPoints, transform, mTranslate, mScale, pointInPoly, isClosed, expandInsert, TAU } from "./geom";
-import { findRefs } from "./assoc";
+import { findRefs, crossing, squareTo } from "./assoc";
 import { dimGeom, linearDir } from "./dims";
+import { regular, alikeCorners } from "./regular";
 
 const SHAPES = new Set(["line", "polyline", "circle", "arc", "ellipse", "spline"]);
 const FEATURES = new Set([...SHAPES, "insert", "point", "text", "table", "image", "xline", "ray", "attdef", "sym"]);
@@ -94,7 +95,7 @@ function reshape(comp, d, value, others, bodies = []) {
   const N = (p) => mul(sub(p, O), k), x = [], weight = [], P = [];
   const scalar = (v, w) => { x.push(v); weight.push(w); return x.length - 1; };
   const point = (p, w = 1e-3) => { let i = P.findIndex((q) => near(q.p, p)); if (i < 0) { i = P.length; P.push({ p, i: x.length }); x.push(...N(p)); weight.push(w, w); } return P[i].i; };
-  const at = (i, X) => [X[i], X[i + 1]], out = (p) => add(mul(p, 1 / k), O), KEEP = 0.03;
+  const at = (i, X) => [X[i], X[i + 1]], out = (p) => add(mul(p, 1 / k), O), KEEP = 0.03, FIRM = 0.5;
   const model = new Map(), S = [], cons = [], hard = (ix, f, o = {}) => cons.push({ w: 1, d: [...new Set(ix)], f, ...o });
   const arcOf = (s, X) => { const a = at(s.a, X), b = at(s.b, X), g = X[s.g], c = add(mid(a, b), mul(perp(sub(b, a)), (1 - g * g) / (4 * g))); return { a, b, c, r: dist(a, c), cw: g < 0 }; };
   const piece = (e, s, a, b, g) => {
@@ -103,7 +104,7 @@ function reshape(comp, d, value, others, bodies = []) {
       q.g = scalar(g, 1e-4);
       q.d = [a, a + 1, b, b + 1, q.g];
       const r0 = s.r * k;
-      cons.push({ w: KEEP, d: q.d, f: (X) => arcOf(q, X).r - r0, tag: "r", q });
+      cons.push({ w: regular(e) || alikeCorners(e) ? FIRM : KEEP, d: q.d, f: (X) => arcOf(q, X).r - r0, tag: "r", q });
     }
     S.push(q);
     return q;
@@ -130,6 +131,25 @@ function reshape(comp, d, value, others, bodies = []) {
   }
   // shapes tied to this one only by a dimension keep their form and just move
   for (const body of bodies) { const i = scalar(0, 1e-3), j = scalar(0, 1e-3); for (const e of body) model.set(e.id, { d: [i, j], make: (X) => (X[i] || X[j] ? transform(e, mTranslate(X[i] / k, X[j] / k)) : e) }); }
+  const both = (ix, f, o) => { hard(ix, (X) => f(X)[0], o); hard(ix, (X) => f(X)[1], o); };
+  // ready shapes keep their form: every side of a regular polygon is the one before it, turned
+  const centre = new Map(), cut = new Set();
+  for (const e of comp) {
+    const { Q } = model.get(e.id) || {}, R = regular(e), K = !R && alikeCorners(e);
+    if (R) {
+      const s = Math.sin(R.t), c = Math.cos(R.t), I = Q.map((q) => q.a), ix = [...new Set(I)].flatMap((i) => [i, i + 1]);
+      for (let i = 0; i + R.m < I.length - 1; i++) { const j = i + R.m; both([I[i], I[i + 1], I[j], I[j + 1]].flatMap((v) => [v, v + 1]), (X) => { const u = sub(at(I[i + 1], X), at(I[i], X)); return sub(sub(at(I[j + 1], X), at(I[j], X)), [u[0] * c - u[1] * s, u[0] * s + u[1] * c]); }); }
+      for (let i = R.m; i < Q.length; i++) if (Q[i].g != null) hard([Q[i].g, Q[i - R.m].g], (X) => X[Q[i].g] - X[Q[i - R.m].g]);
+      centre.set(e.id, { d: ix, f: (X) => mul(I.reduce((m, i) => add(m, at(i, X)), [0, 0]), 1 / I.length) });
+    } else if (K) for (const i of K.slice(1)) {
+      cut.add(Q[0]).add(Q[i]);
+      if (i === K[1] && Q[0].g == null) { const [q, o] = Q, w = (X) => cross(norm(sub(at(q.b, X), at(q.a, X))), norm(sub(at(o.b, X), at(o.a, X)))), w0 = w(x); hard([q.a, q.b, o.b].flatMap((v) => [v, v + 1]), (X) => w(X) - w0); } // and its slope
+      const q = Q[i], o = Q[K[0]], size = (p, X) => (p.g != null ? arcOf(p, X).r : dist(at(p.a, X), at(p.b, X)));
+      if (i === K[1] && o.g == null) { const l = size(o, x); cons.push({ w: FIRM, d: [o.a, o.a + 1, o.b, o.b + 1], f: (X) => size(o, X) - l }); } // a cut keeps its size
+      hard([...(q.d || [q.a, q.a + 1, q.b, q.b + 1]), ...(o.d || [o.a, o.a + 1, o.b, o.b + 1])], (X) => size(q, X) - size(o, X));
+    }
+  }
+  const stay = (id) => { const c = centre.get(id), h = c && c.f(x); if (c) both(c.d, (X) => sub(c.f(X), h)); return !!c; };
   // a measured point: a corner of the shape, or any snap point of an object
   const where = (p, ref) => {
     const v = !bodies.some((l) => l.some((e) => e.id === ref?.[0])) && P.find((q) => near(q.p, p));
@@ -137,8 +157,7 @@ function reshape(comp, d, value, others, bodies = []) {
     const m = ref && model.get(ref[0]);
     return m ? { d: m.d, f: (X) => N(spot(m.make(X), ref[1])) } : null;
   };
-  const both = (ix, f, o) => { hard(ix, (X) => f(X)[0], o); hard(ix, (X) => f(X)[1], o); };
-  // ends of curves whose points are not unknowns themselves
+    // ends of curves whose points are not unknowns themselves
   for (const e of comp) if (e.type === "ellipse" || e.type === "spline") {
     const m = model.get(e.id);
     snapPoints(e).forEach((s, i) => {
@@ -182,6 +201,7 @@ function reshape(comp, d, value, others, bodies = []) {
     else {
       const drop = cons.findIndex((c) => c.tag === "r" && c.q === q); cons.splice(drop, 1);
       const linked = [q.a, q.b].some((i) => S.some((o) => o !== q && (o.a === i || o.b === i)));
+      stay(src);
       if (d.kind === "arclen") {
         const h = arcOf(q, x);
         both(q.d, (X) => sub(arcOf(q, X).c, h.c)); hard(q.d, (X) => arcOf(q, X).r - h.r); both([q.a, q.a + 1], (X) => sub(at(q.a, X), h.a));
@@ -197,8 +217,11 @@ function reshape(comp, d, value, others, bodies = []) {
     const aligned = d.kind === "aligned", dir = aligned ? norm(sub(d.p2, d.p1)) : linearDir(d), s = dot(sub(d.p2, d.p1), dir) < 0 ? -1 : 1, ix = [...A.d, ...Z.d];
     const one = d.ref.p1 && d.ref.p2 && d.ref.p1[0] === d.ref.p2[0] && comp.find((e) => e.id === d.ref.p1[0]);
     const c = one && ["circle", "ellipse"].includes(one.type) && model.get(one.id).c, h = c != null && c !== false ? at(c, x) : A.f(x);
-    if (c != null && c !== false) both([c, c + 1], (X) => sub(at(c, X), h)); else both(A.d, (X) => sub(A.f(X), h));
+    if (c != null && c !== false) both([c, c + 1], (X) => sub(at(c, X), h)); else if (!one || !stay(one.id)) both(A.d, (X) => sub(A.f(X), h));
     target = (v) => hard(ix, (X) => dot(sub(Z.f(X), A.f(X)), dir) - s * v * k, { goal: true });
+    // measured square to a side: that side keeps its direction
+    const side = d.ref.n && lines.find((q) => q.e.id === d.ref.n[0] && q === (model.get(q.e.id).Q?.[d.ref.n[1].s] || q));
+    if (side) hard(D(side), (X) => dot(dir, vec(side, X)));
     if (aligned) hard(ix, (X) => cross(dir, sub(Z.f(X), A.f(X))), { soft: true });
   }
   // what the shape visibly has
@@ -215,7 +238,7 @@ function reshape(comp, d, value, others, bodies = []) {
     }
   }
   // sides prefer to stay on their own line
-  for (const q of lines) if (!free.has(q)) { const n = perp(norm(vec(q, x))), h = at(q.a, x); for (const i of [q.a, q.b]) cons.push({ w: 0.01, d: [i, i + 1], f: (X) => dot(sub(at(i, X), h), n), side: true }); }
+  for (const q of lines) if (!free.has(q) && !centre.has(q.e.id) && !cut.has(q)) { const n = perp(norm(vec(q, x))), h = at(q.a, x); for (const i of [q.a, q.b]) cons.push({ w: 0.01, d: [i, i + 1], f: (X) => dot(sub(at(i, X), h), n), side: true }); }
   // ends and corners lying on a side; circles and arcs touching sides
   for (const v of P) for (const q of lines) if (within(v.p, q.s.p1, q.s.p2)) hard([v.i, v.i + 1, ...D(q)], (X) => cross(norm(vec(q, X)), sub(at(v.i, X), at(q.a, X))), { rule: 2 });
   for (const v of P) for (const q of S) if (q.t === "arc" && v.i !== q.a && v.i !== q.b && Math.abs(dist(v.p, q.s.c) - q.s.r) < T && v.p !== q.s.c) hard([v.i, v.i + 1, ...q.d], (X) => { const a = arcOf(q, X); return dist(at(v.i, X), a.c) - a.r; }, { rule: 1 });
@@ -266,13 +289,6 @@ function reshape(comp, d, value, others, bodies = []) {
 const round = (v) => { const r = Math.round(v * 1e9) / 1e9, q = Math.round(v * 1e6) / 1e6; return Math.abs(r - q) < 3e-9 ? q : r; };
 export const tidy = (e) => { const f = (v) => (typeof v === "number" ? round(v) : Array.isArray(v) ? v.map(f) : v), n = { ...e }; for (const k of ["p1", "p2", "pts", "c", "r", "rx", "ry", "p"]) if (n[k] != null) n[k] = f(n[k]); return n; };
 
-// A regular polygon stays regular.
-function regular(e) {
-  if (e?.type !== "polyline" || !e.closed || e.bulges?.some((b) => b) || e.pts.length < 3) return false;
-  const n = e.pts.length, c = mul(e.pts.reduce(add, [0, 0]), 1 / n), R = dist(c, e.pts[0]), L = dist(e.pts[0], e.pts[1]);
-  return n !== 4 && e.pts.every((p, i) => Math.abs(dist(p, c) - R) < R * 1e-6 && Math.abs(dist(p, e.pts[(i + 1) % n]) - L) < R * 1e-6);
-}
-
 // The objects changed so that dimension d measures `shown`, as { map } from id to the new object, or { error }.
 export function drive(d, shown, ents, locked = () => false) {
   const angular = d.kind === "angular", value = angular ? shown : (shown * (d.vs || 1)) / (d.lfac || 1), was = measured(d);
@@ -318,8 +334,10 @@ export function drive(d, shown, ents, locked = () => false) {
   };
   // a block, picture, text or table measured on itself grows evenly
   if (a === b && !SHAPES.has(a.type)) return done(new Map([[a.id, transform(a, mScale(d.p1, value / was))]]));
-  if (a === b && regular(a) && !angular) return done(new Map([[a.id, tidy(transform(a, mScale(d.p1, value / was)))]]));
-  const A = connected([a], solid), one = A.some((e) => e.id === b.id);
+  const A = connected([a], solid), poly = a === b && regular(a);
+  if (poly && angular && poly.m === 1) return { error: "Düzgün çokgenin açıları değişmez. Ayrı ayrı değiştirmek için çokgeni seçip sağdaki \"Düzgün çokgen\" kısıtını silin" };
+  if (poly?.m === 1 && A.length === 1) return done(new Map([[a.id, tidy(transform(a, mScale(poly.c, value / was)))]]));
+  const one = A.some((e) => e.id === b.id);
   if (!one && !angular) {
     // two separate shapes: the smaller one moves and takes along what lies inside it
     const Z = connected([b], solid), size = (l) => { const q = bbox(l.flatMap(samplePts)); return (q[2] - q[0]) * (q[3] - q[1]) + (q[2] - q[0]) + (q[3] - q[1]); }, first = size(A) < size(Z) * (1 - 1e-9);
@@ -341,7 +359,7 @@ export function drive(d, shown, ents, locked = () => false) {
     bodies.push(l); l.forEach((o) => ids.add(o.id)); i = -1; // it may be tied to further ones
   }
   const map = reshape(comp, D, value, others, bodies);
-  return map ? done(map) : { error: "Şekil bozulmadan bu ölçüye getirilemiyor" };
+  return map ? done(map) : { error: `Şekil bozulmadan bu ölçüye getirilemiyor${comp.some(regular) ? ". Düzgün çokgeni serbest bırakmak için seçip sağdaki kısıtını silin" : ""}` };
 }
 // Very large outlines: everything from the second point onwards moves, as with STRETCH.
 function big(d, value, was, comp, done) {
@@ -359,7 +377,8 @@ function big(d, value, was, comp, done) {
 export function again(d, next) {
   const n = { ...d };
   if (d.ref.src) { const e = next.get(d.ref.src), s = d.ref.pc == null ? e : polySegs(e)[d.ref.pc]; if (s?.r == null) return null; n.c = s.c; n.r = s.r; if (d.kind === "arclen") { n.a0 = s.a0; n.a1 = s.a1; } n.off = add(s.c, sub(d.off, d.c)); return n; }
-  for (const k of ["p1", "p2", ...(d.kind === "angular" ? ["c"] : [])]) { const r = d.ref[k]; if (r) n[k] = spot(next.get(r[0]), r[1]); }
+  for (const k of ["p1", "p2", ...(d.kind === "angular" ? ["c"] : [])]) { const r = d.ref[k]; if (r) n[k] = r[1]?.x ? crossing(r, next) : spot(next.get(r[0]), r[1]); if (r && !n[k]) return null; }
+  if (d.ref.n) { const t = squareTo(next.get(d.ref.n[0]), d.ref.n[1].s); if (t != null) n.rotated = t; }
   if (d.kind === "angular" && !["c", "p1", "p2"].every((k) => d.ref[k])) return null;
   return n;
 }
@@ -379,9 +398,8 @@ export function sizesOf(e) {
     case "arc": return [{ type: "dim", kind: "radius", c: e.c, r: e.r, off: polar(e.c, e.r * 0.6, e.a0 + span(e.a0, e.a1) / 2), ref: { src: e.id } }];
     case "ellipse": { if (e.t0 != null) return overall(e); const q = [0, 1, 2, 3].map((i) => polar([0, 0], 1, (i * TAU) / 4)).map((v) => { const c = Math.cos(e.rot || 0), s = Math.sin(e.rot || 0), x = v[0] * e.rx, y = v[1] * e.ry; return add(e.c, [x * c - y * s, x * s + y * c]); }); return [al(q[2], q[0], 3, 1), al(q[3], q[1], 4, 2)]; }
     case "polyline": {
-      const S = polySegs(e);
+      const R = regular(e), S = R ? polySegs(e).slice(0, R.m) : polySegs(e); // one side stands for all of a regular polygon
       if (S.length > 24) return overall(e);
-      if (regular(e)) return [al(e.pts[0], e.pts[1], 0, 1)];
       const n = e.pts.length;
       return S.flatMap((s, i) => (s.t === "line" ? (dist(s.p1, s.p2) > T ? [al(s.p1, s.p2, i, (i + 1) % n)] : []) : [{ type: "dim", kind: "radius", c: s.c, r: s.r, off: polar(s.c, s.r * 0.6, s.a0 + span(s.a0, s.a1) / 2), ref: { src: e.id, pc: i } }]));
     }

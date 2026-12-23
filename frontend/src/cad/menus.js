@@ -41,7 +41,7 @@ export const MENUS = [
   ] },
   { id: "parametrik", label: "Parametrik", items: [
     { l: "Kısıtları Kendiliğinden Bul", c: "AUTOCONSTRAIN", strong: true }, { l: "Çizerken Kısıt Ekle (aç/kapat)", c: "CONSTRAINTINFER" }, "-",
-    { l: "Çakışık", c: "GCCOINCIDENT" }, { l: "Doğrusal Hizalı", c: "GCCOLLINEAR" }, { l: "Eş Merkezli", c: "GCCONCENTRIC" }, { l: "Sabit", c: "GCFIX" }, { l: "Paralel", c: "GCPARALLEL" }, { l: "Dik", c: "GCPERPENDICULAR" }, { l: "Yatay", c: "GCHORIZONTAL" }, { l: "Düşey", c: "GCVERTICAL" }, { l: "Teğet", c: "GCTANGENT" }, { l: "Yumuşak Geçiş", c: "GCSMOOTH" }, { l: "Simetrik", c: "GCSYMMETRIC" }, { l: "Eşit", c: "GCEQUAL" }, "-",
+    { l: "Çakışık", c: "GCCOINCIDENT" }, { l: "Doğrusal Hizalı", c: "GCCOLLINEAR" }, { l: "Eş Merkezli", c: "GCCONCENTRIC" }, { l: "Sabit", c: "GCFIX" }, { l: "Paralel", c: "GCPARALLEL" }, { l: "Dik", c: "GCPERPENDICULAR" }, { l: "Yatay", c: "GCHORIZONTAL" }, { l: "Düşey", c: "GCVERTICAL" }, { l: "Teğet", c: "GCTANGENT" }, { l: "Yumuşak Geçiş", c: "GCSMOOTH" }, { l: "Simetrik", c: "GCSYMMETRIC" }, { l: "Eşit", c: "GCEQUAL" }, { l: "Düzgün Çokgen Yap", c: "GCREGULAR" }, "-",
     { l: "Değer Tutan Ölçü → Doğrusal", c: "DCLINEAR" }, { l: "Değer Tutan Ölçü → Hizalı", c: "DCALIGNED" }, { l: "Değer Tutan Ölçü → Yarıçap", c: "DCRADIUS" }, { l: "Değer Tutan Ölçü → Çap", c: "DCDIAMETER" }, { l: "Değer Tutan Ölçü → Açı", c: "DCANGULAR" }, { l: "Var Olan Ölçüleri Değer Tutar Yap", c: "DCCONVERT" }, { l: "Parametreler ve Formüller...", c: "PARAMETERS", k: "PAR" }, "-",
     { l: "Kısıt İşaretlerini Göster / Gizle", c: "CONSTRAINTBAR" }, { l: "Nesnelerin Kısıtlarını Sil", c: "DELCONSTRAINT" },
   ] },

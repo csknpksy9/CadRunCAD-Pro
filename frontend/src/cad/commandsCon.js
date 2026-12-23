@@ -7,6 +7,7 @@ import { doc, ent, pick, sel, setSettings, yes } from "./ask";
 import { KINDS, addCons, makeCon, detect, canTie, nearestPoint, nearestSide, isPar, freshName, usedNames, valuesOf, swapName } from "./constrain";
 import { openValue, setPar, shownValue } from "./commandsValue";
 import { rewrite } from "./solid";
+import { formOf, regularized } from "./regular";
 
 const locked = (e) => layerOf(doc(), e.layer).locked;
 
@@ -114,13 +115,26 @@ register("AUTOCONSTRAIN", function* () {
 register("DELCONSTRAINT", function* () {
   const ids = yield* sel("Kısıtları silinecek nesneleri seçin");
   if (!ids) return;
-  const own = new Set(ids), keep = (doc().cons || []).filter((o) => !o.a.some((r) => own.has(r[0]))), n = (doc().cons || []).length - keep.length, dims = doc().entities.filter((e) => own.has(e.id) && isPar(e)).length;
+  const own = new Set(ids), keep = (doc().cons || []).filter((o) => !o.a.some((r) => own.has(r[0]))), forms = doc().entities.filter((e) => own.has(e.id) && formOf(e)).length, n = (doc().cons || []).length - keep.length + forms, dims = doc().entities.filter((e) => own.has(e.id) && isPar(e)).length;
   if (!n && !dims) return log("Bu nesnelerde kısıt yok");
-  commit((d) => ({ ...d, cons: keep, entities: dims ? d.entities.map((e) => (own.has(e.id) && isPar(e) ? free(e) : e)) : d.entities }));
+  commit((d) => ({ ...d, cons: keep, entities: dims || forms ? d.entities.map((e) => (own.has(e.id) ? (isPar(e) ? free(e) : formOf(e) ? { ...e, reg: false } : e) : e)) : d.entities }));
   log(`${n + dims} kısıt silindi`, "result");
 }, { alias: ["DELCON"] });
 const free = (d) => { const { par, ...r } = d; return r; };
-export function dropCon(id) { commit((d) => ({ ...d, cons: d.cons.filter((o) => o.id !== id) })); setState({ conSel: null }); log("Kısıt silindi", "result"); }
+// A ready shape lets go of its form: afterwards every side takes its own length
+export function dropForm(id) { commit((d) => ({ ...d, entities: d.entities.map((e) => (e.id === id ? { ...e, reg: false } : e)) })); setState({ conSel: null }); log("Şekil serbest: kenarları artık ayrı ayrı değiştirilebilir. Yeniden düzgün yapmak için GCREGULAR", "result"); }
+export function makeRegular(id) {
+  const e = doc().entities.find((x) => x.id === id);
+  if (e?.type !== "polyline" || !e.closed || e.pts.length < 3 || e.bulges?.some((b) => b)) { log("Köşeleri düz kenarlarla birleşen kapalı bir çokgen seçin", "err"); return; }
+  // constraints between its own sides follow from the form or contradict it, only level sides stay
+  const err = commit((d) => ({ ...d, cons: d.cons?.filter((o) => !(o.a.length > 1 && o.a.every((r) => r[0] === id))), entities: d.entities.map((x) => (x.id === id ? regularized(x) : x)) }));
+  if (!err) log(`Düzgün ${e.pts.length} kenarlı çokgen oldu`, "result");
+}
+register("GCREGULAR", function* () {
+  const r = yield* ent("Düzgün çokgen olacak kapalı çoklu çizgiyi seçin");
+  if (r?.e) makeRegular(r.e.id);
+}, { alias: ["DUZGUNCOKGEN"] });
+export function dropCon(id) { if (id.startsWith("reg:")) return dropForm(id.slice(4)); commit((d) => ({ ...d, cons: d.cons.filter((o) => o.id !== id) })); setState({ conSel: null }); log("Kısıt silindi", "result"); }
 
 register("CONSTRAINTBAR", () => { const on = doc().settings.conShow === false; setState((s) => ({ doc: { ...s.doc, settings: { ...s.doc.settings, conShow: on } }, conSel: null })); log(`Kısıt işaretleri ${on ? "gösteriliyor" : "gizlendi"}`, "result"); }, { alias: ["CBAR"] });
 register("CONSTRAINTINFER", () => { const sk = doc().space?.kind === "sketch", on = sk ? doc().settings.skInfer === false : !doc().settings.conInfer; setSettings(sk ? { skInfer: on } : { conInfer: on }); log(on ? "Çizerken kısıtlar kendiliğinden eklenecek" : "Çizerken kısıt eklenmeyecek", "result"); });

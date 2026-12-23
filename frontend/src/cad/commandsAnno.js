@@ -6,6 +6,7 @@ import { pieceAt } from "./paths";
 import { getState, setState, setEntities, log } from "./store";
 import { uid, add, sub, mul, dist, ang, polar, norm, perp, dot, fmt, deg, rad, segInter, dimGeom, entBox, span, gctx } from "./geom";
 import { openValue } from "./commandsValue";
+import { pairDim } from "./pairdim";
 
 const doc = () => getState().doc;
 const byId = (id) => entById(doc().entities, id);
@@ -25,7 +26,7 @@ function* txt(msg, def) { const r = yield { kind: "text", msg: def != null && de
 
 register("DIM", function* () {
   for (;;) {
-    const r = yield { kind: "entity", msg: "Nesne seçin veya ilk uzatma çizgisi başlangıcı için Enter (Enter = bitir)", options: opts("P:Noktalar") };
+    const r = yield { kind: "entity", msg: "Ölçülecek kenarı veya nesneyi seçin (Enter = bitir)", options: opts("P:Noktalar") };
     if (r.type === "keyword") {
       const p1 = yield* pt("İlk uzatma çizgisi başlangıcı"); if (!p1) return;
       const p2 = yield* pt("İkinci uzatma çizgisi başlangıcı", { base: p1 }); if (!p2) return;
@@ -40,8 +41,12 @@ register("DIM", function* () {
     else if (e.type === "circle") make = (c) => mkDim({ kind: "diameter", c: e.c, r: e.r, off: c });
     else if (e.type === "arc") make = (c) => mkDim({ kind: "radius", c: e.c, r: e.r, off: c });
     if (!make) { log("Bu nesne için ölçü desteklenmiyor", "err"); continue; }
-    const off = yield* pt("Ölçü konumu", { preview: (c) => [make(c)] });
-    if (off) { addEnts(make(off)); askValue(); }
+    // a second side or circle turns the size of the first into the distance or angle between the two
+    const pair = (hit) => { const q = hit && pairDim({ e: byId(r.id), p: r.p }, { e: byId(hit.id), p: hit.p }); return q ? (c) => mkDim({ ...q, off: c }) : null; };
+    const q = yield { kind: "point", msg: "Ölçü konumu ya da arası ölçülecek ikinci kenar", hits: true, preview: (c, hit) => [(pair(hit) || make)(c)] };
+    if (q.type !== "point") continue;
+    const two = pair(q.hit), off = two ? yield* pt("Ölçü konumu", { preview: (c) => [two(c)] }) : q.p;
+    if (off) { addEnts((two || make)(off)); askValue(); }
   }
 }, { alias: ["SMARTDIM", "OLCU"] });
 

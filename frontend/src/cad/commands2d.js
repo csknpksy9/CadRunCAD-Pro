@@ -213,7 +213,7 @@ register("RECTANG", function* () {
   const build = (w, h) => {
     const e = { id: uid(), type: "polyline", closed: true, pts: rectPts([0, 0], [w, h]).map((p) => add(a, [p[0] * Math.cos(rot) - p[1] * Math.sin(rot), p[0] * Math.sin(rot) + p[1] * Math.cos(rot)])) };
     const k = o.f || o.ch ? filletPoly(e, new Set([0, 1, 2, 3]), o.f || 0, o.ch || 0).ent : e;
-    return { ...k, id: undefined, ...(o.w ? { wd: [[o.w, o.w]] } : {}) };
+    return { ...k, id: undefined, ...(k !== e ? { reg: "c" } : {}), ...(o.w ? { wd: [[o.w, o.w]] } : {}) };
   };
   const box = (c) => { const d = sub(c, a); return build(d[0] * Math.cos(rot) + d[1] * Math.sin(rot), -d[0] * Math.sin(rot) + d[1] * Math.cos(rot)); };
   const put = (e) => { const { id, ...x } = e; addEnts(x); };
@@ -247,7 +247,7 @@ register("POLYGON", function* () {
   const circ = o.type === "keyword" && o.key === "C";
   const build = (p) => {
     const R = dist(c, p), a0 = ang(c, p), k = circ ? R / Math.cos(Math.PI / n) : R, off = circ ? Math.PI / n : 0;
-    return { type: "polyline", closed: true, pts: Array.from({ length: n }, (_, i) => polar(c, k, a0 + off + (i * TAU) / n)) };
+    return { type: "polyline", closed: true, reg: n, pts: Array.from({ length: n }, (_, i) => polar(c, k, a0 + off + (i * TAU) / n)) };
   };
   const r = yield { kind: "point", msg: "Çember yarıçapı", base: c, acceptNumber: true, preview: (p) => [build(p)] };
   if (r.type === "point") addEnts(build(r.p));
@@ -740,7 +740,7 @@ register("DIMANGULAR", function* () {
   const e1 = a.id && pieceAt(byId(a.id), a.p), e2 = b?.id && pieceAt(byId(b.id), b.p);
   if (!e1 || !e2 || e1.type !== "line" || e2.type !== "line") return log("İki çizgi seçin", "err");
   const X = segInter({ t: "line", a: e1.p1, b: e1.p2 }, { t: "line", a: e2.p1, b: e2.p2 }, true, true)[0];
-  if (!X) return log("Çizgiler paralel", "err");
+  if (!X) return log("Bu iki çizgi paralel. Aralarındaki uzaklık için Akıllı Ölçü (DIM) ile ikisini de seçin", "err");
   // measure to the end point on the picked side, so the angle can follow the lines
   const leg = (e, p) => [e.p1, e.p2].sort((s, t) => dist(t, X) - dist(s, X)).find((q) => dot(sub(q, X), sub(p, X)) > 1e-9) || p;
   const p1 = leg(e1, a.p), p2 = leg(e2, b.p);

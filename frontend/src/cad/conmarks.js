@@ -2,13 +2,14 @@
 import { KINDS, isPar, marksOf } from "./constrain";
 import { dimGeom } from "./dims";
 import { idMap } from "./lookup";
+import { regular } from "./regular";
 
 const TAU = Math.PI * 2;
 // Strokes inside a box of 14 pixels, as [x, y, x, y, ...] lines or { c, r, a0, a1 } arcs
 const SHAPE = {
   coin: [{ c: [7, 7], r: 2.2, fill: 1 }], conc: [{ c: [7, 7], r: 4.5 }, { c: [7, 7], r: 1.8 }], coll: [[2.5, 11.5, 6, 8], [8, 6, 11.5, 2.5]], fix: [[7, 2.5, 7, 9], [3, 9, 11, 9], [4, 9, 3, 11.5], [7, 9, 6, 11.5], [10, 9, 9, 11.5]],
   par: [[3, 11, 7, 3], [7, 11, 11, 3]], perp: [[7, 3, 7, 11], [3, 11, 11, 11]], hor: [[2.5, 7, 11.5, 7]], ver: [[7, 2.5, 7, 11.5]], tan: [{ c: [7, 8], r: 3.5 }, [2.5, 4.2, 11.5, 4.2]],
-  smooth: [{ c: [4.6, 7], r: 2.4, a0: Math.PI, a1: TAU }, { c: [9.4, 7], r: 2.4, a0: 0, a1: Math.PI }], sym: [[7, 2.5, 7, 11.5], [5, 4.5, 2.5, 7, 5, 9.5], [9, 4.5, 11.5, 7, 9, 9.5]], eq: [[3.5, 5.3, 10.5, 5.3], [3.5, 8.7, 10.5, 8.7]],
+  smooth: [{ c: [4.6, 7], r: 2.4, a0: Math.PI, a1: TAU }, { c: [9.4, 7], r: 2.4, a0: 0, a1: Math.PI }], sym: [[7, 2.5, 7, 11.5], [5, 4.5, 2.5, 7, 5, 9.5], [9, 4.5, 11.5, 7, 9, 9.5]], eq: [[3.5, 5.3, 10.5, 5.3], [3.5, 8.7, 10.5, 8.7]], reg: [[2, 7, 4.5, 2.7, 9.5, 2.7, 12, 7, 9.5, 11.3, 4.5, 11.3, 2, 7]],
 };
 function mark(ctx, k, x, y, ink) {
   ctx.strokeStyle = ctx.fillStyle = ink; ctx.lineWidth = 1.4;
@@ -25,7 +26,8 @@ export function drawCons(ctx, v, doc, { W, H, paper, sel, mouse, shown }) {
   const out = [], by = idMap(doc.entities), used = new Map(), B = 14;
   if (doc.settings.conShow === false) return out;
   let hot = null;
-  for (const o of doc.cons || []) {
+  const forms = doc.space?.kind === "sketch" ? doc.entities.filter((e) => regular(e)).map((e) => ({ id: `reg:${e.id}`, k: "reg", a: [[e.id, "c"]] })) : [];
+  for (const o of [...forms, ...(doc.cons || [])]) {
     if (!o.a.every((r) => by.has(r[0]) && shown(by.get(r[0])))) continue;
     const k = o.conc ? "conc" : o.k, P = marksOf(o, by), L = o.k === "coin" || (o.k === "sym" && P.length > 2) ? P.slice(0, o.k === "sym" ? 2 : 1) : P;
     for (const p of L) {

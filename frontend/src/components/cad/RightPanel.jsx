@@ -8,7 +8,8 @@ import { sizesOf, measured } from "@/cad/drive";
 import { applyValue, shownValue } from "@/cad/commandsValue";
 import { setDyn, valueOf } from "@/cad/dyn";
 import { KINDS } from "@/cad/constrain";
-import { dropCon } from "@/cad/commandsCon";
+import { formOf, regular } from "@/cad/regular";
+import { dropCon, dropForm, makeRegular } from "@/cad/commandsCon";
 import { Icon } from "./Icon";
 import { MarkList, PmiList } from "./NoteLists";
 import { FeatureProps, ModelTree, PartList } from "./FeaturePanel";
@@ -72,7 +73,7 @@ const EntityProps = () => {
       })}
       {one && e.type === "insert" && Object.entries(e.attrs || {}).map(([k, v]) => <Row key={k} k={k}><NumIn testid={`props-attr-${k}`} value={v} onChange={(x) => upd({ attrs: { ...e.attrs, [k]: x } })} /></Row>)}
       {one && e.type === "dim" && <Row k="Ölçü değeri"><NumIn testid="props-value" value={shownValue(e)} onChange={(v) => applyValue(e, v)} /></Row>}
-      {one && ["line", "polyline", "ellipse", "spline", "insert", "image"].includes(e.type) && sizesOf(e).slice(0, 12).map((d, i) => <Row key={i} k={d.box ? (d.rotated === "h" ? "Genişlik" : "Yükseklik") : d.kind === "radius" ? `Yarıçap ${i + 1}` : e.type === "line" ? "Uzunluk" : e.type === "ellipse" ? `Eksen ${i + 1}` : `Kenar ${i + 1}`}><NumIn testid={`props-size-${i}`} value={measured(d)} onChange={(v) => applyValue(d, v)} /></Row>)}
+      {one && ["line", "polyline", "ellipse", "spline", "insert", "image"].includes(e.type) && sizesOf(e).slice(0, 12).map((d, i) => <Row key={i} k={d.box ? (d.rotated === "h" ? "Genişlik" : "Yükseklik") : d.kind === "radius" ? `Yarıçap ${i + 1}` : e.type === "line" ? "Uzunluk" : e.type === "ellipse" ? `Eksen ${i + 1}` : regular(e) ? "Kenar" : `Kenar ${i + 1}`}><NumIn testid={`props-size-${i}`} value={measured(d)} onChange={(v) => applyValue(d, v)} /></Row>)}
       {one && (ENT_FIELDS[e.type] || []).map(([k, label]) => (
         <Row key={k} k={label}><NumIn testid={`props-${k}`} value={k === "tol" ? tolText(e.tol) : k === "angle" ? +(((e.angle || 0) * 180) / Math.PI).toFixed(3) : e[k] ?? ""} onChange={(v) => {
           if (k === "r") return applyValue({ ...sizesOf(e)[0], kind: "radius" }, v);
@@ -86,6 +87,8 @@ const EntityProps = () => {
       ))}
       {one && (e.type === "circle" || e.type === "arc") && <Row k="Merkez">{fmt(e.c[0], 3)}, {fmt(e.c[1], 3)}</Row>}
       {one && e.par && <Row k="Formül"><NumIn testid="props-par" value={`${e.par.name}=${e.par.expr}`} onChange={(v) => applyValue(e, v)} /></Row>}
+      {one && formOf(e) && <Row k="Kısıt"><div className="flex items-center justify-between" title="Bir ölçü değişince şeklin tamamı uyar"><span data-testid="props-form">{formOf(e)}</span><button data-testid="props-form-drop" title="Serbest bırak: kenarlar ayrı ayrı değişsin" onClick={() => dropForm(e.id)} className="text-[#8C97A7] hover:text-[#FF6B6B]"><Icon name="Trash2" size={12} /></button></div></Row>}
+      {one && e.reg === false && !e.bulges?.some((b) => b) && <Row k="Kısıt"><button data-testid="props-form-make" onClick={() => makeRegular(e.id)} className="hover:text-[#00E5FF]">Düzgün çokgen yap</button></Row>}
       {one && (doc.cons || []).filter((o) => o.a.some((r) => r[0] === e.id)).slice(0, 30).map((o) => (
         <Row key={o.id} k="Kısıt"><div className="flex items-center justify-between"><button data-testid={`props-con-${o.k}`} title="Çizimde göster" onClick={() => setState({ conSel: o.id })} className="hover:text-[#00E5FF]">{KINDS[o.conc ? "conc" : o.k].l}</button><button data-testid={`props-con-drop-${o.k}`} title="Kısıtı sil" onClick={() => dropCon(o.id)} className="text-[#8C97A7] hover:text-[#FF6B6B]"><Icon name="Trash2" size={12} /></button></div></Row>
       ))}

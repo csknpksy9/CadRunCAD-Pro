@@ -1,6 +1,7 @@
 // Grip definitions: each grip has a position and a function producing the edited entity.
 import { add, sub, mid, dist, ang, polar, span, mTranslate, transform, ellipseAt, ellipseOpen, curveOf, curveParam, imageCorners, insertMatrix, gctx } from "./geom";
 import { dynGrips } from "./dyn";
+import { regular, dragged } from "./regular";
 
 const mv = (e, from) => (p) => transform(e, mTranslate(p[0] - from[0], p[1] - from[1]));
 
@@ -21,8 +22,11 @@ export function gripsOf(e) {
     }
     case "spline": if (e.cv) return e.cv.map((q, i) => ({ p: q, to: (p) => ({ ...e, cv: e.cv.map((x, j) => (j === i ? p : x)) }) }));
     // falls through
-    case "polyline": case "leader": case "wipeout":
+    case "polyline": case "leader": case "wipeout": {
+      const R = regular(e);
+      if (R) return [...e.pts.map((q) => ({ p: q, to: (p) => dragged(e, R, q, p) })), { p: R.c, to: mv(e, R.c) }];
       return e.pts.map((q, i) => ({ p: q, to: (p) => ({ ...e, pts: e.pts.map((x, j) => (j === i ? p : x)) }) }));
+    }
     case "ellipse": return [
       { p: e.c, to: (p) => ({ ...e, c: p }) },
       { p: polar(e.c, e.rx, e.rot || 0), to: (p) => ({ ...e, rx: dist(e.c, p), rot: ang(e.c, p) }) },

@@ -1,6 +1,6 @@
 // Associative dimensions and hatches. Each dimension remembers which entity points it measures and follows them on every edit.
 import { boundaryAt } from "./modify";
-import { polySegs, bbox, samplePts, snapPoints, dist, add, sub, polar, ang } from "./geom";
+import { polySegs, bbox, samplePts, snapPoints, dist, add, sub, mul, dot, cross, norm, polar, ang } from "./geom";
 import { linearDir } from "./dims";
 import { aroundPoint, idMap } from "./lookup";
 
@@ -10,6 +10,25 @@ const KEYS = { linear: ["p1", "p2"], aligned: ["p1", "p2"], angular: ["c", "p1",
 const round = (e, pc) => (pc == null ? e : e && polySegs(e)[pc]);
 const same = (a, b) => dist(a, b) < 1e-6;
 const at = (e, i) => snapPoints(e)[i]?.p;
+
+const straight = (e, s) => { const q = e?.type === "line" ? e : e?.type === "polyline" ? polySegs(e)[s] : null; return q && q.t !== "arc" && !same(q.p1, q.p2) ? q : null; };
+// The straight sides that end at p, as [object, number of the side]
+const endingAt = (ents, p) => aroundPoint(ents, p, 1e-5).flatMap((e) => (e.type === "line" ? [0] : e.type === "polyline" ? polySegs(e).map((_, i) => i) : []).filter((i) => { const s = straight(e, i); return s && (same(s.p1, p) || same(s.p2, p)); }).map((i) => [e, i]));
+const snapAt = (e, p) => snapPoints(e).findIndex((s) => same(s.p, p));
+// Where the lines of an angle meet that share no corner. r = [id, { x: [side, other id, side of it] }]
+export function crossing([id, { x: [i, id2, j] }], map) {
+  const a = straight(map.get(id), i), b = straight(map.get(id2), j);
+  if (!a || !b) return null;
+  const u = sub(a.p2, a.p1), v = sub(b.p2, b.p1), k = cross(u, v);
+  return Math.abs(k) < 1e-9 * Math.hypot(...u) * Math.hypot(...v) ? null : add(a.p1, mul(u, cross(sub(b.p1, a.p1), v) / k));
+}
+// The direction square to a side, as a dimension stores it
+export function squareTo(e, i) {
+  const s = straight(e, i);
+  if (!s) return null;
+  const t = Math.atan2(s.p2[0] - s.p1[0], s.p1[1] - s.p2[1]);
+  return Math.abs(Math.sin(t)) < 1e-9 ? "h" : Math.abs(Math.cos(t)) < 1e-9 ? "v" : t;
+}
 
 export function findRefs(d, ents) {
   if (d.r != null && d.c) {
@@ -26,6 +45,15 @@ export function findRefs(d, ents) {
     if (!SOURCES.has(e.type)) continue;
     const i = snapPoints(e).findIndex((s) => same(s.p, d[k]));
     if (i >= 0) { ref[k] = [e.id, i]; break; }
+  }
+  if (d.kind === "angular" && !ref.c) {
+    const leg = (p) => endingAt(ents, p).find(([e, i]) => { const s = straight(e, i); return !same(p, d.c) && Math.abs(cross(norm(sub(s.p2, s.p1)), norm(sub(p, d.c)))) < 1e-6; }), a = leg(d.p1), b = leg(d.p2);
+    if (a && b) { ref.p1 = [a[0].id, snapAt(a[0], d.p1)]; ref.p2 = [b[0].id, snapAt(b[0], d.p2)]; ref.c = [a[0].id, { x: [a[1], b[0].id, b[1]] }]; }
+  }
+  // a distance measured square to a side turns with that side
+  if (d.sq && d.kind === "linear") {
+    const u = linearDir(d), q = endingAt(ents, d.p1).find(([e, i]) => { const s = straight(e, i); return Math.abs(dot(u, norm(sub(s.p2, s.p1)))) < 1e-6; });
+    if (q) { ref.p1 = [q[0].id, snapAt(q[0], d.p1)]; ref.n = [q[0].id, { s: q[1] }]; }
   }
   // an angle follows its lines only when its vertex and both legs are tied to them
   return d.kind === "angular" && !keys.every((k) => ref[k]) ? {} : ref;
@@ -47,6 +75,16 @@ function follow(d, prevDim, prev, next) {
   let moved = [0, 0], cnt = 0, lost = null;
   for (const [k, [id, i]] of Object.entries(ref)) {
     const s = next.get(id), o = prev.get(id);
+    if (k === "n") {
+      const like = s?.type === o?.type && (s?.pts?.length === o?.pts?.length), t = like ? squareTo(s, i.s) : null;
+      if (t == null) { lost = { ...(lost || ref) }; delete lost[k]; } else n.rotated = t;
+      continue;
+    }
+    if (i?.x) {
+      const alike = [id, i.x[1]].every((q) => next.get(q)?.type === prev.get(q)?.type && next.get(q)?.pts?.length === prev.get(q)?.pts?.length), a = alike && crossing(ref[k], prev), b = alike && crossing(ref[k], next);
+      if (!b) { lost = { ...(lost || ref) }; delete lost[k]; } else { cnt++; if (a && same(a, prevDim[k])) { moved = add(moved, sub(b, d[k])); n[k] = b; } }
+      continue;
+    }
     if (!s) { lost = { ...(lost || ref) }; delete lost[k]; continue; }
     cnt++;
     if (s === o || !o) continue;
