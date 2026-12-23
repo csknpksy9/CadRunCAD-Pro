@@ -61,3 +61,30 @@ def nx_assembly(part, places):
             frames += bytes(r == c for c in range(3)) + atom
         frames += bytes([0, 0, 0, 1, 1, 0xF0, 0, 0, 0]) + _text(3, "instance") + _text(3, uid)
     return _splmsstr([("/Root/UG_PART/UG_PART", frames), ("/Root/FastLoad/Structure", b"\xff" * 4 + bytes(4) + struct.pack(">I", len(b)) + b)])
+
+
+def catproduct(components):
+    """components: [(part number, instance name, turn as 9 numbers, move in mm)], in the layout of CATIA V5"""
+    seen, out = {}, bytearray(b"V5_CFV2\0CATProdCont\0\xd1\xf2\0")
+
+    def text(s):
+        """A text the first time, afterwards its number"""
+        if s in seen:
+            out.append(seen[s])
+            return
+        seen[s] = 0x34 + len(seen)
+        out.extend(bytes([len(s) + 1]) + s.encode())
+
+    text("catalogManager")
+    out.extend(b"\x00\x81\x81")
+    text("catalogLinks")
+    for i, (part, own, turn, move) in enumerate(components):
+        out.extend(b"\xfe\xfe\x00")
+        text(part)
+        out.extend(b"\x80\x8aZ\0\0\x80\xf1\xeco<\x80\xb15\xf9\xbe\0Q\x82\xea" + struct.pack("<I", 4 + i) + b"\x81\xfd\x827\x80\x01\x02\x12\x01")
+        text(own)
+        out.extend(b"\xfe\x81\xfd\x83N\x80\x07\x01\x8d\x81")
+        for v in (*turn, *move):
+            out.extend({1: b"\xe7", 0: b"\xe8", -1: b"\xe9"}.get(v) or b"\xe6" + struct.pack("<d", v))
+        out.extend(b"\xfe\xe8")
+    return bytes(out)
