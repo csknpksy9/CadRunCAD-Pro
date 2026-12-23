@@ -1,5 +1,5 @@
 // Property panel of a feature and the model tree.
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useStore, getState, setState, setFeatures, commit, log, tab3d } from "@/cad/store";
 import { respond, fits, run } from "@/cad/engine";
 import { FEATURES, labelOf, paramsOf } from "@/cad/commands3d";
@@ -7,6 +7,7 @@ import { SOLID, isSolid, screwed } from "@/cad/featuredefs";
 import { densityOf, materialNames } from "@/cad/materials";
 import { PLANES, dependents, evalFormula, isFormula, moveFeature, namesOf, needs, readValue, refName, removeFeature, sameRef } from "@/cad/solid";
 import { openSketch } from "@/cad/commandsSketch";
+import { editFeature } from "@/cad/editmodel";
 import { dropPart, enterPart, insertPart, leavePart, paintPart, renamePart } from "@/cad/commandsAsm";
 import { everyFeature, isComponent, partColor } from "@/cad/parts";
 import { ONE } from "@/cad/mates";
@@ -89,7 +90,8 @@ export const FeatureProps = ({ f }) => {
       <Row k="Tür">{labelOf(f)}</Row>
       {errs.map((err, i) => <div key={i} className={`mx-3 my-1 rounded border px-2 py-1 text-[11px] ${err.warn ? "border-[#FFB300]/40 bg-[#FFB300]/10 text-[#FFD27A]" : "border-[#FF6B6B]/40 bg-[#FF6B6B]/10 text-[#FF8A8A]"}`} data-testid="feature-error">{err.message}</div>)}
       {isComponent(f) && <PartRows f={f} />}
-      {sketch && <Row k=""><button data-testid="feature-edit-sketch" onClick={() => openSketch(sketch.id)} className="rounded border border-[#5AB0FF]/50 px-2 py-0.5 text-[11px] text-[#5AB0FF] hover:bg-[#5AB0FF]/15">Taslağı düzenle</button></Row>}
+      {sketch && <Row k=""><button data-testid="feature-edit-sketch" onClick={() => openSketch(sketch.id)} className="rounded border border-[#5AB0FF]/50 px-2 py-0.5 text-[11px] text-[#5AB0FF] hover:bg-[#5AB0FF]/15">{f === sketch ? "Taslağı düzenle" : `${sketch.name} taslağını düzenle`}</button></Row>}
+      {!isComponent(f) && f.type !== "mate" && <Row k=""><button data-testid="feature-edit-model" onClick={() => editFeature(f.id)} className="rounded border border-[#5AB0FF]/50 px-2 py-0.5 text-[11px] text-[#5AB0FF] hover:bg-[#5AB0FF]/15">Ölçüleri model üzerinde düzenle</button></Row>}
       {solid ? SOLID[f.type].params.filter((d) => !d.when || d.when(f.params)).map((d) => <Row key={d.k} k={d.l}><Value f={f} def={d} /></Row>) : <>
         {f.params.target && <Row k="Hedef">{features.find((x) => x.id === f.params.target)?.name}</Row>}
         {f.params.tools && <Row k="Araçlar">{f.params.tools.map((t) => features.find((x) => x.id === t)?.name).join(", ")}</Row>}
@@ -162,6 +164,7 @@ export function dropFeature(id) {
 const ICON = { mesh: "Triangle", imported: "PackageOpen", boolean: "SquaresUnite", cylinder: "Cylinder", sphere: "Globe", cone: "Cone", torus: "Donut" };
 export const ModelTree = () => {
   const features = useStore((s) => s.doc.features), rollback = useStore((s) => s.doc.rollback), sel = useStore((s) => s.selectedFeature), errors = useStore((s) => s.buildErrors), prompt = useStore((s) => s.prompt), picks = useStore((s) => s.pick3d), free = useStore((s) => s.freedom), part = useStore((s) => s.doc.part && s.doc.parts[s.doc.part].name);
+  const show = useCallback((el) => { el?.scrollIntoView?.({ block: "nearest" }); }, []);
   const [drag, setDrag] = useState(null), end = rollback ? features.findIndex((f) => f.id === rollback) : -1;
   const answer = (q) => {
     if (!fits(q, prompt.accept)) return log("Bu, istenen türden bir seçim değil", "warn");
@@ -195,7 +198,7 @@ export const ModelTree = () => {
       {features.map((f, i) => {
         const err = errors.find((e) => e.id === f.id), after = end >= 0 && i > end, used = f.type === "sketch" && features.some((x) => x.id !== f.id && needs(x, features).includes(f.id));
         return (
-          <div key={f.id} data-testid={`tree-item-${i}`} draggable onDragStart={() => setDrag(f.id)} onDragOver={(e) => e.preventDefault()} onDrop={() => drop(i)} onClick={() => click(f)} onDoubleClick={() => (f.type === "sketch" ? openSketch(f.id) : isComponent(f) && enterPart(f.params.part))} title={err?.message || (dependents(f.id, features).length ? `Buna bağlı: ${dependents(f.id, features).map((x) => x.name).join(", ")}` : undefined)}
+          <div key={f.id} ref={sel === f.id ? show : undefined} data-testid={`tree-item-${i}`} draggable onDragStart={() => setDrag(f.id)} onDragOver={(e) => e.preventDefault()} onDrop={() => drop(i)} onClick={() => click(f)} onDoubleClick={() => (f.type === "sketch" ? openSketch(f.id) : isComponent(f) ? enterPart(f.params.part) : f.type !== "mate" && editFeature(f.id))} title={err?.message || (dependents(f.id, features).length ? `Buna bağlı: ${dependents(f.id, features).map((x) => x.name).join(", ")}` : undefined)}
             className={`group flex cursor-pointer items-center gap-2 px-3 py-[3px] text-[11.5px] transition-colors ${sel === f.id || picks.some((q) => q.ref.feature === f.id || q.ref.sketch === f.id || q.ref.plane === f.id || q.ref.ax === f.id) ? "bg-[#00E5FF]/15 text-white" : "text-[#C9D1D9] hover:bg-[#232936]"} ${f.suppressed || after ? "opacity-45" : ""}`}>
             <span className="w-4 font-mono text-[10px] text-[#5E6877]">{i + 1}</span>
             <Icon name={(isSolid(f) && SOLID[f.type].icon) || ICON[f.type] || (FEATURES[f.type]?.modifier ? "Wrench" : "Box")} size={13} className={err ? (err.warn ? "text-[#FFB300]" : "text-[#FF6B6B]") : used ? "text-[#5E6877]" : "text-[#64D2FF]"} />

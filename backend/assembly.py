@@ -9,25 +9,37 @@ from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.GeomAbs import GeomAbs_Circle, GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Line, GeomAbs_Plane, GeomAbs_Sphere
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS
-from OCP.gp import gp_Trsf
+from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf
 
-from kernel import Body, Lost, boolean, face_normal, find_edge, find_face
+from kernel import Body, Lost, boolean, face_normal, find_edge, find_face, transformed
 
+FLIP = gp_Trsf()
+FLIP.SetMirror(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(1, 0, 0)))  # turns x round: how the other hand of a part is made
 ONE = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]
 
 
 def placing(m):
-    """The movement of a row-major 3x4 matrix."""
+    """→ (movement, mirrored?) of a row-major 3x4 matrix. A mirrored one places the other hand of the part, see FLIP."""
     try:
         v = [float(x) for x in m]
+        turned = v[0] * (v[5] * v[10] - v[6] * v[9]) - v[1] * (v[4] * v[10] - v[6] * v[8]) + v[2] * (v[4] * v[9] - v[5] * v[8]) < 0
+        if turned:
+            v = [-x if i % 4 == 0 else x for i, x in enumerate(v)]
         t = gp_Trsf()
         t.SetValues(*v)
     except Exception:
         raise ValueError("Parçanın yeri okunamadı") from None
     if abs(t.ScaleFactor() - 1) > 1e-6:
-        raise ValueError("Parça yerleştirilirken ölçeklenemez veya aynalanamaz")
+        raise ValueError("Parça yerleştirilirken ölçeklenemez")
     t.SetScaleFactor(1)
-    return t
+    return t, turned
+
+
+def other_hand(body):
+    """The mirror image of a body of a part, made once."""
+    if getattr(body, "hand", None) is None:
+        body.hand = transformed(body, FLIP)
+    return body.hand
 
 
 def placed(body, trsf, prefix):
@@ -46,9 +58,10 @@ def make_component(st, fid, p):
     part = st.parts.get(p.get("part"))
     if part is None:
         raise ValueError("Bu bileşenin parçası belgede yok")
-    t, out = placing(p.get("m") or ONE), []
+    (t, turned), out = placing(p.get("m") or ONE), []
+    st.flips[fid] = turned
     for i, (bid, b) in enumerate(part.bodies.items()):
-        c = placed(b, t, fid)
+        c = placed(other_hand(b) if turned else b, t, fid)
         own = fid if i == 0 else f"{fid}/{bid}"
         st.bodies[own], st.src[own] = c, part.src.get(bid, bid)  # src: the body of the part, for its material
         out.append(c)
@@ -89,8 +102,24 @@ def geometry(st, ref):
     if cid in st.comps:
         inner, cut = st.parts[st.comps[cid]], len(cid) + 1
         ref = {**ref, "f": ref["f"][cut:]} if ref.get("f") else {**ref, "e": [e[cut:] for e in ref["e"]]}
-    bodies = (inner or st).bodies
-    return {"c": cid if inner else None, **(_face(find_face(bodies, ref)[1]) if ref.get("f") else _edge(find_edge(bodies, ref)[1]))}
+    bodies, turned = (inner or st).bodies, inner and st.flips.get(cid)
+    if turned:  # looked up as it was picked, in the mirror image, and told in the space of the part
+        bodies = {k: other_hand(b) for k, b in bodies.items()}
+    g = _face(find_face(bodies, ref)[1]) if ref.get("f") else _corner(bodies, ref, cid if inner else None) if ref.get("x") else _edge(find_edge(bodies, ref)[1])
+    if turned:
+        g.update({k: [-g[k][0], *g[k][1:]] for k in ("p", "n", "d") if k in g})
+    return {"c": cid if inner else None, **g}
+
+
+def _corner(bodies, ref, cid):
+    """The end of an edge that lies on a third face, ref["x"]."""
+    bid, e = find_edge(bodies, ref)
+    b, x = bodies[bid], ref["x"][len(cid) + 1:] if cid else ref["x"]
+    ends = [v for v in cq.Shape.cast(e).Vertices()]
+    mine = [v for v in ends if any(x in names and any(v.wrapped.IsSame(q.wrapped) for q in cq.Shape.cast(f).Vertices()) for f, names in b.faces())]
+    if not mine:
+        raise Lost("Seçilen köşe artık modelde yok")
+    return {"t": "point", "p": list(mine[0].toTuple()), "r": 0}
 
 
 def _face(face):

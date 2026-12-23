@@ -233,8 +233,9 @@ export function refName(ref, doc) {
   if (ref.plane) return by(ref.plane);
   if (ref.line) return `${by(ref.sketch)} çizgisi`;
   if (ref.sketch) return by(ref.sketch);
+  if (ref.x) return `Köşe (${from(ref.x)})`;
   if (ref.e) return `Kenar (${from(ref.e[1] || ref.e[0])})`;
   if (ref.f) return `Yüz (${from(ref.f)})`;
   return "?";
 }
-export const sameRef = (a, b) => JSON.stringify([a.std, a.axis, a.ax, a.plane, a.sketch, a.line, a.area, a.e, a.f, a.i]) === JSON.stringify([b.std, b.axis, b.ax, b.plane, b.sketch, b.line, b.area, b.e, b.f, b.i]);
+export const sameRef = (a, b) => JSON.stringify([a.std, a.axis, a.ax, a.plane, a.sketch, a.line, a.area, a.e, a.f, a.i, a.x]) === JSON.stringify([b.std, b.axis, b.ax, b.plane, b.sketch, b.line, b.area, b.e, b.f, b.i, b.x]);

@@ -10,6 +10,8 @@ export const KINDS = { dist: "Uzaklık", dia: "Çap", rad: "Yarıçap", angle: "
 export const SYM = { gtol: "fcf", rough: "surface", datum: "datum" };
 
 const pick = (L, ref) => { const M = L.filter((x) => x.n === ref.n && x.i === ref.i); return M[0] || [...L].sort((a, b) => len(sub(a.p, ref.p)) - len(sub(b.p, ref.p)))[0] || null; };
+// The face of a body that a reference names, or null
+export const faceOf = (b, ref) => pick((b.faces || []).filter((x) => x.f === ref.f), ref);
 const edgePoints = (b, g) => { const out = []; for (let i = g.s; i < g.s + g.c; i++) out.push(b.edges.slice(i * 6, i * 6 + 3)); out.push(b.edges.slice((g.s + g.c) * 6 - 3, (g.s + g.c) * 6)); return out; };
 // What a reference stands for in the model as it is now: { kind: plane | axis | line | other, o, n, r, pts } or null
 export function find(bodies, ref) {

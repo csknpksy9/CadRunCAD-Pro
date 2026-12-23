@@ -1,4 +1,5 @@
-import { ONE, dot3, errorOf, freedoms, inverse, kindsFor, matesOf, motion, moveBy, mul, placesOf, proposal, pullTo, solveMates, turnBy, withPlaces } from "./mates";
+import { ONE, dot3, errorOf, freedoms, inverse, kindsFor, matesOf, motion, moveBy, mirrored, mul, placesOf, proposal, pullTo, reflection, solveMates, turnBy, withPlaces } from "./mates";
+import { countParts } from "./parts";
 
 const comp = (id, m = ONE, more = {}) => ({ id, type: "component", name: id, params: { part: "p", m, ...more } });
 const mate = (id, k, more = {}) => ({ id, type: "mate", name: id, params: { k, ...more } });
@@ -107,4 +108,17 @@ test("what is offered for two picked things", () => {
   const { rel } = proposal("lock", g, P), geo = { m: g }, d = doc(comp("a", mul(at(1, 2, 3), motion([0.4, 0, 0])), { fixed: 1 }), comp("b"), mate("m", "lock", { rel })), r = put(d, geo);
   expect(r.bad).toEqual([]);
   moveBy(mOf(r.doc, "b"), [0, 0, 0]).forEach((v, i) => expect(v).toBeCloseTo(moveBy(mOf(r.doc, "a"), [0, 0, 14])[i], 5));
+});
+
+test("a mirrored component stays mirrored while mates move it", () => {
+  const m = mul([1, 0, 0, 7, 0, 1, 0, 3, 0, 0, 1, 2], reflection([10, 0, 0], [1, 0, 0])), doc = { entities: [], features: [{ id: "a", type: "component", params: { part: "p", m } }, { id: "q", type: "mate", params: { k: "coincident" } }] };
+  expect(mirrored(m)).toBe(true);
+  const { moved, bad } = solveMates(doc, { q: [{ c: "a", t: "point", p: [1, 2, 3], r: 0 }, { c: null, t: "point", p: [50, 60, 70], r: 0 }] });
+  expect(bad).toEqual([]);
+  expect(mirrored(moved.get("a"))).toBe(true);
+  moveBy(moved.get("a"), [1, 2, 3]).forEach((v, i) => expect(v).toBeCloseTo([50, 60, 70][i], 5));
+});
+test("the other hand is counted by itself", () => {
+  const c = (id, m) => ({ id, type: "component", params: { part: "p", m } }), I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], doc = { features: [c("a", I), c("b", I), c("d", reflection([0, 0, 0], [0, 1, 0]))], parts: { p: { features: [{ id: "x", type: "box", params: {} }] } } };
+  expect(countParts(doc)).toEqual([{ id: "p", n: 2 }, { id: "p", n: 1, flip: true }]);
 });

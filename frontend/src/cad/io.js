@@ -3,8 +3,10 @@ import axios from "axios";
 import { toDXF } from "./dxf";
 import { exportDoc } from "./exportdoc";
 import { toDoc } from "./importdoc";
-import { pack, everyEnt } from "./spaces";
+import { outOfSpace, pack, everyEnt } from "./spaces";
 import { payload } from "./solid";
+import { stepExtras } from "./stepfile";
+import { uid } from "./geom";
 import { extOf, isNative, isPicture, kindOf, mayHoldParts, refusal } from "./formats";
 import { loadMesh } from "./meshfiles";
 import { getState, setState, log, setFeatures, resetDoc, newDoc, commit, runtime, newTab } from "./store";
@@ -100,12 +102,15 @@ async function picturesOf(doc) {
 const safe = (s) => (s || "model").replace(/[^\w\-ğüşöçıİĞÜŞÖÇ ]/g, "").trim().replace(/\s+/g, "_") || "model";
 
 export async function exportSolid(fmt) {
-  const { doc } = getState();
+  const { doc, bodies } = getState();
   const feats = payload(doc, { mesh: true });
   if (!feats.length) return log("Dışa aktarılacak 3B gövde yok. Önce EXTRUDE/BOX vb. ile katı oluşturun.", "err");
   log(`${fmt.toUpperCase()} oluşturuluyor...`);
   try {
-    const r = await axios.post(`${API}/cad/export/${fmt}`, { features: feats, name: doc.name }, { responseType: "blob" });
+    const { lost, ...more } = fmt === "step" ? stepExtras(outOfSpace(doc), bodies) : {};
+    const r = await axios.post(`${API}/cad/export/${fmt}`, { features: feats, name: doc.name, ...more }, { responseType: "blob" });
+    if (more.pmi?.length) log(`${more.pmi.length} ölçü ve tolerans da dosyaya yazıldı`, "result");
+    if (lost) log(`${lost} ölçü yazılamadı: bağlı olduğu yüz artık yok ya da aynı referans harfi başka parçada da var`, "warn");
     const ext = fmt === "iges" ? "igs" : fmt;
     if (await download(r.data, `${safe(doc.name)}.${ext}`)) log(`${safe(doc.name)}.${ext} kaydedildi (${(r.data.size / 1024).toFixed(1)} KB)`, "result");
   } catch (e) {
@@ -222,7 +227,16 @@ export async function readSolid(file, beside = []) {
   const fd = new FormData(); fd.append("file", file); beside.forEach((f) => fd.append("beside", f));
   const got = (await axios.post(`${API}/cad/assembly`, fd)).data, [c, more] = got.components, F = got.parts[c.params.part].features;
   const home = c.params.m.every((v, i) => Math.abs(v - (i % 5 ? 0 : 1)) < 1e-12);
-  return { ...got, one: !more && home && F.length === 1 && F[0].type === "imported" ? F[0].params : null };
+  return { ...got, one: !more && home && F.length === 1 && F[0].type === "imported" ? F[0].params : null, own: got.parts[c.params.part] };
+}
+
+// Sizes, tolerances and face colours of a file that came in as one body go with it
+function bringOwn(p) {
+  if (!p.pmi && !p.paint && !p.color) return;
+  const old = p.features[0].id, f = getState().selectedFeature, name = (n) => (n.startsWith(`${old}/`) ? f + n.slice(old.length) : n);
+  const turn = (q) => ({ ...q, ...(q.f ? { f: name(q.f) } : { e: q.e.map(name).sort() }) });
+  setState((s) => ({ doc: { ...s.doc, ...(p.pmi ? { pmi: [...(s.doc.pmi || []), ...p.pmi.map((e) => ({ ...e, id: uid("m"), refs: e.refs.map(turn) }))] } : {}), ...(p.color ? { looks: { ...s.doc.looks, [f]: { k: "paint", color: p.color } } } : {}), ...(p.paint ? { paint: [...(s.doc.paint || []), ...p.paint.map((q) => ({ ...q, ref: turn(q.ref) }))] } : {}) } }));
+  if (p.pmi) log(`${p.pmi.length} ölçü, tolerans ve referans okundu`, "result");
 }
 
 const mayLeave = () => !getState().dirty || window.confirm("Kaydedilmemiş değişiklikler kaybolacak. Dosya açılsın mı?");
@@ -239,7 +253,7 @@ export async function importFile(file, open = false, beside = []) {
       const parts = isNative(file.name) ? beside.filter((f) => isNative(f.name)) : [];
       const got = await readSolid(file, parts), d = getState().doc;
       if (open && (d.entities.length || d.features.length)) { newTab(); log("Önceki çizim öbür sekmede duruyor"); }
-      if (got.one) addFeature("imported", got.one, got.name || base);
+      if (got.one) { addFeature("imported", got.one, got.name || base); bringOwn(got.own); }
       else { const { addAssembly } = await import("./commandsAsm"); addAssembly(got, got.name || base); }
       if (got.notes.length) log(got.notes.join(", "), "warn");
       fit3d();

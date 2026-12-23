@@ -191,6 +191,7 @@ export function sensed(k, bodies, mats = {}) {
 }
 const over = (q, v) => v != null && (q.op === ">" ? v > q.v : v < q.v);
 const says = (q, v) => `${WATCH[q.k][0]} ${v == null ? "bilinmiyor (malzeme seçin)" : `${fmt(v, 2)} ${WATCH[q.k][1]}`}, uyarı sınırı ${q.op === ">" ? "üstü" : "altı"} ${q.v}`;
+register("COSTING", () => (getState().bodies.some((b) => b.solid) ? setState({ dialog: "cost" }) : log("Maliyeti hesaplanacak katı gövde yok", "err")), { alias: ["MALIYET", "COST", "SUSTAINABILITY", "KARBON", "CEVREETKISI"], mode: "3d" });
 register("SENSOR", function* () {
   const L = doc().sensors || [], list = () => report("Algılayıcılar", (doc().sensors || []).map((q) => { const v = sensed(q.k, getState().bodies, doc().mats); return { text: says(q, v), bad: over(q, v), sensor: q.id }; }), "Sınır aşılınca komut satırında uyarı çıkar.");
   const r = yield { kind: "text", msg: `İzlenecek değer [Kütle/Hacim/X/Y/Z]${L.length ? " veya Liste" : ""} <${L.length ? "Liste" : "Kütle"}>` };
