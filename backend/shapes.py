@@ -305,7 +305,7 @@ def make_thread(st, fid, p):
     if pitch <= 0 or (not inner and H >= r * 0.9):
         raise ValueError("Hatve bu çap için çok büyük")
     o = cq.Vector(ax.Location())
-    if p.get("flip"):
+    if (cq.Vector(*p["from"]) - o).dot(d) > (lo + hi) / 2 if p.get("from") else p.get("flip"):
         d, lo, hi = d * -1, -hi, -lo
     L = features.num(p, "len")
     whole = L <= 0 or L >= hi - lo - 1e-6

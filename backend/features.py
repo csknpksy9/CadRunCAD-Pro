@@ -24,7 +24,9 @@ import forming
 import lettering
 import members
 import molds
+import parted
 import prepare
+import refgeo
 import shapes
 import shaping
 import sheet
@@ -58,11 +60,11 @@ def positive(p, k, d, what):
 class State:
     def __init__(self):
         self.bodies, self.frames, self.sketches, self.tools, self.gone, self.ext, self.paths = {}, {}, {}, {}, {}, {}, {}
-        self.flips, self.parts, self.comps, self.mates, self.src, self.bars, self.lines, self.errors = {}, {}, {}, {}, {}, {}, {}, []
+        self.flips, self.parts, self.comps, self.mates, self.src, self.bars, self.lines, self.refs, self.errors = {}, {}, {}, {}, {}, {}, {}, {}, []
 
     def copy(self):
         s = State()
-        for k in ("bodies", "frames", "sketches", "tools", "gone", "ext", "paths", "flips", "parts", "comps", "mates", "src", "bars", "lines"):
+        for k in ("bodies", "frames", "sketches", "tools", "gone", "ext", "paths", "flips", "parts", "comps", "mates", "src", "bars", "lines", "refs"):
             setattr(s, k, dict(getattr(self, k)))
         s.errors = list(self.errors)
         return s
@@ -862,6 +864,8 @@ def make_rib(st, fid, p):
 def make_helix(st, fid, p):
     fr = st.frame(p.get("base"))
     n = positive(p, "turns", 5, "Tur sayısı")
+    if p.get("kind") == "flat":
+        return refgeo.keep(st, fid, shaping.spiral(fr, num(p, "u"), num(p, "v"), num(p, "r", 10), num(p, "pitch", 5), n, bool(p.get("left"))))
     w = shaping.helix(fr, num(p, "u"), num(p, "v"), num(p, "r", 10), num(p, "pitch", 5), n, bool(p.get("left")), num(p, "cone"))
     c = w.Edges()
     st.paths[fid] = {"wire": w, "axis": fr.n, "pts": [[round(k, 4) for k in e.positionAt(i / m).toTuple()] for e in c for m in [max(24, int(48 * n / len(c)))] for i in range(m + 1)]}
@@ -920,8 +924,8 @@ def make_draft(st, fid, p):
         st.gone[fid] = bid
 
 
-def make_hole(st, fid, p):
-    """Holes at the points of a sketch, or at one place of a face; they go into the material."""
+def places(st, p):
+    """Where holes and studs stand: the points of a sketch, or one place of a face. (frame looking out of the material, [(name, (u, v))])"""
     if p.get("sketch"):
         sk = st.sketch(p["sketch"])
         fr, at = sk["frame"], [(q["id"], q["p"]) for q in sk["points"]]
@@ -933,6 +937,25 @@ def make_hole(st, fid, p):
     if p.get("flip"):
         fr = Frame(fr.o.toTuple(), (fr.n * -1).toTuple(), fr.x)
         at = [(i, (q[0], -q[1])) for i, q in at]
+    return fr, at
+
+
+def turned(o, fr, P, names, pid, fid):
+    """A body turned about the normal at o. P: half of its section, (radius, height) downwards from the axis back to the axis; names: of its sides."""
+    w = cq.Wire.makePolygon([o + fr.x * a + fr.n * z for a, z in P], close=True)
+    f = cq.Face.makeFromWires(w)
+    mids = [((o + fr.x * ((a[0] + b[0]) / 2) + fr.n * ((a[1] + b[1]) / 2)).toTuple(), n) for n, a, b in zip(names, P, P[1:])]
+    edges = []
+    for e in f.Edges():
+        dist, n = min((math.dist(middle(e.wrapped), m), n) for m, n in mids)
+        if dist < 1e-6:
+            edges.append((e.wrapped, f"{pid}.{n}"))
+    return revolved([(f.wrapped, edges)], gp_Ax1(o.toPnt(), fr.n.toDir()), 360, fid)
+
+
+def make_hole(st, fid, p):
+    """Holes at the points of a sketch, or at one place of a face; they go into the material."""
+    fr, at = places(st, p)
     d, kind = positive(p, "d", 10, "Çap"), p.get("kind", "simple")
     lo = st.extent(fr)[0] - 1
     through = num(p, "depth") <= 0
@@ -956,19 +979,8 @@ def make_hole(st, fid, p):
     P += [(r, -depth)]
     tip = 0 if through else num(p, "tip", 118)
     P += [(0, -depth - (r / math.tan(math.radians(tip / 2)) if 0 < tip < 180 else 0))]
-    tools = []
-    for pid, q in at:
-        o = fr.at(*q[:2])
-        w = cq.Wire.makePolygon([o + fr.x * a + fr.n * z for a, z in P], close=True)
-        f = cq.Face.makeFromWires(w)
-        mids = [((o + fr.x * ((a[0] + b[0]) / 2) + fr.n * ((a[1] + b[1]) / 2)).toTuple(), i) for i, (a, b) in enumerate(zip(P, P[1:]))]
-        edges = []
-        for e in f.Edges():
-            dist, i = min((math.dist(middle(e.wrapped), m), i) for m, i in mids)
-            if dist < 1e-6:
-                edges.append((e.wrapped, f"{pid}.{i}"))
-        tools.append(revolved([(f.wrapped, edges)], gp_Ax1(o.toPnt(), fr.n.toDir()), 360, fid))
-    st.apply(fid, tools, "cut", p.get("target"))
+    names = [str(i) for i in range(len(P) - 1)]
+    st.apply(fid, [turned(fr.at(*q[:2]), fr, P, names, pid, fid) for pid, q in at], "cut", p.get("target"))
 
 
 # ---------- repeating ----------
@@ -1045,6 +1057,48 @@ def make_pointpat(st, fid, p):
     repeat(st, fid, p, shaping.point_moves(st.sketch(p["sketch"]), originals(st, p)))
 
 
+def make_tablepat(st, fid, p):
+    """Copies at places written in a table, measured in a plane or coordinate system from its origin."""
+    fr, P = st.frame(p.get("base")), p.get("pts") or []
+    if not P:
+        raise ValueError("Tabloda nokta yok")
+    if len(P) > 1000:
+        raise ValueError("Tabloda en çok 1000 nokta olabilir")
+    at = fr.local(refgeo.point_at(st, p["from"]) if p.get("from") else shaping.centre(originals(st, p)))
+    moves = []
+    for q in P:
+        d = [num({"v": c}, "v") - at[i] for i, c in enumerate(q[:2])] + [num({"v": q[2]}, "v") if len(q) > 2 else 0]
+        if math.hypot(*d) > 1e-6:
+            moves.append(translation(fr.x * d[0] + fr.y * d[1] + fr.n * d[2]))
+    repeat(st, fid, p, moves)
+
+
+def make_varpat(st, fid, p):
+    """Copies that differ: every one is the feature built again with its own sizes."""
+    rows, seeds = p.get("inst") or [], p.get("feats") or []
+    if not seeds or not rows:
+        raise ValueError("Çoğaltılacak özellik veya tablo satırı yok")
+    if len(rows) > 200:
+        raise ValueError("En çok 200 satır olabilir")
+    base, all_ = st.copy(), {}
+    for i, defs in enumerate(rows, 1):
+        new, name = base.copy(), {d["id"]: f"{fid}/{i}/{d['id']}" for d in defs}
+        try:
+            for d in defs:
+                q = {k: name.get(v, v) if isinstance(v, str) else [name.get(x, x) if isinstance(x, str) else x for x in v] if k in ("sketches", "guides") else v for k, v in d["params"].items()}
+                MAKERS[d["type"]](new, name[d["id"]], q)
+        except Exception as e:
+            raise ValueError(f"{i}. satır: {e if isinstance(e, ValueError) else 'bu ölçülerle geometri oluşturulamadı'}") from None
+        for x in seeds:
+            if name.get(x) not in new.tools:
+                raise ValueError("Yalnızca ekleyen veya kesen özellikler değişken çoğaltılabilir")
+            tools, op, target = new.tools[name[x]]
+            home = st.owner(x) or st.real(target)
+            all_.setdefault(("add" if op == "new" else op, home if home in st.bodies else None), []).extend(tools)
+    for (op, home), tools in all_.items():
+        st.apply(fid, tools, op, home)
+
+
 def originals(st, p):
     tools = [t for x in p.get("feats") or [] if x in st.tools for t in st.tools[x][0]]
     if not tools and st.real(p.get("target")) in st.bodies:
@@ -1076,6 +1130,8 @@ MAKERS = {
     "fillet": make_fillet, "chamfer": make_chamfer, "shell": make_shell, "draft": make_draft, "hole": make_hole,
     "linear": make_linear, "circular": make_circular, "mirror": make_mirror,
     "moveface": make_moveface, "delface": make_delface, "rib": make_rib, "helix": make_helix, "path3d": make_path3d, "split": make_split, "scale": make_scale,
+    "tablepat": make_tablepat, "varpat": make_varpat, "point": refgeo.make_point, "csys": refgeo.make_csys, "com": refgeo.make_com, "bbox": refgeo.make_bbox, "materef": refgeo.make_materef,
+    "projcurve": refgeo.make_projcurve, "compcurve": refgeo.make_compcurve, "refcurve": refgeo.make_refcurve, "boundary": surfaces.make_boundary, "intersect": parted.make_intersect, "stud": parted.make_stud, "advhole": parted.make_advhole,
     "curvepat": make_curvepat, "pointpat": make_pointpat,
     "patch": surfaces.make_patch, "offsurf": surfaces.make_offsurf, "knit": surfaces.make_knit, "trim": surfaces.make_trim, "thicken": surfaces.make_thicken,
     "smbase": sheet.make_base, "smflange": sheet.make_flange, "smflat": sheet.make_flat, "smhem": sheet.make_hem, "smbend": folding.make_sketch_bend, "smjog": folding.make_jog, "smcorner": folding.make_corner, "smconvert": folding.make_convert, "smform": forming.make_form, "smrelief": forming.make_relief, "smloft": forming.make_loftbend,

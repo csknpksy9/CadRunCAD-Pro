@@ -212,6 +212,31 @@ def helix(fr, u, v, r, pitch, turns, left, cone=0.0):
     return cq.Wire(w.moved(cq.Location(cq.Plane(fr.at(u, v), fr.x, fr.n))).wrapped)
 
 
+def spiral(fr, u, v, r, pitch, turns, left):
+    """A flat one: the radius grows (or shrinks) by the pitch in every turn."""
+    if r < 0 or not pitch or turns <= 0:
+        raise ValueError("Spiralin yarıçapı eksi, hatvesi ve tur sayısı sıfır olamaz")
+    if r + pitch * turns < 0:
+        raise ValueError("Spiral merkeze varıyor; hatveyi veya tur sayısını küçültün")
+    if turns > 200:
+        raise ValueError("Spiral en çok 200 tur olabilir")
+    n, E, s = max(1, math.ceil(turns)), [], -1 if left else 1
+
+    def at(t):
+        R, a = r + pitch * t, 2 * math.pi * t
+        return fr.at(u + R * math.cos(a), v + s * R * math.sin(a))
+
+    def way(t):
+        R, a = r + pitch * t, 2 * math.pi * t
+        return fr.x * (pitch * math.cos(a) - 2 * math.pi * R * math.sin(a)) + fr.y * (s * (pitch * math.sin(a) + 2 * math.pi * R * math.cos(a)))
+
+    for i in range(n):  # one edge for each turn
+        a, b = i, min(turns, i + 1)
+        T = [a + (b - a) * k / 24 for k in range(25)]
+        E.append(cq.Edge.makeSpline([at(t) for t in T], tangents=[way(a), way(b)], parameters=T, scale=False))
+    return cq.Wire.assembleEdges(E)
+
+
 def centre(tools):
     v = [(q.volume(), q.cq().Center()) for q in tools]
     s = sum(q for q, _ in v)

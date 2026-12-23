@@ -99,15 +99,19 @@ def ordered(wire):
     return out
 
 
-def spline_through(v, Y):
-    """Natural cubic through the rows Y at the places v: a function of the place."""
+def spline_through(v, Y, start=None, end=None):
+    """Cubic through the rows Y at the places v: a function of the place. start, end: how it sets off and arrives; else it is natural."""
     n, h = len(v), np.diff(v)
-    if n == 2:
+    if n == 2 and start is None and end is None:
         return lambda x: Y[0] + (Y[1] - Y[0]) * (x - v[0]) / h[0]
     A, B = np.eye(n), np.zeros_like(Y)
     for i in range(1, n - 1):
         A[i, i - 1:i + 2] = h[i - 1], 2 * (h[i - 1] + h[i]), h[i]
         B[i] = 6 * ((Y[i + 1] - Y[i]) / h[i] - (Y[i] - Y[i - 1]) / h[i - 1])
+    if start is not None:
+        A[0, :2], B[0] = (2 * h[0], h[0]), 6 * ((Y[1] - Y[0]) / h[0] - start)
+    if end is not None:
+        A[-1, -2:], B[-1] = (h[-1], 2 * h[-1]), 6 * (end - (Y[-1] - Y[-2]) / h[-1])
     M = np.linalg.solve(A, B.reshape(n, -1)).reshape(Y.shape)
 
     def at(x):
@@ -122,8 +126,8 @@ def _touch(a, b):
     return (d.Value(), cq.Vector(d.PointOnShape1(1)), cq.Vector(d.PointOnShape2(1))) if d.IsDone() and d.NbSolution() else (1e9, None, None)
 
 
-def guided(wires, closed, guides, solid_):
-    """Sections between the given ones that also touch the guides, and a loft through all of them."""
+def guided(wires, closed, guides, solid_, ends=(None, None)):
+    """Sections between the given ones that also touch the guides, and a loft through all of them. ends: the ways it leaves the first and reaches the last one."""
     size = max(w.BoundingBox().DiagonalLength for w in wires)
     hold, marks = [], []  # per guide: the place on it and the point on every section
     for g, guide in enumerate(guides, 1):
@@ -144,7 +148,7 @@ def guided(wires, closed, guides, solid_):
         rows = [[_whole(r)] for r in rows]
     n = len(rows[0])
     if closed:
-        rows = _lined_up(rows, marks[0], n)
+        rows = _lined_up(rows, marks[0] if marks else _starts(rows), n)
     elif len(rows) > 1:  # open lines all run the same way
         for j in range(1, len(rows)):
             a, b = rows[j - 1], rows[j]
@@ -156,13 +160,17 @@ def guided(wires, closed, guides, solid_):
     u = np.array([[_index(P[j], marks[g][j]) for j in range(len(wires))] for g in range(len(guides))])
     v = np.concatenate([[0], np.cumsum([max(1e-6, np.linalg.norm(P[j + 1] - P[j], axis=1).mean()) for j in range(len(wires) - 1)])])
     v /= v[-1]
-    base, spot, along = spline_through(v, P), spline_through(v, u.T), spline_through(v, np.array(hold).T)
+    far = sum(np.linalg.norm(P[j + 1].mean(0) - P[j].mean(0)) for j in range(len(wires) - 1))
+    slopes = [None if d is None else np.broadcast_to(np.array(d) * far, P[0].shape) for d in ends]
+    base = spline_through(v, P, *slopes)
+    spot, along = (spline_through(v, u.T), spline_through(v, np.array(hold).T)) if guides else (None, None)
     steps = [v[j] + (v[j + 1] - v[j]) * k / 10 for j in range(len(v) - 1) for k in range(10)] + [1.0]
     b = BRepOffsetAPI_ThruSections(solid_, False, 1e-6)
     first, per = None, 24
     for x in steps:
-        Q, at, s = base(x).copy(), spot(x), along(x)
-        if not any(abs(x - q) < 1e-12 for q in v):
+        Q = base(x).copy()
+        if guides and not any(abs(x - q) < 1e-12 for q in v):
+            at, s = spot(x), along(x)
             push = [np.array(guides[g].positionAt(min(1, max(0, s[g]))).toTuple()) - _between(Q, at[g]) for g in range(len(guides))]
             W = _weights(count - 1, at, closed)
             Q += W @ np.array(push)
@@ -174,8 +182,20 @@ def guided(wires, closed, guides, solid_):
     b.CheckCompatibility(False)
     b.Build()
     if not b.IsDone():
-        raise ValueError("Kılavuz eğrilerle geçiş oluşturulamadı")
+        raise ValueError("Bu kesitler arasında geçiş oluşturulamadı")
     return b, first
+
+
+def _starts(rows):
+    """On sections without guides: the point of each that lies the same way from its middle."""
+    out, way = [], None
+    for r in rows:
+        q = np.concatenate(r)
+        d = q - q.mean(0)
+        way = d[0] if way is None else way
+        out.append(q[int(np.argmax(d @ way / np.maximum(np.linalg.norm(d, axis=1), 1e-9)))])
+        way = out[-1] - q.mean(0)
+    return out
 
 
 def _place(wire, p):
@@ -272,8 +292,13 @@ def loft(st, fid, p, op):
     closed, guides = shut == {True}, []
     for g in p.get("guides") or []:
         guides.append(features.path_wire(st, {"path": g}))
-    if guides:
-        b, first = guided(W, closed, guides, op != "surf")
+    ends = [None, None]
+    for k, (i, j) in enumerate(((0, 1), (-1, -2))):  # square to the plane of the section, towards the other ones
+        if p.get("start" if k == 0 else "end") == "normal":
+            n, d = sks[i]["frame"].n, (W[-1 if k else 1].Center() - W[-2 if k else 0].Center())
+            ends[k] = [c * (1 if n.dot(d) >= 0 else -1) * features.positive(p, "s0" if k == 0 else "s1", 1, "Teğet etkisi") for c in n.toTuple()]
+    if guides or any(ends):
+        b, first = guided(W, closed, guides, op != "surf", ends)
     else:
         b, first = BRepOffsetAPI_ThruSections(False, bool(p.get("ruled")), 1e-6), W[0]
         for w in W:
@@ -294,6 +319,13 @@ def loft(st, fid, p, op):
         return st.put(fid, carry(b, [], b.Shape(), fid, extra))
     extra += [(b.FirstShape(), f"{fid}/start"), (b.LastShape(), f"{fid}/end")]
     st.apply(fid, carry(b, [], solid(b.Shape()), fid, extra), op, p.get("target"))
+
+
+def make_boundary(st, fid, p):
+    """Sections in one direction and lines in the other, with a say in how it leaves the first and reaches the last section."""
+    if p.get("guides") or p.get("op") == "surf" or "normal" in (p.get("start"), p.get("end")):
+        return loft(st, fid, p, p.get("op", "add"))
+    features.make_loft(st, fid, p)
 
 
 # ---------- sheets from what is there ----------
