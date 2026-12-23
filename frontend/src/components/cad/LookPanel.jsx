@@ -1,6 +1,7 @@
 // Chooses what bodies look like and the light and background they are shown in; also the progress of a picture.
+import { useState } from "react";
 import { setState, useStore } from "@/cad/store";
-import { LOOKS, SCENES, lookTargets, sceneOf, setLook, setScene } from "@/cad/looks";
+import { LOOKS, SCENES, facesChosen, lookTargets, paintOf, sceneOf, setLook, setPaint, setScene } from "@/cad/looks";
 import { Icon } from "./Icon";
 
 const ball = (c, metal, rough) => `radial-gradient(circle at 35% 30%, ${metal ? "#fff" : rough < 0.4 ? "#ffffffcc" : "#ffffff55"} 0%, ${c} ${metal ? 38 : 45}%, #00000088 120%)`;
@@ -9,9 +10,10 @@ const Slider = ({ l, k, q, min, max, step, unit = "" }) => (
 );
 export const LookPanel = () => {
   const what = useStore((s) => s.lookPanel), doc = useStore((s) => s.doc), going = useStore((s) => s.rendering), visual = useStore((s) => s.visual);
-  const key = useStore((s) => (s.lookPanel === "look" ? lookTargets(s).join("|") : "")), ids = key ? key.split("|") : [], q = sceneOf(doc), now = doc.looks?.[ids[0]];
+  const key = useStore((s) => (s.lookPanel === "look" ? lookTargets(s).join("|") : "")), ids = key ? key.split("|") : [], q = sceneOf(doc);
+  const picks = useStore((s) => s.pick3d), faces = facesChosen({ pick3d: picks }), [whole, setWhole] = useState(false), byFace = faces.length > 0 && !whole, now = byFace ? paintOf(doc, faces[0]) : doc.looks?.[ids[0]];
   const name = (id) => doc.features.find((f) => f.id === id)?.name || id;
-  const use = (v) => { if (ids.length) setLook(ids, v); };
+  const use = (v) => { if (byFace) setPaint(faces, v); else if (ids.length) setLook(ids, v); };
   return (
     <>
       {going != null && <div className="absolute inset-x-0 top-1/2 mx-auto flex w-72 items-center gap-3 rounded border border-[#2B3240] bg-[#171B23]/95 px-3 py-2 text-[12px] text-white" data-testid="render-progress"><span>Resim oluşuyor</span><div className="h-1.5 flex-1 rounded bg-[#2B3240]"><div className="h-full rounded bg-[#00E5FF]" style={{ width: `${going * 100}%` }} /></div><button data-testid="render-stop" onClick={() => setState({ renderStop: true })} className="text-[#FFB300]">Durdur</button></div>}
@@ -22,7 +24,8 @@ export const LookPanel = () => {
             <button className="ml-auto text-[#8C97A7] hover:text-white" data-testid="look-close" onClick={() => setState({ lookPanel: null })}><Icon name="X" size={13} /></button>
           </div>
           {what === "look" && <>
-            <div className="mb-1.5 text-[11px] text-[#8C97A7]" data-testid="look-target">{ids.length ? ids.map(name).join(", ") : "Önce modelde bir gövdeye tıklayın"}</div>
+            <div className="mb-1.5 text-[11px] text-[#8C97A7]" data-testid="look-target">{byFace ? `${faces.length} yüz seçili` : ids.length ? ids.map(name).join(", ") : "Önce modelde bir gövdeye veya yüze tıklayın"}</div>
+            {faces.length > 0 && <div className="mb-1.5 flex gap-1">{[[false, "Yalnız seçili yüz"], [true, "Bütün gövde"]].map(([v, l]) => <button key={l} data-testid={v ? "look-whole" : "look-face"} onClick={() => setWhole(v)} className={`flex-1 rounded border py-0.5 text-[11px] ${whole === v ? "border-[#00E5FF] text-white" : "border-[#2F3746] text-[#8C97A7]"}`}>{l}</button>)}</div>}
             <div className="grid grid-cols-5 gap-1.5">
               {Object.entries(LOOKS).map(([k, [l, c, m, r]]) => <button key={k} title={l} data-testid={`look-${k}`} disabled={!ids.length} onClick={() => use({ k })} className={`h-10 rounded border-2 disabled:opacity-40 ${now?.k === k ? "border-[#00E5FF]" : "border-transparent hover:border-[#3E485C]"}`}><span className="mx-auto block h-8 w-8 rounded-full" style={{ background: ball(c, m, r) }} /></button>)}
             </div>

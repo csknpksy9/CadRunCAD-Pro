@@ -26,7 +26,7 @@ export function mapFeatures(doc, f) {
 export const isComponent = (f) => f.type === "component";
 export const isAssembly = (doc) => (doc.features || []).some(isComponent);
 // What else belongs to one part or to the top assembly and changes place with its features
-const OWN = ["pmi", "marks", "looks"], own = (d) => Object.fromEntries(OWN.map((k) => [k, d[k]]));
+const OWN = ["pmi", "marks", "looks", "paint"], own = (d) => Object.fromEntries(OWN.map((k) => [k, d[k]]));
 // d with the ones of another
 export const swap = (d, from) => { const n = { ...d }; for (const k of OWN) if (from[k]) n[k] = from[k]; else delete n[k]; return n; };
 const keep = (doc) => (doc.part ? { ...doc.parts, [doc.part]: swap({ ...doc.parts[doc.part], features: doc.features }, doc) } : doc.parts);

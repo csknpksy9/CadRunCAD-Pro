@@ -152,7 +152,7 @@ async function addPartFile(file, beside = []) {
     else {
       const got = await readSolid(file, beside);
       if (got.notes.length) log(got.notes.join(", "), "warn");
-      data = got.one ? { features: [{ id: "i", type: "imported", name: base, params: got.one }] } : { features: got.components, parts: got.parts };
+      data = got.one ? { ...got.own, features: [{ id: got.own.features[0].id, type: "imported", name: base, params: got.one }] } : { features: got.components, parts: got.parts };
     }
     if (!data.features?.length) throw new Error("dosyada 3B model yok");
     const d = outOfSpace(doc()), start = loosePart(d) ? toAssembly(d, "Parça1") : d, r = asPart(start, data, data.name || base);

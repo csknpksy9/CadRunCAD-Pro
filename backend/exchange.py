@@ -27,6 +27,9 @@ from OCP.TopoDS import TopoDS
 from OCP.XCAFDoc import XCAFDoc_ColorCurv, XCAFDoc_ColorGen, XCAFDoc_ColorSurf, XCAFDoc_DocumentTool, XCAFDoc_ShapeTool
 from OCP.gp import gp_Pnt, gp_Trsf
 
+import gdt
+from kernel import Body
+
 IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]
 UNPACKED = 1 << 30  # an archive may not grow past this in memory
 
@@ -112,9 +115,11 @@ def _read_xcaf(path, iges):
     r = IGESCAFControl_Reader() if iges else STEPCAFControl_Reader()
     r.SetNameMode(True)
     r.SetColorMode(True)
+    if not iges:
+        r.SetGDTMode(True)
     if r.ReadFile(path) != IFSelect_RetDone or not r.Transfer(doc):
         raise ValueError("dosyanın yapısı çözülemedi")
-    asm = Assembly("IGES" if iges else "STEP")
+    asm, sizes = Assembly("IGES" if iges else "STEP"), [] if iges else gdt.read(doc, path)
     shapes, colors, seen = XCAFDoc_DocumentTool.ShapeTool_s(doc.Main()), XCAFDoc_DocumentTool.ColorTool_s(doc.Main()), {}
 
     def color(label):
@@ -142,7 +147,10 @@ def _read_xcaf(path, iges):
                         XCAFDoc_ShapeTool.GetSubShapes_s(label, subs)
                         found = {color(subs.Value(i)) for i in range(1, subs.Length() + 1)} - {None}
                         c = found.pop() if len(found) == 1 else None
-                    seen[key] = asm.solid(_label_name(label), shape, c)
+                    seen[key] = pid = asm.solid(_label_name(label), shape, c)
+                    body = Body(shape, fid=asm.parts[pid]["features"][0]["id"])
+                    more = {"pmi": gdt.attached(sizes, body) if sizes else [], "paint": gdt.painted(doc, label, body, c)}
+                    asm.parts[pid].update({k: v for k, v in more.items() if v})
         return seen[key]
 
     def children(label):

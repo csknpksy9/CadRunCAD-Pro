@@ -20,6 +20,7 @@ import assembly
 import evaluate
 import exchange
 import features
+import gdt
 import kernel
 import members
 import meshwork
@@ -385,7 +386,7 @@ def project(feats, plane, refs):
         return features.project(st, st.frame(plane), refs)
 
 
-def export(feats, fmt):
+def export(feats, fmt, pmi=(), looks=None, paint=()):
     bodies, errors = build_shapes(feats, include_mesh=True)
     if not bodies:
         raise ValueError("Dışa aktarılacak gövde yok")
@@ -397,16 +398,8 @@ def export(feats, fmt):
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, "out" + suffix)
         if fmt == "step":
-            assy = cq.Assembly(name="OpenCAD_Model")
-            used = set()
-            for bid, s in bodies.items():
-                base = str(names.get(bid.split("/")[0], bid)).replace(" ", "_") or bid
-                name, k = base, 2
-                while name in used:
-                    name, k = f"{base}_{k}", k + 1
-                used.add(name)
-                assy.add(s, name=name)
-            assy.export(path, exportType="STEP")
+            with _lock:
+                gdt.write(build_state(feats, True), names, pmi, looks or {}, paint, path)
         else:
             comp = cq.Compound.makeCompound(list(bodies.values()))
             if fmt == "stl":
