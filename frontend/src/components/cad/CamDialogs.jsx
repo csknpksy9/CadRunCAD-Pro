@@ -54,8 +54,8 @@ const Tools = () => {
 
 const NOTES = {
   fanuc: "M6 ile takım değişimi, G43 boy telafisi, G81/G83/G73/G84/G85 çevrimleri.", siemens: "CYCLE81/82/83/84/85 ve MCALL çevrimleri, G54 sıfır kaydı, .mpf dosyası. Daha eski 802 serisinde T adları ve çevrim değerleri farklı olabilir.",
-  mazak: "Mazatrol kumandanın EIA/ISO programı olarak yazılır; kumandada EIA programı olarak açılır. Doğrudan Mazatrol (diyalog) dosyası değildir.", heidenhain: "Klartext (.h) freze programı: TOOL CALL, L, CC/C, CYCL DEF 200/201/203/207, eğik yüzler için PLANE SPATIAL. Torna çıktısı yoktur.",
-  iso: "Çoğu kumandanın anladığı genel G-kodu.", linuxcnc: "LinuxCNC (.ngc).", grbl: "GRBL: çevrim ve telafi kullanılmaz, yalnızca freze.", mazatrol: "Torna işlemlerini Mazatrol birimleri olarak sıralar (BAR, GRV, DRL, THR, MDR). Kumandada elle girmek içindir; tezgaha dosya olarak yüklenmez.",
+  mazak: "Mazatrol kumandanın EIA/ISO programı olarak yazılır; kumandada EIA programı olarak açılır. Doğrudan Mazatrol (diyalog) dosyası için Mazatrol dosyası (.PBQ) seçin.", heidenhain: "Klartext (.h) freze programı: TOOL CALL, L, CC/C, CYCL DEF 200/201/203/207, eğik yüzler için PLANE SPATIAL. Torna çıktısı yoktur.",
+  iso: "Çoğu kumandanın anladığı genel G-kodu.", linuxcnc: "LinuxCNC (.ngc).", pbq: "Mazatrol Smooth Ez torna kumandasının kendi program dosyası: KNR, CBK, T.KNL ve T.MKP birimleri. Diş, kesme, iç kanal ve canlı takım henüz yazılamıyor. Tezgahta denenmedi; kumandada takım yolu kontrolünü mutlaka çalıştırın.", grbl: "GRBL: çevrim ve telafi kullanılmaz, yalnızca freze.", mazatrol: "Torna işlemlerini Mazatrol birimleri olarak sıralar (BAR, GRV, DRL, THR, MDR). Kumandada elle girmek içindir; tezgaha dosya olarak yüklenmez.",
 };
 // as in backend/cam/post.py
 const LIVE = { fanuc: ["M45", "M13 S{s}", "M15", "M46"], mazak: ["M200", "M203 S{s}", "M205", "M202"], siemens: ["SPOS=0", "S2={s} M2=3", "M2=5", ""], iso: ["M45", "M13 S{s}", "M15", "M46"] };
@@ -77,6 +77,7 @@ const Machine = () => {
           <p className="text-[11px] text-[#8C97A7]">Canlı takım kodları tezgah üreticisine göre değişir. Tezgahınızın kitabındakileri yazın; {"{s}"} devrin yeridir.</p>
           {[["on", "C eksenini aç"], ["cw", "Takımı döndür"], ["stop", "Takımı durdur"], ["off", "C eksenini kapat"]].map(([k, l], i) => <F key={k} l={l}><Cell id={`cammachine-live-${k}`} text value={M.live?.[k] ?? LIVE[cam.post][i]} w={150} onChange={(v) => set({ live: { ...M.live, [k]: v } })} /></F>)}
         </div>}
+        {cam.post === "pbq" && <F l="Malzemenin kumandadaki adı"><Cell id="cammachine-mazmat" text value={M.mazmat} w={110} onChange={(v) => set({ mazmat: v })} /></F>}
         {cam.post === "siemens" && <F l="Takımı adıyla çağır (T=&quot;…&quot;)"><input type="checkbox" checked={!!cam.prog?.byname} onChange={(e) => prog({ byname: e.target.checked || undefined })} /></F>}
       </div>
       <button className={MAIN} onClick={() => setState({ dialog: null })}>Tamam</button>
@@ -89,17 +90,18 @@ const Code = () => {
   const again = (post) => { setCam((c) => ({ ...c, post })); setState({ camCode: { busy: true } }); program(); };
   return (
     <DialogContent className={`${DLG} max-w-[760px]`} data-testid="camcode-modal">
-      <Head title="Tezgah programı">Programı ilk çalıştırmada parçasız ve havada, tek satır (single block) ile deneyin. Takım boylarını ve sıfır noktasını tezgahta ayarlayın.</Head>
+      {q.shown ? <Head title={q.shown}>Kumandada kaydedilmiş Mazatrol programı, ekrandaki birim ve sütun adlarıyla. ♦ kumandanın kendisinin doldurduğu alandır.</Head> : <Head title="Tezgah programı">Programı ilk çalıştırmada parçasız ve havada, tek satır (single block) ile deneyin. Takım boylarını ve sıfır noktasını tezgahta ayarlayın.</Head>}
       <div className="flex items-center gap-2 text-[11.5px]">
-        <select data-testid="camcode-post" value={cam.post} onChange={(e) => again(e.target.value)} className={`${inputCls} max-w-[220px]`}>{POSTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+        {!q.shown && <select data-testid="camcode-post" value={cam.post} onChange={(e) => again(e.target.value)} className={`${inputCls} max-w-[220px]`}>{POSTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>}
         {q.files?.length > 1 && q.files.map((x, k) => <button key={x.name} onClick={() => setI(k)} className={`rounded px-2 py-1 ${x === f ? "bg-[#00E5FF]/15 text-[#00E5FF]" : "text-[#C9D1D9]"}`}>{x.name}</button>)}
         {f && <span className="ml-auto text-[#8C97A7]" data-testid="camcode-lines">{f.name}, {f.text.trim().split("\n").length} satır</span>}
       </div>
       {q.busy && <p className="py-10 text-center text-[12px] text-[#8C97A7]">Program yazılıyor…</p>}
       {q.error && <p className="rounded bg-[#3A1518] px-2 py-2 text-[12px] text-[#FFB4B4]" data-testid="camcode-error">{q.error}</p>}
+      {q.error && cam.post === "pbq" && <button data-testid="camcode-machine" className={`${PLAIN} self-start`} onClick={() => setState({ dialog: "cammachine" })}>Tezgah penceresini aç</button>}
       {f && <pre data-testid="camcode-text" className="h-[380px] select-text overflow-auto rounded border border-[#2F3746] bg-[#0B0E13] p-2 font-mono text-[11.5px] leading-[1.45] text-[#B8E0C8]">{f.text.length > 400000 ? `${f.text.slice(0, 400000)}\n… (dosyada tamamı var)` : f.text}</pre>}
       {q.notes?.map((n) => <p key={n} className="rounded bg-[#33290F] px-2 py-1 text-[11px] text-[#FFD27A]">{n}</p>)}
-      {f && <div className="flex gap-2"><button data-testid="camcode-save" className={MAIN} onClick={() => savePart(f)}>Dosyayı indir</button>{q.files.length > 1 && <button className={PLAIN} onClick={async () => { for (const x of q.files) await savePart(x); }}>Hepsini indir</button>}<button className={PLAIN} onClick={() => navigator.clipboard?.writeText(f.text)}>Kopyala</button></div>}
+      {f && <div className="flex gap-2"><button data-testid="camcode-save" className={MAIN} onClick={() => savePart(f)}>{q.shown ? "Metin olarak indir" : "Dosyayı indir"}</button>{q.files.length > 1 && <button className={PLAIN} onClick={async () => { for (const x of q.files) await savePart(x); }}>Hepsini indir</button>}<button className={PLAIN} onClick={() => navigator.clipboard?.writeText(f.text)}>Kopyala</button></div>}
     </DialogContent>
   );
 };

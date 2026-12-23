@@ -19,7 +19,7 @@ export const CUT = {
 };
 export const cutOf = (mat) => CUT[mat] || (["POM", "Naylon (PA)", "ABS", "PLA"].includes(mat) ? CUT.Plastik : CUT["Çelik"]);
 
-export const POSTS = [["fanuc", "Fanuc"], ["siemens", "Siemens Sinumerik"], ["mazak", "Mazak (EIA/ISO)"], ["heidenhain", "Heidenhain"], ["iso", "Genel ISO"], ["linuxcnc", "LinuxCNC"], ["grbl", "GRBL"], ["mazatrol", "Mazatrol listesi (torna, elle giriş)"]];
+export const POSTS = [["fanuc", "Fanuc"], ["siemens", "Siemens Sinumerik"], ["mazak", "Mazak (EIA/ISO)"], ["heidenhain", "Heidenhain"], ["iso", "Genel ISO"], ["linuxcnc", "LinuxCNC"], ["grbl", "GRBL"], ["pbq", "Mazatrol dosyası (.PBQ, Smooth Ez torna)"], ["mazatrol", "Mazatrol listesi (torna, elle giriş)"]];
 export const postName = (k) => (POSTS.find((p) => p[0] === k) || POSTS[0])[1];
 
 // ---------- tools ----------

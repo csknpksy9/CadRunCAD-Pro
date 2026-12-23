@@ -19,6 +19,7 @@ from starlette.middleware.cors import CORSMiddleware
 
 import cad_engine
 import cam.job as cam
+import cam.pbq as pbq
 import drawing
 import dxf_read
 import dxf_write
@@ -192,6 +193,13 @@ async def cam_paths(body: CamIn):
 @api_router.post("/cam/program")
 async def cam_program(body: ProgramIn):
     return await cam_answer(cam.program, body.features, body.cam, body.setups)
+
+
+@api_router.post("/cam/mazatrol")
+async def cam_mazatrol(file: UploadFile = File(...)):
+    """A program saved at a Mazatrol control, as text"""
+    text, notes = await cam_answer(pbq.read, await file.read(4_000_000))
+    return {"text": text, "notes": notes}
 
 
 # ---------- analysis ----------

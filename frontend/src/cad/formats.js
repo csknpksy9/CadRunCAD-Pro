@@ -19,6 +19,7 @@ export const OPENS = [
   { l: "NX parça ve montaj", ext: ["prt"], kind: "brep" },
   { l: "Inventor, Solid Edge, Rhino", ext: ["ipt", "iam", "par", "psm", "asm", "3dm"], kind: "brep" },
   { l: "Parasolid ve ACIS", ext: ["x_t", "x_b", "xmt_txt", "xmt_bin", "sat", "sab"], kind: "brep" },
+  { l: "Mazatrol Smooth Ez torna programı (yalnızca gösterilir)", ext: ["pbq"], kind: "nc" },
   { l: "Üçgen ağ (mesh)", ext: MESH_EXT, kind: "mesh" },
 ];
 export const extOf = (n) => n.split(".").pop().toLowerCase();
