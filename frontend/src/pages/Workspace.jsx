@@ -5,6 +5,7 @@ import { MenuBar } from "@/components/cad/MenuBar";
 import { Ribbon } from "@/components/cad/Ribbon";
 import { ToolPalette } from "@/components/cad/ToolPalette";
 import { Canvas2D } from "@/components/cad/Canvas2D";
+import { PredictBar } from "@/components/cad/PredictBar";
 import { Viewport3D } from "@/components/cad/Viewport3D";
 import { CommandLine } from "@/components/cad/CommandLine";
 import { StatusBar } from "@/components/cad/StatusBar";
@@ -54,11 +55,12 @@ function useGlobalKeys() {
       const F = { F3: "osnap", F7: "grid", F8: "ortho", F9: "snap", F10: "polar", F11: "otrack", F12: "dyn" };
       if (F[e.key]) { e.preventDefault(); const k = F[e.key]; setState({ [k]: !getState()[k] }); log(`<${k.toUpperCase()} ${getState()[k] ? "açık" : "kapalı"}>`); return; }
       if (e.key === "F1") { e.preventDefault(); return run("HELP"); }
-      if (e.key === "Escape") { if (isActive()) cancel(); else { runtime.view2d?.dropWindow?.(); setState({ selection: [], selectedBody: null, hlBodies: [], conSel: null, pick3d: [], selectedFeature: getState().mode === "3d" ? null : getState().selectedFeature }); } return; }
+      if (e.key === "Escape") { if (isActive()) cancel(); else { runtime.view2d?.dropWindow?.(); setState({ selection: [], selectedBody: null, hlBodies: [], conSel: null, selPmi: null, pick3d: [], selectedFeature: getState().mode === "3d" ? null : getState().selectedFeature }); } return; }
       if (inField) return;
       const mod = e.ctrlKey || e.metaKey;
       if (e.key === "Delete" && getState().conSel && !isActive()) return dropCon(getState().conSel);
       if (e.key === "Delete" && getState().selection.length && !isActive()) { return run("ERASE"); }
+      if (e.key === "Delete" && getState().mode === "3d" && getState().selPmi && !isActive()) return run("PMIDELETE");
       if (e.key === "Delete" && getState().mode === "3d" && getState().selectedFeature && !isActive()) return dropFeature(getState().selectedFeature);
       if (!mod) return;
       const map = { z: "U", y: "REDO", s: "QSAVE", a: "SELECTALL", n: "NEW", o: "OPEN", c: e.shiftKey ? "COPYBASE" : "COPYCLIP", x: "CUTCLIP", v: "PASTECLIP", p: "PLOT" };
@@ -173,6 +175,7 @@ const SpaceTabs = () => {
 };
 
 export default function Workspace() {
+  const result = useStore((s) => !!s.sim.view);
   const mode = useStore((s) => s.mode);
   const vports = useStore((s) => s.vports);
   const space = useStore((s) => s.space);
@@ -196,7 +199,7 @@ export default function Workspace() {
             {vports === 2 && space === "model" && <div className="relative min-w-0 flex-1" data-testid="viewport-2"><Canvas2D /></div>}
           </div>
           <div className={`absolute inset-0 ${mode === "3d" ? "" : "invisible"}`}><Viewport3D /></div>
-          <div className="pointer-events-none absolute left-3 top-2 font-mono text-[10.5px] text-[#5E6877]" data-testid="viewport-label">
+          <div className={`pointer-events-none absolute left-3 top-2 font-mono text-[10.5px] text-[#5E6877] ${mode === "3d" && result ? "invisible" : ""}`} data-testid="viewport-label">
             [{mode === "2d" ? "Üst" : "Özel"}][{mode === "2d" ? "2B Tel Kafes" : "3B Model"}]
           </div>
           </div>
@@ -205,6 +208,7 @@ export default function Workspace() {
         {mode === "2d" && <ToolPalette list={PALETTE_MODIFY} side="right" />}
         <RightPanel />
       </div>
+      <PredictBar />
       <CommandLine />
       <StatusBar />
       <Dialogs />

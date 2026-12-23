@@ -156,12 +156,17 @@ class Body:
         return self._edges
 
     def volume(self):
-        p = GProp_GProps()
-        BRepGProp.VolumeProperties_s(self.shape, p)
-        return p.Mass()
+        return bulk(self.shape).Mass()
 
     def cq(self):
         return cq.Shape.cast(self.shape)
+
+
+def bulk(shape):
+    """Volume and centre of a solid, to a thousandth also where faces end on free curves."""
+    p = GProp_GProps()
+    BRepGProp.VolumeProperties_s(shape, p, 1e-3, False, False)
+    return p
 
 
 def middle(edge):
@@ -437,8 +442,7 @@ def mesh(body):
         elif straight:
             g["ax"] = _ax(c.Line().Position())
         groups.append(g)
-    v, a = GProp_GProps(), GProp_GProps()
-    BRepGProp.VolumeProperties_s(shape, v)
+    v, a = bulk(shape), GProp_GProps()
     BRepGProp.SurfaceProperties_s(shape, a)
     whole = cq.Shape.cast(shape)
     cog = (v if whole.Solids() else a).CentreOfMass()  # a sheet balances on its surface

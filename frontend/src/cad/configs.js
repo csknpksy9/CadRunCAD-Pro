@@ -61,6 +61,9 @@ export function applyRow(doc, part, id) {
   return put(withConf(doc, part, { ...q, on: id, rows: q.rows.map((r) => (r.id === q.on ? { ...r, v: { ...r.v, ...was } } : r)) }), part, cols, row.v);
 }
 
+// The document with another value under a name, with its sketches brought to it: { doc } or { error }
+export function withValue(doc, n, expr) { return solveSketches(put(doc, null, [{ n }], { [n.toLowerCase()]: expr })); }
+
 const kept = new Map(); // "part@row" → { on: what it was made from, doc }
 // The document as a placed copy with this row sees it, or null when the part has no such row or is in it already
 export function variant(open, part, id) {

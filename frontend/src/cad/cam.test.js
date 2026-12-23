@@ -1,0 +1,128 @@
+import { Crib, autoValues, newCam, newSetup, plan, ready, suits, threadOf, toolName } from "./cam";
+import { MillStock, TurnStock, arcPoints, insertOf, pieces, profileOf } from "./camsim";
+import { demands, facing, feedForRa, onFaces, turnedTo, zone } from "./tbm";
+
+const ref = (f) => ({ f, i: 0, n: 1, p: [0, 0, 0] });
+const hole = (d, depth, id, o = {}) => ({ k: "hole", d, depth, through: true, x: 0, y: 0, refs: [ref(`${id}/s/0.1`)], sink: null, bore: null, ...o });
+const TOP = { k: "top", z: 0, h: 1 }, POCKET = { k: "pocket", z: -8, h: 8, room: 28, corner: 5, refs: [ref("e2/end")] };
+const cam = newCam("Çelik"), mill = newSetup(cam, "mill"), kinds = (r) => r.ops.map((o) => (o.k === "drill" ? o.cycle : o.k));
+const toolOf = (r, o) => r.tools.find((t) => t.id === o.tool);
+
+test("a part is planned in a sensible order with fitting tools", () => {
+  const r = plan([TOP, POCKET, hole(8, 20, "h1"), hole(6.8, 20, "h2"), { k: "outline", z: -20, h: 20 }], mill, cam, { features: [{ id: "h2", type: "hole", params: { size: "M8", kind: "tap" } }] });
+  expect(kinds(r)).toEqual(["face", "pocket", "spot", "drill", "drill", "tap", "contour", "contour"]);
+  expect(toolOf(r, r.ops[1]).d).toBeLessThanOrEqual(28 * 0.7);
+  expect(toolOf(r, r.ops[6]).d).toBe(10); // goes into corners of radius 5
+  expect(r.ops.filter((o) => o.cycle === "drill").map((o) => toolOf(r, o).d)).toEqual([6.8, 8]);
+  expect(new Set(r.tools.map((t) => t.n)).size).toBe(r.tools.length);
+  expect(threadOf(hole(5, 9, "zz"), [])).toBeNull();
+});
+test("deep holes are pecked, large ones milled, counterbores made after the drill", () => {
+  const r = plan([hole(6, 40, "a"), hole(30, 20, "b"), hole(9, 20, "c", { bore: { d: 15, depth: 9, refs: [ref("c/cb")] } })], mill, cam);
+  expect(r.ops.find((o) => o.name === "Delme Ø6").cycle).toBe("peck");
+  const big = r.ops.find((o) => o.k === "helix" && o.solid && o.depth === undefined), cb = r.ops.find((o) => o.depth === 9);
+  expect(toolOf(r, big).d).toBeLessThanOrEqual(16);
+  expect([cb.d, r.ops.indexOf(cb) > r.ops.findIndex((o) => o.name === "Delme Ø9")]).toEqual([15, true]);
+});
+test("open steps are roughed as a whole and what is left in narrow pockets again", () => {
+  const r = plan([{ k: "step", z: -5, h: 5, room: 60, corner: null, refs: [ref("s/end")] }, { ...POCKET, room: 9, corner: null }, { ...POCKET, room: 40 }], mill, cam);
+  expect(r.ops.slice(0, 2).map((o) => [o.k, o.rest, o.bot])).toEqual([["rough", undefined, -8], ["rough", 1, -8]]);
+  expect(toolOf(r, r.ops[1]).d).toBeLessThan(9);
+});
+test("turning", () => {
+  const r = plan([{ k: "front", z: 0, h: 1 }, { k: "outside", d: 50, l: 80 }, { k: "groove", z0: -40, z1: -35, d: 34, h: 3, w: 5 }, { k: "inside", d: 24, big: 30, z: -30, l: 30, through: false }], newSetup(cam, "turn"), cam);
+  expect(kinds(r)).toEqual(["tface", "trough", "tdrill", "bore", "borefin", "tfinish", "groove"]);
+  expect(r.ops[3].pilot).toBe(toolOf(r, r.ops[2]).d);
+});
+test("cutting values follow tool and material, and typed ones stay", () => {
+  const c = { ...cam, tools: [{ id: "t", k: "flat", d: 10, z: 3, mat: "carb" }] }, q = ready({ id: "o", k: "rough", tool: "t" }, c);
+  expect(q.s).toBe(Math.round((1000 * 140) / (Math.PI * 10)));
+  expect(q.f).toBeCloseTo(q.s * 3 * 0.06, -1);
+  expect(ready({ id: "o", k: "rough", tool: "t", s: 1000 }, c)).toMatchObject({ s: 1000, f: 180 });
+  expect(autoValues({ k: "rough" }, { k: "flat", d: 1, z: 2 }, c).s).toBe(8000); // the limit of the machine
+  expect(ready({ k: "tfinish", tool: "t", s: 900 }, c).vc).toBeUndefined();
+  const tap = autoValues({ k: "drill", cycle: "tap" }, { k: "tap", d: 6, pitch: 1, mat: "hss" }, c);
+  expect(tap.f).toBe(tap.s);
+  const crib = new Crib([]); crib.drill(8); crib.drill(8);
+  expect([crib.tools.length, toolName(crib.tools[0])]).toEqual([1, "Matkap Ø8"]);
+});
+
+// ---------- tolerances ----------
+const F = (f, p, n) => ({ f, i: 0, p, fr: { n } });
+test("a tolerance chooses how a hole is finished", () => {
+  const rows = [hole(10, 20, "a"), hole(12, 20, "b"), hole(30, 20, "c"), hole(9, 20, "d")], pmi = [
+    { id: 1, k: "dia", refs: [ref("a/s/0.1")], v: 10, tol: { t: "fit", code: "H7/g6" } }, { id: 2, k: "dia", refs: [ref("b/s/0.1")], v: 12, tol: { t: "dev", up: 0.2, lo: 0.1 } },
+    { id: 3, k: "dia", refs: [ref("c/s/0.1")], v: 30, tol: { t: "dev", up: 0.03, lo: 0 } }, { id: 4, k: "rough", refs: [ref("d/s/0.1")], ra: 0.8 }];
+  const D = demands(rows, pmi, cam), W = rows.map((h) => D.ways.get(h));
+  expect(W.map((w) => w.way)).toEqual(["ream", "helix", "bore", "ream"]);
+  expect([W[0].code, W[1].d, W[2].d]).toEqual(["H7", 12.15, 30.015]);
+  const r = plan(rows, mill, cam, D);
+  expect(r.ops.find((o) => o.cycle === "ream" && toolOf(r, o).d === 10).refs).toHaveLength(1);
+  expect(r.ops.find((o) => o.d === 12.15).k).toBe("helix");
+  expect(r.ops.some((o) => o.name === "Delme Ø9,8")).toBe(true);
+  expect(zone(pmi[0], 10, false)).toEqual([-0.005, -0.014]);
+});
+test("a wide hole that must be bored gets a boring bar", () => {
+  const h = hole(30, 20, "c"), D = demands([h], [{ id: 3, k: "dia", refs: h.refs, v: 30, tol: { t: "dev", up: 0.03, lo: 0 } }], cam), r = plan([h], mill, cam, D), b = r.ops.find((o) => o.cycle === "bore");
+  expect(toolOf(r, b).d).toBeCloseTo(30.015, 6);
+  expect(r.ops.find((o) => o.k === "helix").d).toBeCloseTo(29.5, 6);
+});
+test("walls are machined to the middle of the tolerance", () => {
+  const faces = [F("e2/s/a", [0, 0, 0], [0, 1, 0]), F("e2/s/b", [0, 20, 0], [0, -1, 0]), F("e1/s/a", [0, 0, 0], [0, -1, 0]), F("e1/s/b", [0, 80, 0], [0, 1, 0])];
+  expect([facing(faces[0], faces[1]), facing(faces[2], faces[3])]).toEqual([-1, 1]);
+  const D = demands([POCKET], [{ id: 1, k: "dist", refs: [ref("e2/s/a"), ref("e2/s/b")], v: 20, tol: { t: "dev", up: 0.1, lo: 0 } }, { id: 2, k: "dist", refs: [ref("e1/s/a"), ref("e1/s/b")], v: 80, tol: { t: "dev", up: 0, lo: -0.2 } }], cam, faces);
+  expect(D.walls([POCKET])).toEqual({ allow: -0.025 }); // the pocket wider, so each wall further out
+  expect(D.outside()).toEqual({ allow: -0.05 }); // the block narrower
+  expect(turnedTo([{ id: 1, k: "dia", refs: [ref("r/s/1")], v: 20, tol: { t: "fit", code: "h6" } }], cam, []).out.allow).toBeCloseTo(-0.00325, 4);
+  expect(feedForRa(1.6, 0.4)).toBeGreaterThan(0.1);
+});
+
+// ---------- simulation ----------
+const box = { box: [0, 0, -10, 40, 30, 0], outline: [[0, 0, 40, 0, 40, 30, 0, 30, 0, 0]] };
+test("a slot of the tool's width is cut, and a rapid move through material is seen", () => {
+  const S = new MillStock(box, 160), P = pieces([[0, -10, 15, 5], [0, -10, 15, -3], [1, 50, 15, -3, 500], [0, 50, 15, 5]], { k: "contour" }, false);
+  expect(P.map((p) => p.rapid)).toEqual([true, false, true]);
+  expect(Math.max(...P.map((p) => S.cut(p, profileOf({ k: "flat", d: 10 }))))).toBe(0);
+  const at = (x, y) => S.H[Math.round((x - S.x0) / S.c) * S.ny + Math.round((y - S.y0) / S.c)];
+  expect([at(20, 15), at(20, 19), at(20, 21), at(20, 11), at(20, 9)]).toEqual([-3, -3, 0, -3, 0]);
+  expect(S.cut({ a: [5, 5, 5], b: [5, 5, -2], rapid: true }, profileOf({ k: "flat", d: 6 }))).toBeCloseTo(2, 5);
+  const part = S.part([0, 0, 0, 40, 0, 0, 40, 30, 0, 0, 0, 0, 40, 30, 0, 0, 30, 0]);
+  expect(S.compare(part).gouge).toBeCloseTo(3, 5);
+});
+test("a sloping move with a ball leaves the shape of the ball", () => {
+  const S = new MillStock(box, 200);
+  S.cut({ a: [20, 15, -2], b: [20, 15, -4], rapid: false }, profileOf({ k: "ball", d: 8 }));
+  const k = Math.round((22 - S.x0) / S.c), x = S.x0 + k * S.c - 20, j = Math.round((15 - S.y0) / S.c), y = S.y0 + j * S.c - 15;
+  expect(S.H[k * S.ny + j]).toBeCloseTo(-4 + 4 - Math.sqrt(16 - x * x - y * y), 4);
+});
+test("arcs, in the plane and turning", () => {
+  const q = arcPoints([3, 0, 10, 0, 0, 0, 100], [10, 0, 0], false);
+  q.forEach((p) => expect(Math.hypot(p[0], p[1])).toBeCloseTo(10, 6));
+  const t = arcPoints([2, 10, 0, -5, 5, -5, 0.1], [5, 0, 0], true); // x is a radius: around z -5, x 5
+  t.forEach((p) => expect(Math.hypot(p[0] - 5, p[2] + 5)).toBeCloseTo(5, 6));
+});
+test("turning takes the outside down and a drill opens the middle", () => {
+  const S = new TurnStock({ box: [-20, -20, -50, 20, 20, 1] }), tool = { k: "tod", rc: 0.4, ang: 80, lead: 5 }, op = { k: "trough" }, at = (A, z) => A[Math.round((z - S.z0) / S.dz)];
+  expect(insertOf(tool, op).reduce((m, p) => Math.min(m, p[1]), 9)).toBeCloseTo(0, 2);
+  expect(S.cut({ a: [15, 0, 3], b: [15, 0, -30], rapid: false }, tool, op)).toBe(0);
+  expect(at(S.out, -10)).toBeCloseTo(15, 2); expect(at(S.out, -40)).toBeCloseTo(20, 6);
+  S.cut({ a: [0, 0, 3], b: [0, 0, -20], rapid: false }, { k: "drill", d: 10, ang: 118 }, { k: "tdrill" });
+  expect(at(S.in, -10)).toBeCloseTo(5, 6); expect(at(S.in, -25)).toBe(0);
+  expect(S.cut({ a: [10, 0, 3], b: [10, 0, -5], rapid: true }, tool, op)).toBeCloseTo(5, 1);
+});
+
+test("a tool for an operation added by hand suits the hole and the work", () => {
+  const face = { k: "face", d: 50, id: "f", n: 1 }, big = { k: "flat", d: 10, id: "b", n: 2 };
+  expect(suits("rough", new Crib([face])).k).toBe("flat");
+  expect(suits("face", new Crib([face])).id).toBe("f");
+  expect(suits("helix", new Crib([big]), { dia: 11 }).d).toBe(6);
+  expect(suits("helix", new Crib([big]), { dia: 30 }).id).toBe("b");
+});
+
+test("sizes given on edges reach the faces beside them", () => {
+  const F = [{ f: "p/end", i: 0, n: 1, p: [0, 0, 25], fr: { n: [0, 0, 1] } }, { f: "h/s/a", i: 0, n: 1, p: [9, 0, 12], r: 5 }, { f: "p/s/a", i: 0, n: 1, p: [0, 0, 12], fr: { n: [-1, 0, 0] } }, { f: "p/s/b", i: 0, n: 1, p: [80, 0, 12], fr: { n: [1, 0, 0] } }];
+  const [d, w, r] = onFaces([{ k: "dia", v: 10, refs: [{ e: ["h/s/a", "p/end"], i: 0, p: [9, 5, 25] }] }, { k: "dist", v: 80, refs: [{ e: ["p/end", "p/s/a"], i: 0 }, { e: ["p/end", "p/s/b"], i: 0 }] }, { k: "rough", ra: 1.6, refs: [{ f: "p/end", i: 0 }] }], F);
+  expect(d.refs.map((q) => q.f)).toEqual(["h/s/a"]);
+  expect(w.refs.map((q) => q.f)).toEqual(["p/s/a", "p/s/b"]);
+  expect(r.refs[0].f).toBe("p/end");
+});

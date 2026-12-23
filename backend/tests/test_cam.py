@@ -1,0 +1,299 @@
+"""Tool paths: the stock is cut with them on a grid and compared with the part; programs are read back and compared with the paths."""
+import math
+import re
+
+import numpy as np
+import pytest
+import shapely
+from cam_check import Block
+from test_parametric import F, circle, rect, sketch
+
+import cam.job as J
+from cam.path import arc_points
+from cam.turn import Turn
+
+PART = [
+    sketch("s1", {"std": "XY"}, rect(0, 0, 100, 60)), F("e1", "extrude", sketch="s1", h=20, op="new"),
+    sketch("s2", {"f": "e1/end"}, rect(20, 15, 60, 45, "p")), F("e2", "extrude", sketch="s2", h=8, op="cut"),
+    F("h1", "hole", face={"f": "e1/end"}, u=80, v=30, d=8), F("h2", "hole", face={"f": "e1/end"}, u=80, v=45, d=5, depth=10, tip=118),
+    sketch("s3", {"f": "e1/end"}, circle(40, 30, 6, "i")), F("e3", "extrude", sketch="s3", h=8, op="add", flip=1),
+]
+DOME = [sketch("s1", {"std": "XY"}, rect(0, 0, 40, 40)), F("e1", "extrude", sketch="s1", h=8, op="new"), F("sp", "sphere", r=14, x=20, y=20, z=6), F("b", "boolean", op="union", target="e1", tools=["sp"])]
+MILL = {"id": "s", "name": "Bağlama 1", "kind": "mill", "org": {"x": -1, "y": -1, "z": "part"}}
+TOOLS = [
+    {"id": "f50", "n": 1, "k": "face", "d": 50}, {"id": "e10", "n": 2, "k": "flat", "d": 10}, {"id": "e6", "n": 3, "k": "flat", "d": 6}, {"id": "b6", "n": 4, "k": "ball", "d": 6},
+    {"id": "r8", "n": 5, "k": "bull", "d": 8, "rc": 1}, {"id": "d8", "n": 6, "k": "drill", "d": 8, "ang": 118}, {"id": "e4", "n": 7, "k": "flat", "d": 4}, {"id": "c10", "n": 8, "k": "chamfer", "d": 10, "ang": 90}, {"id": "tap", "n": 9, "k": "tap", "d": 6, "pitch": 1},
+    {"id": "tm", "n": 10, "k": "tmill", "d": 6, "pitch": 1.25},
+]
+BY = {t["id"]: t for t in TOOLS}
+
+
+def op(i, k, tool, **p):
+    return {"id": i, "k": k, "tool": tool, "f": 600, "fz": 200, "s": 3000, **p}
+
+
+def feature(kind, part=PART):
+    return [f for f in J.recognise(part, MILL)["features"] if f["k"] == kind]
+
+
+def floor():
+    return feature("pocket")[0]["refs"]
+
+
+def cut(part, ops, setup=MILL, c=0.5):
+    r = J.compute(part, setup, ops, TOOLS)
+    assert "error" not in r
+    b = Block(J.job_of(part, setup)[1], c)
+    for o in ops:
+        q = r["ops"][o["id"]]
+        assert "error" not in q, q
+        b.cut(q["moves"], BY[o["tool"]])
+        assert b.hit[0] < 0.01, f"{o['k']}: rapid move through material at {b.hit}"
+    return b, r
+
+
+def inside(b, x0, y0, x1, y1):
+    P = b.P.reshape(*b.H.shape, 2)
+    return (P[..., 0] > x0) & (P[..., 0] < x1) & (P[..., 1] > y0) & (P[..., 1] < y1)
+
+
+def test_what_there_is_to_machine():
+    f = J.recognise(PART, MILL)["features"]
+    assert sorted(q["k"] for q in f) == ["hole", "hole", "outline", "pocket", "top"]
+    a, b = sorted(feature("hole"), key=lambda h: h["d"])
+    assert (a["d"], a["depth"], a["through"], b["d"], b["through"]) == pytest.approx((5, 10, False, 8, True))
+    p = feature("pocket")[0]
+    assert (p["z"], p["h"], p["corner"]) == (pytest.approx(-8), pytest.approx(8), None)
+    assert [q["k"] for q in J.recognise(DOME, MILL)["features"] if q["k"] == "surface"] == ["surface"]
+
+
+def test_a_part_from_face_to_holes():
+    b, r = cut(PART, [
+        op("a", "face", "f50", ap=2, ae=35), op("b", "pocket", "e10", refs=floor(), ap=3, ae=4, allow=0.3),
+        op("c", "contour", "e6", refs=floor(), ap=8, entry="plunge"), op("d", "contour", "e10", ap=5, below=0.5),
+        op("e", "helix", "e4", refs=[q for h in feature("hole") if h["d"] == 8 for q in h["refs"]], ap=1),
+    ])
+    assert b.gouge() < 0.01
+    d = b.left()
+    assert d[inside(b, 0, 0, 104, 64) & ~inside(b, 78, 43, 88, 52) & ~inside(b, 20, 15, 64, 49)].max() < 0.05  # but for the small hole and the pocket corners
+    assert d[inside(b, 26, 21, 58, 43)].max() < 0.02
+    assert all(q["time"] > 0 for q in r["ops"].values())
+
+
+@pytest.mark.parametrize("tool,p", [("e10", {"ae": 5}), ("e10", {"ae": 8}), ("e10", {"ae": 7, "pattern": "zigzag", "dir": 30}), ("r8", {"ae": 4}), ("b6", {"ae": 2, "ap": 1})])
+def test_roughing_clears_all_that_the_tool_can_reach(tool, p):
+    b, _ = cut(PART, [op("a", "rough", tool, **{"ap": 4, **p})])
+    assert b.gouge() < 0.01
+    d = b.left()[inside(b, 0, 0, 18, 64)]
+    assert d.max() < {"e10": 0.02, "r8": 1.0, "b6": 2.6}[tool]  # the round of the tool stays at the foot of the wall
+    assert BY[tool]["k"] != "flat" or b.left()[inside(b, 28, 22, 34, 42)].max() < 0.02
+
+
+def test_a_smaller_tool_takes_only_what_the_larger_one_left():
+    big, small = op("a", "rough", "f50", ap=5, ae=20), op("b", "rough", "e10", ap=5, ae=5)
+    _, whole = cut(PART, [small])
+    b, rest = cut(PART, [big, {**small, "rest": 1}])
+    assert b.gouge() < 0.01
+    assert rest["ops"]["b"]["cut"] < 0.8 * whole["ops"]["b"]["cut"]
+    assert b.left()[inside(b, 28, 22, 34, 42)].max() < 0.02
+
+
+def test_low_part_beside_a_high_one_has_no_walls():
+    two = [F("b", "box", l=60, w=40, h=20, x=0, y=0, z=0), F("c", "box", l=40, w=30, h=10, x=200, y=0, z=0)]
+    step = [q for q in J.recognise(two, MILL)["features"] if q["k"] == "step"]
+    assert len(step) == 1 and step[0]["bare"]
+    assert not any(q.get("bare") for q in J.recognise(DOME, MILL)["features"])
+
+
+def test_freeform_surface():
+    s = {**MILL, "stock": {"side": 1, "top": 1}}
+    z = -26.0  # the top of the plate under the dome of 40 x 40
+    z = [q for q in J.recognise(DOME, s)["features"] if q["k"] == "step"][0]["z"]
+    b, _ = cut(DOME, [op("a", "rough", "e10", ap=2, ae=5, allow=0.3, allowz=0.3, bot=z), op("b", "parallel", "b6", ae=0.4, bot=z), op("c", "waterline", "b6", ap=0.4, a0=45, bot=z)], s, 0.35)
+    assert b.gouge() < 0.04  # measured upright, on slopes of almost 90 degrees
+    d = b.left()
+    P = b.P.reshape(*b.H.shape, 2)
+    r = np.hypot(P[..., 0] - 21, P[..., 1] - 21)
+    assert d[r < 8].max() < 0.03 and d[r < 12].max() < 0.12
+
+
+def test_finishing_goes_down_rapidly_only_where_roughing_has_cleared():
+    z = [q for q in J.recognise(DOME, MILL)["features"] if q["k"] == "step"][0]["z"]
+    fine = op("b", "parallel", "b6", ae=1.5, bot=z, a1=55)  # many separate rows
+    cut(DOME, [op("a", "rough", "e10", ap=7, ae=5, allow=0.3, bot=z), fine], c=0.35)
+    b, _ = cut(DOME, [fine], c=0.35)
+    assert b.gouge() < 0.04
+
+
+def test_a_tool_that_does_not_fit_says_so():
+    r = J.compute(PART, MILL, [op("a", "pocket", "f50", refs=floor(), ap=2, ae=20), op("b", "helix", "e10", refs=feature("hole")[0]["refs"]), op("c", "pocket", "e10", refs=[{"f": "gone/x"}])], TOOLS)["ops"]
+    assert "sığmıyor" in r["a"]["error"] and "frezeleyemez" in r["b"]["error"] and "modelde yok" in r["c"]["error"]
+
+
+def test_chamfer_keeps_its_width():
+    g = [{"e": e["e"], "i": e["i"], "n": e["n"], "p": e["p"]} for e in J.cad_engine.build(PART)["bodies"][0]["edgeGroups"] if abs(e["p"][2] - 20) < 1e-6 and ("s1" in str(e["e"]) or (e["p"][0] in (0, 100) or e["p"][1] in (0, 60)))]
+    assert len(g) == 4
+    b, _ = cut(PART, [op("a", "chamfer", "c10", refs=g, w=1)], {**MILL, "stock": {"side": 0, "top": 0}}, 0.25)
+    d = -b.left()
+    P = b.P.reshape(*b.H.shape, 2)
+    edge = np.minimum.reduce([P[..., 0], 100 - P[..., 0], P[..., 1], 60 - P[..., 1]])
+    assert d[edge > 1.05].max() < 0.02 or d[(edge > 1.05) & (edge < 3)].max() < 0.02
+    assert d[(edge > 0) & (edge < 0.2)].min() == pytest.approx(0.9, abs=0.12)
+
+
+def test_an_operation_from_below():
+    s = {**MILL, "flip": 1}
+    f = J.recognise(PART, s)["features"]
+    assert [q["k"] for q in f if q["k"] == "pocket"] == [] and len([q for q in f if q["k"] == "hole"]) == 1
+
+
+# ---------- turning ----------
+
+def shaft():
+    P = [(0, 0), (25, 0), (25, 20), (20, 25), (20, 40), (17, 40), (17, 45), (20, 45), (20, 58), (15, 58), (15, 79), (14, 80), (5, 80), (5, 50), (0, 50)]
+    return [sketch("s1", {"std": "XZ"}, [{"id": f"q{i}", "t": "line", "p1": P[i], "p2": P[(i + 1) % len(P)]} for i in range(len(P))]), F("r", "revolve", sketch="s1", axis={"axis": "Z"}, op="new")]
+
+
+LATHE = {"id": "t", "kind": "turn", "name": "Torna", "stock": {"side": 2.5, "top": 2, "low": 20}}
+CUTTERS = [{"id": "cn", "n": 1, "k": "tod", "rc": 0.8, "ang": 80, "lead": 5}, {"id": "vn", "n": 2, "k": "tod", "rc": 0.4, "ang": 35, "lead": 3}, {"id": "gr", "n": 3, "k": "groove", "w": 3, "rc": 0.2},
+           {"id": "dr", "n": 4, "k": "drill", "d": 9.8}, {"id": "bo", "n": 5, "k": "tid", "rc": 0.4, "ang": 55, "lead": 3}, {"id": "th", "n": 6, "k": "thread"}]
+TURNING = [
+    {"id": "1", "k": "tface", "tool": "cn", "ap": 1, "f": 0.2, "vc": 200}, {"id": "2", "k": "trough", "tool": "cn", "ap": 2, "allow": 0.4, "f": 0.25, "vc": 200}, {"id": "3", "k": "tfinish", "tool": "vn", "f": 0.1, "vc": 250},
+    {"id": "4", "k": "groove", "tool": "gr", "z0": -40, "z1": -35, "f": 0.08, "vc": 120}, {"id": "5", "k": "tdrill", "tool": "dr", "bot": -30, "f": 0.15, "s": 1500, "q": 5},
+    {"id": "6", "k": "bore", "tool": "bo", "pilot": 9.8, "bot": -30, "ap": 1, "f": 0.1, "vc": 120}, {"id": "7", "k": "borefin", "tool": "bo", "pilot": 9.8, "bot": -30, "f": 0.1, "vc": 120},
+]
+
+
+def lathe_points(moves):
+    out, at = [], None
+    for m in moves:
+        for p in arc_points(m, at, True) if m[0] in (2, 3) else [tuple(m[1:4])]:
+            if at:
+                out.append((m[0] == 0, (at[2], at[0]), (p[2], p[0])))
+            at = p
+    return out
+
+
+def test_turning_leaves_the_part_and_nothing_else():
+    f = {q["k"]: q for q in J.recognise(shaft(), LATHE)["features"]}
+    assert (f["groove"]["z0"], f["groove"]["z1"], f["groove"]["d"]) == pytest.approx((-40, -35, 34)) and f["inside"]["d"] == pytest.approx(10)
+    r = J.compute(shaft(), LATHE, TURNING, CUTTERS)["ops"]
+    job, tools = J.job_of(shaft(), LATHE)[1], {t["id"]: t for t in CUTTERS}
+    part, raw = job.turned()["g"], shapely.box(-100, 0, 2, 27.5)
+    for o in TURNING:
+        assert "error" not in r[o["id"]], r[o["id"]]
+        t = Turn(job, o, tools[o["tool"]])
+        if o["k"] == "groove":
+            shape = np.array([(0, 0), (3, 0), (3, 50), (0, 50)])
+        elif o["k"] == "tdrill":
+            shape = np.array([(0, -4.9), (0, 4.9), (50, 4.9), (50, -4.9)])
+        else:
+            shape = (t.insert() + t.rn) * [1, t.s]
+            shape = np.array(shapely.convex_hull(shapely.multipoints(shape)).exterior.coords) if t.s > 0 else np.array(shapely.convex_hull(shapely.multipoints(shape)).intersection(shapely.box(-50, -9, 60, 50)).exterior.coords)
+        for rapid, a, b in lathe_points(r[o["id"]]["moves"]):
+            w = shapely.convex_hull(shapely.multipoints(np.vstack([shape + a, shape + b])))
+            assert w.intersection(part).area < 2e-2, f"{o['k']} cuts into the part"
+            assert not rapid or w.intersection(raw).area < 0.05, f"{o['k']}: rapid move through material from {a} to {b}"
+            raw = raw.difference(w)
+    left = raw.intersection(shapely.box(-79.9, 0, 5, 50)).difference(part.buffer(0.02))
+    assert left.area < 0.6 and left.buffer(-0.1).is_empty
+
+
+def test_groove_and_boring_know_what_was_done_before():
+    groove = TURNING[3]
+    far = J.compute(shaft(), LATHE, [{**groove, "z0": -43, "z1": -40}], CUTTERS)["ops"]["4"]
+    assert "kanal yok" in far["error"]
+    first = lambda ops: min(m[1] for m in J.compute(shaft(), LATHE, ops, CUTTERS)["ops"]["4"]["moves"] if m[0] == 0)
+    assert first([groove]) > 27.5 and first([TURNING[1], TURNING[2], groove]) < 21  # bar stock: no rapid into it
+    bore = {k: v for k, v in TURNING[5].items() if k != "pilot"}
+    assert "ön delik" in J.compute(shaft(), LATHE, [bore], CUTTERS)["ops"]["6"]["error"]
+    given, found = (J.compute(shaft(), LATHE, [TURNING[4], q], CUTTERS)["ops"]["6"] for q in (TURNING[5], bore))
+    assert given["moves"] == found["moves"]
+
+
+def test_thread_passes():
+    r = J.compute(shaft(), LATHE, [{"id": "a", "k": "thread", "tool": "th", "d": 30, "pitch": 1.5, "z1": 0, "z0": -20, "s": 800}], CUTTERS)["ops"]["a"]
+    P = [m for m in r["moves"] if m[0] == "thread"]
+    assert P[-1][1] == pytest.approx(15 - 0.6134 * 1.5, abs=1e-3) and all(m[3] == -20 and m[4] == 1.5 for m in P)
+    d = -np.diff([m[1] for m in P])
+    assert (np.diff(d[:-1]) < 1e-3).all()  # each pass no deeper than the one before
+
+
+# ---------- programs ----------
+
+def read(text, turn=False):
+    """A small control: the way points of a program in Fanuc, Siemens or Heidenhain style, straight moves and arcs only."""
+    at, g, out, cc = [0.0, 0.0, 0.0], None, [], None
+    for s in text.splitlines():
+        s = re.sub(r"\(.*?\)|;.*", "", s)
+        s = re.sub(r"^\d+ ", "", s).strip()
+        if re.search(r"G28|G53|CYC|T\d|BLK|Q2|M99|PGM|TOOL", s) or not s:
+            continue
+        w = {k: float(v) for k, v in re.findall(r"(?<![A-Z])([XYZIJK])([+-]?(?:\d+\.?\d*|\.\d+))", s)}
+        if s.startswith("CC"):
+            cc = (w["X"], w["Y"])
+            continue
+        if s.startswith("CP"):
+            a = math.radians(float(re.search(r"IPA([+-][\d.]+)", s)[1]))
+            x, y = at[0] - cc[0], at[1] - cc[1]
+            to = [cc[0] + x * math.cos(a) - y * math.sin(a), cc[1] + x * math.sin(a) + y * math.cos(a), at[2] + float(re.search(r"IZ([+-][\d.]+)", s)[1])]
+            out.append((3 if a > 0 else 2, *to, *cc))
+            at = to
+            continue
+        m = re.findall(r"G0*([0123])(?!\d)", s)
+        g = int(m[-1]) if m else g
+        if re.match(r"L ", s):
+            g = 0 if "FMAX" in s else 1
+        if re.match(r"C ", s):
+            g = 3 if "DR+" in s else 2
+        to = [w.get("X", at[0] * (2 if turn else 1)) / (2 if turn else 1), w.get("Y", at[1]), w.get("Z", at[2])]
+        if not any(k in w for k in "XYZ"):
+            continue
+        if g in (2, 3):
+            c = cc if s[0] == "C" else (at[0] + w["I"], at[2] + w["K"]) if turn else (at[0] + w["I"], at[1] + w["J"])
+            assert math.dist(c, (at[0], at[2]) if turn else at[:2]) == pytest.approx(math.dist(c, (to[0], to[2]) if turn else to[:2]), abs=4e-3)
+            out.append((g, *to, *c))
+        elif to != at:
+            out.append((g, *to))
+        at = to
+    return out
+
+
+@pytest.mark.parametrize("post", ["fanuc", "mazak", "siemens", "heidenhain", "iso", "linuxcnc", "grbl"])
+def test_programs_say_what_the_paths_say(post):
+    ops = [op("a", "face", "f50", ap=2, ae=35), op("b", "pocket", "e10", refs=floor(), ap=3, ae=4, allow=0.3), op("d", "contour", "e10", ap=5, below=0.5)]
+    r = J.compute(PART, MILL, ops, TOOLS)["ops"]
+    f = J.program(PART, {"tools": TOOLS, "post": post}, [{**MILL, "ops": ops}])["files"]
+    assert len(f) == 1 and f[0]["text"].isascii()
+    got = [m for m in read(f[0]["text"]) if m[0]]
+    want = [m for o in ops for m in r[o["id"]]["moves"] if m[0]]
+    assert len(got) == len(want)
+    for a, b in zip(got, want):
+        assert a[0] == b[0] and a[1:4] == pytest.approx(b[1:4], abs=3e-3)
+        assert b[0] == 1 or a[4:6] == pytest.approx(b[4:6], abs=3e-3)
+
+
+@pytest.mark.parametrize("post", ["fanuc", "mazak", "siemens", "linuxcnc"])
+def test_turning_programs(post):
+    r = J.compute(shaft(), LATHE, TURNING[:4], CUTTERS)["ops"]
+    t = J.program(shaft(), {"tools": CUTTERS, "post": post}, [{**LATHE, "ops": TURNING[:4]}])["files"][0]["text"]
+    got, want = [m for m in read(t, True) if m[0]], [m for o in TURNING[:4] for m in r[o["id"]]["moves"] if m[0]]
+    assert len(got) == len(want)
+    for a, b in zip(got, want):
+        assert (a[0], a[1], a[3]) == (b[0], pytest.approx(b[1], abs=2e-3), pytest.approx(b[3], abs=2e-3))
+
+
+def test_hole_cycles():
+    hole = feature("hole")[0]["refs"]
+    want = {"fanuc": (r"G98 G83 X\S+ Y\S+ Z\S+ R2\. Q4\. F600\.", "M29 S500"), "siemens": (r"MCALL CYCLE83\(11,0,2,", r"CYCLE84\(.*,3,,1,0,500,500\)"), "heidenhain": ("CYCL DEF 200 DRILLING", r"Q239=\+1 ")}
+    for post, pats in want.items():
+        t = J.program(PART, {"tools": TOOLS, "post": post}, [{**MILL, "ops": [op("a", "drill", "d8", cycle="peck", q=4, refs=hole), op("b", "drill", "tap", cycle="tap", refs=hole, s=500)]}])["files"][0]["text"]
+        for p in pats:
+            assert re.search(p, t), (post, p, t)
+
+
+def test_a_program_is_refused_while_an_operation_fails():
+    with pytest.raises(ValueError, match="sığmıyor"):
+        J.program(PART, {"tools": TOOLS, "post": "fanuc"}, [{**MILL, "ops": [op("a", "pocket", "f50", refs=floor(), ap=2, ae=20)]}])
+    with pytest.raises(ValueError, match="Tornalama"):
+        J.program(shaft(), {"tools": CUTTERS, "post": "heidenhain"}, [{**LATHE, "ops": TURNING[:1]}])

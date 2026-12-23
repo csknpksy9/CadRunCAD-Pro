@@ -31,7 +31,7 @@ function edgeDir(p) {
   return best;
 }
 
-const open = (kind) => () => setState({ mode: "2d", dialog: "symbol", symKind: kind, symId: null });
+const open = (kind) => () => setState({ mode: "2d", dialog: "symbol", symKind: kind, symId: null, sym3d: null });
 register("TOLERANCE", open("fcf"), { alias: ["TOL", "FCF", "GDT", "GEOTOL"] });
 register("DATUM", open("datum"), { alias: ["REFERANS"] });
 register("ROUGHNESS", open("surface"), { alias: ["SURFACE", "PURUZLULUK", "YUZEY"] });
@@ -44,7 +44,7 @@ register("SYMEDIT", function* () {
   if (ids.length !== 1 || byId(ids[0])?.type !== "sym") { const r = yield { kind: "entity", msg: "Düzenlenecek sembolü seçin" }; ids = r.type === "entity" ? [r.id] : []; }
   const e = byId(ids[0]);
   if (e?.type === "sym" && !FORMS[e.kind]) return log("Bu görünüş etiketi komutuyla birlikte oluşturulur", "warn");
-  if (e?.type === "sym") setState({ dialog: "symbol", symKind: e.kind, symId: e.id });
+  if (e?.type === "sym") setState({ dialog: "symbol", symKind: e.kind, symId: e.id, sym3d: null });
 }, { alias: ["SEMBOLDUZENLE"] });
 
 // Started by the symbol dialog with the filled fields in runtime.symDraft.

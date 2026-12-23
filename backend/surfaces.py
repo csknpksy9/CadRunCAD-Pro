@@ -10,10 +10,11 @@ from OCP.BRepOffset import BRepOffset_MakeOffset, BRepOffset_Skin
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeFilling, BRepOffsetAPI_MakePipeShell, BRepOffsetAPI_ThruSections
 from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol
 from OCP.GeomAbs import GeomAbs_C0, GeomAbs_G1, GeomAbs_Intersection
+from OCP.TopAbs import TopAbs_FORWARD
 from OCP.gp import gp_Vec
 
 import features
-from kernel import Body, boolean, carry, find_edge, find_face, listed, middle, solid
+from kernel import Body, boolean, carry, face_normal, find_edge, find_face, listed, middle, solid
 
 NEAR = 1e-5
 
@@ -407,9 +408,14 @@ def tool_shape(st, p, body):
         bid, f = find_face(st.bodies, t)
         if is_sheet(st.bodies[bid]):
             return bid, st.bodies[bid].shape
-    fr, bb = st.frame(t), body.cq().BoundingBox()
+    return None, wide_plane(st.frame(t), body)
+
+
+def wide_plane(fr, body):
+    """A flat face, larger than the body, in a plane."""
+    bb = body.cq().BoundingBox()
     R = bb.DiagonalLength + (bb.center - fr.o).Length + 1
-    return None, cq.Face.makePlane(4 * R, 4 * R, fr.o, fr.n).wrapped
+    return cq.Face.makePlane(4 * R, 4 * R, fr.o, fr.n).wrapped
 
 
 def make_trim(st, fid, p):
@@ -510,3 +516,128 @@ def make_thicken(st, fid, p):
             st.gone[bid] = fid
         return
     st.apply(fid, new, p["op"])
+
+
+# ---------- sheets along edges, middle sheets, exchanged faces ----------
+
+def make_ruled(st, fid, p):
+    """A strip from each edge: straight on from its face, square to it, or in a direction. On a sheet it can lengthen it."""
+    d, kind = features.num(p, "d", 10), p.get("kind", "on")
+    if abs(d) < 1e-6:
+        raise ValueError("Mesafe sıfır olamaz")
+    lean = math.radians(features.num(p, "angle"))
+    way = st.axis(p["dir"])[1].normalized() if kind == "dir" and p.get("dir") else None
+    if kind == "dir" and way is None:
+        raise ValueError("Yön seçilmemiş")
+    refs = p.get("refs") or []
+    if not refs:
+        raise ValueError("Kenar seçilmemiş")
+    made, extra, owners = [], [], set()
+    for i, r in enumerate(refs):
+        bid, e = find_edge(st.bodies, r)
+        body = st.bodies[bid]
+        owners.add(bid)
+        sides = [f for f, _ in body.faces() if any(e.IsSame(q) for q in features.edges_of_face(f))]
+        name = (r.get("e") or [""])[0]
+        face = cq.Face(next((f for f in sides if name in body.names_of(f)), sides[0]))
+        if p.get("other") and len(sides) > 1:
+            face = cq.Face(next(f for f in sides if not f.IsSame(face.wrapped)))
+        E = cq.Edge(e.Oriented(TopAbs_FORWARD))
+        n = 1 if E.geomType() == "LINE" and face.geomType() == "PLANE" or E.geomType() == "LINE" and way is not None else 32
+        P, Q = [], []
+        for k in range(n + 1):
+            m = E.positionAt(k / n)
+            u, nrm = E.tangentAt(k / n).normalized(), face.normalAt(m)
+            w = nrm.cross(u).normalized()
+            if k == 0:  # out of the face
+                eps = 1e-3 * max(1.0, E.Length() / 100)
+                t = E.positionAt(0.5)
+                h = face.normalAt(t).cross(E.tangentAt(0.5)).normalized()
+                out = -1 if face.distance(cq.Vertex.makeVertex(*(t + h * eps).toTuple())) < face.distance(cq.Vertex.makeVertex(*(t - h * eps).toTuple())) else 1
+            w = w * out
+            g = way if way is not None else nrm if kind == "up" else w
+            if lean and way is None:
+                a, b = (nrm, w) if kind == "up" else (w, nrm)
+                g = a * math.cos(lean) + b * math.sin(lean)
+            elif lean:
+                side = w - way * w.dot(way)
+                g = way * math.cos(lean) + (side.normalized() if side.Length > 1e-6 else side) * math.sin(lean)
+            P.append(m)
+            Q.append(m + g * d)
+        if n == 1:
+            far = cq.Edge.makeLine(*Q)
+        else:
+            shut = E.IsClosed()
+            far = cq.Edge.makeSpline(Q[:-1] if shut else Q, periodic=shut)
+        f = cq.Face.makeRuledSurface(E, far)
+        made.append(f.wrapped)
+        extra.append((f.wrapped, f"{fid}/{i}"))
+    if p.get("join"):
+        if len(owners) != 1 or not is_sheet(st.bodies[next(iter(owners))]):
+            raise ValueError("Uzatma yalnızca bir yüzey gövdesinin kenarlarında birleştirilir")
+        bid = next(iter(owners))
+        body = st.bodies[bid]
+        s, shape = sewn([body.shape, *made], 1e-3)
+        if len(cq.Shape.cast(shape).Shells()) != 1:
+            raise ValueError("Uzatılan parça yüzeye dikilemedi")
+        st.bodies[bid] = carry(History(s), [body], shape, fid, [(s.Modified(f) if s.IsModified(f) else f, n) for f, n in extra])
+        st.gone[fid] = bid
+        return
+    s, shape = sewn(made, 1e-3) if len(made) > 1 else (None, made[0])
+    st.put(fid, carry(History(s), [], shape, fid, [(s.Modified(f) if s.IsModified(f) else f, n) for f, n in extra]) if s else Body(shape, {1: (extra[0][1],)}, fid))
+
+
+def make_midsurf(st, fid, p):
+    """The sheet halfway through a thin part, from the faces of one of its sides."""
+    from evaluate import behind
+    found = [find_face(st.bodies, r) for r in p.get("refs") or []]
+    if not found:
+        raise ValueError("Parçanın bir yanındaki yüzleri seçin")
+    if len({b for b, _ in found}) > 1:
+        raise ValueError("Yüzler aynı gövdede olmalı")
+    bid, t = found[0][0], features.num(p, "t")
+    if t <= 0:
+        T = [behind(st.bodies[bid], f) for _, f in found]
+        t = sorted(T)[len(T) // 2]
+        if max(T) - min(T) > 0.02 * t:
+            st.errors.append({"id": fid, "message": f"Et kalınlığı her yerde aynı değil ({min(T):.4g} ile {max(T):.4g} mm); {t:.4g} mm alındı", "warn": True})
+    make_offsurf(st, fid, {"refs": p["refs"], "d": t / 2, "flip": 1})
+    st.bars.pop(fid, None)
+    if p.get("hide", 1):
+        st.bodies.pop(bid, None)
+
+
+def make_replace(st, fid, p):
+    """A flat face of a solid goes on, or back, to a sheet or another face."""
+    if not p.get("face") or not p.get("to"):
+        raise ValueError("Değişecek yüzü ve yerine geçecek yüzeyi seçin")
+    bid, face = find_face(st.bodies, p["face"])
+    body = st.bodies[bid]
+    n = face_normal(face)
+    if n is None or not body.cq().Solids():
+        raise ValueError("Değişecek yüz, katının düz bir yüzü olmalı")
+    n = n[0]
+    other, tool = tool_shape(st, {"tool": p["to"]}, body)
+    if other == bid:
+        raise ValueError("Yüz kendi gövdesiyle değiştirilemez")
+    t = cq.Shape.cast(tool)
+    R = body.cq().BoundingBox().DiagonalLength + max(v.Center().sub(cq.Face(face).Center()).Length for v in t.Vertices()) if other else 2 * body.cq().BoundingBox().DiagonalLength
+    b = BRepPrimAPI_MakePrism(face, gp_Vec(*(n * R).toTuple()))
+    long = boolean("add", body, [carry(b, [], solid(b.Shape()), fid, [])], fid)
+    cut = BRepAlgoAPI_Splitter()
+    cut.SetArguments(listed([long.shape]))
+    cut.SetTools(listed([tool]))
+    cut.Build()
+    parts = cq.Shape.cast(cut.Shape()).Solids() if cut.IsDone() else []
+    if len(parts) < 2:
+        raise ValueError("Yeni yüzey, yüzün uzantısını boydan boya geçmiyor; yüzeyi büyütün")
+    far = max((v.Center().dot(n) for q in parts for v in q.Vertices()))
+    low = [q for q in parts if max(v.Center().dot(n) for v in q.Vertices()) < far - 1e-6]
+    if not low:
+        raise ValueError("Yüz bu yüzeye kadar uzatılamadı")
+    whole = carry(cut, [long], cut.Shape(), fid)
+    one = max(low, key=lambda q: q.Volume())
+    st.bodies[bid] = Body(one.wrapped, _nearest_names(Body(one.wrapped), whole), fid)
+    st.gone[fid] = bid
+    if p.get("hide", 1) and other:
+        st.bodies.pop(other, None)

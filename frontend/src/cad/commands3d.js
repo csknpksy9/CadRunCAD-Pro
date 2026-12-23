@@ -6,6 +6,7 @@ import { profilesFrom } from "./modify";
 import { SOLID, isSolid } from "./featuredefs";
 import { isComp, moveComp } from "./placing";
 import { motion } from "./mates";
+import { isMesh, moveMesh } from "./meshes";
 
 const POS = [["x", "X", 0], ["y", "Y", 0], ["z", "Z", 0], ["rx", "Döndür X°", 0], ["ry", "Döndür Y°", 0], ["rz", "Döndür Z°", 0]];
 export const FEATURES = {
@@ -22,7 +23,7 @@ export const FEATURES = {
   hole: { label: "Delik", params: [["d", "Çap", 10], ["depth", "Derinlik (0=boydan boya)", 0], ["x", "X", 0], ["y", "Y", 0], ["z", "Z", 0], ["nx", "Normal X", 0], ["ny", "Normal Y", 0], ["nz", "Normal Z", 1]], modifier: true },
   shell: { label: "Kabuk", params: [["t", "Et kalınlığı", 2], ["faces", "Açık yüz (>Z, <Z, >X...)", ">Z"]], modifier: true },
   boolean: { label: "Boolean", params: [["op", "İşlem (union/subtract/intersect)", "union"]], modifier: true },
-  move: { label: "Taşı/Döndür", params: POS, modifier: true },
+  move: { label: "Taşı/Döndür", params: [...POS, ["copy", "Kopyası taşınsın (0/1)", 0]], modifier: true },
   mirror: { label: "Ayna", params: [["plane", "Düzlem (XY/YZ/XZ)", "YZ"], ["x", "Orijin X", 0], ["y", "Orijin Y", 0], ["z", "Orijin Z", 0]], modifier: true },
   pattern: { label: "Desen", params: [["kind", "Tür (linear/polar)", "linear"], ["count", "Adet", 3], ["dx", "ΔX", 60], ["dy", "ΔY", 0], ["dz", "ΔZ", 0], ["cx", "Merkez X", 0], ["cy", "Merkez Y", 0], ["angle", "Toplam açı°", 360]], modifier: true },
   imported: { label: "İçe aktarılan", params: [] },
@@ -159,7 +160,9 @@ register("MOVE3D", function* () {
   const b = yield { kind: "point3d", msg: "İkinci nokta (x,y,z yazabilirsiniz)" };
   clearHl();
   if (b.type !== "point3d") return;
-  if (isComp(target)) return moveComp(target, motion([0, 0, 0], [0, 0, 0], [0, 1, 2].map((i) => b.p[i] - pa[i])));
+  const by = [0, 1, 2].map((i) => b.p[i] - pa[i]);
+  if (isComp(target)) return moveComp(target, motion([0, 0, 0], [0, 0, 0], by));
+  if (isMesh(target)) return moveMesh(target, (p) => p.map((v, i) => v + by[i]));
   addFeature("move", { target, x: b.p[0] - pa[0], y: b.p[1] - pa[1], z: b.p[2] - pa[2], rx: 0, ry: 0, rz: 0 });
 }, { alias: ["3DMOVE", "TASI3B"], mode: "3d" });
 
@@ -172,6 +175,7 @@ register("ROTATE3D", function* () {
   const a = yield* num("Açı°", 90);
   if (a == null) return;
   if (isComp(target)) { const q = getState().bodies.find((x) => x.id === target).bbox, w = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }[k].map((v) => (v * a * Math.PI) / 180); return moveComp(target, motion(w, [0, 1, 2].map((i) => (q[i] + q[i + 3]) / 2))); }
+  if (isMesh(target)) { const i = "xyz".indexOf(k), u = (i + 1) % 3, v = (i + 2) % 3, c = Math.cos((a * Math.PI) / 180), s = Math.sin((a * Math.PI) / 180); return moveMesh(target, (p) => { const q = [...p]; q[u] = p[u] * c - p[v] * s; q[v] = p[u] * s + p[v] * c; return q; }); }
   addFeature("move", { target, x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, ["r" + k]: a });
 }, { alias: ["3DROTATE", "DONDUR3B"], mode: "3d" });
 
@@ -182,31 +186,3 @@ register("MIRROR3D", function* () {
   const p = yield { kind: "number", msg: "Düzlem [XY / YZ / XZ] <YZ>", options: [{ key: "XY", label: "XY" }, { key: "YZ", label: "YZ" }, { key: "XZ", label: "XZ" }] };
   addFeature("mirror", { target, plane: p.type === "keyword" ? p.key : "YZ", x: 0, y: 0, z: 0 });
 }, { alias: ["3DMIRROR", "AYNA3B"], mode: "3d" });
-
-register("MASSPROP", function* () {
-  const id = yield* body("Gövdeyi seçin");
-  clearHl();
-  const b = getState().bodies.find((x) => x.id === id);
-  if (!b) return;
-  const [x0, y0, z0, x1, y1, z1] = b.bbox;
-  log(`${b.name}: Hacim = ${fmt(b.volume, 2)} mm³, Yüzey alanı = ${fmt(b.area, 2)} mm², Sınır kutusu = ${fmt(x1 - x0, 2)} × ${fmt(y1 - y0, 2)} × ${fmt(z1 - z0, 2)}`, "result");
-}, { alias: ["MP", "OZELLIK3B"], mode: "3d" });
-
-// A closed triangle mesh becomes a real solid, so that it can be cut, drilled and joined
-register("MESHTOSOLID", function* () {
-  const all = getState().doc.features.filter((f) => f.type === "mesh" && !f.suppressed), sel = all.find((f) => f.id === getState().selectedFeature);
-  if (!all.length) return log("Modelde mesh yok", "warn");
-  let f = sel || (all.length === 1 ? all[0] : null);
-  if (!f) { const id = yield* body("Katıya çevrilecek mesh'i seçin"); clearHl(); f = all.find((x) => x.id === id); }
-  if (!f) return log("Seçilen gövde mesh değil", "warn");
-  toSolid(f);
-}, { alias: ["MESHSOLID", "KATIYACEVIR"], mode: "3d" });
-async function toSolid(f) {
-  const { default: axios } = await import("axios"), { API } = await import("./io");
-  log(`${f.name} katıya çevriliyor...`); setState({ building: true });
-  try {
-    const { brep } = (await axios.post(`${API}/cad/solidify`, { positions: f.params.positions })).data;
-    setFeatures((l) => l.map((x) => (x.id === f.id ? { ...x, type: "imported", params: { brep, format: f.params.format } } : x)));
-    log(`${f.name} artık katı: kesilebilir, delinebilir, birleştirilebilir`, "result");
-  } catch (e) { log(`${f.name}: ${e.response?.data?.detail || e.message}`, "err"); } finally { setState({ building: false }); }
-}

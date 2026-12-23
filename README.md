@@ -1,6 +1,6 @@
 # OpenCAD Pro
 
-Tarayıcıda çalışan, açık kaynaklı 2B çizim ve 3B katı modelleme programı. Aynı program masaüstünde de çalışır. Hedef, analiz (CAE) ve CAM bölümlerini eklemek. Analiz ve CAM henüz yoktur.
+Tarayıcıda çalışan, açık kaynaklı 2B çizim ve 3B katı modelleme programı. Aynı program masaüstünde de çalışır. Parça ve montajlarda dayanım, titreşim, burkulma ve ısı analizi yapar. CAM bölümü freze ve torna için takım yolu, simülasyon ve G-kodu üretir (Fanuc, Siemens, Mazak EIA/ISO, Heidenhain ve diğerleri).
 
 ## Kurulum
 
@@ -14,6 +14,8 @@ cd backend && ../.venv/bin/uvicorn server:app --port 8001
 ```
 
 SolidWorks, CATIA ve NX dosyalarını açmak için ek olarak Rust 1.89 veya sonrasıyla `sh backend/cadmpeg.sh` çalıştırın (15-30 dakika sürer). Windows kurulumunda bu parça hazırdır.
+
+Linux'ta analiz ağı için ek olarak `libglu1-mesa libxft2 libxcursor1 libxinerama1` paketleri gerekir.
 
 Ardından http://localhost:8001 adresini açın.
 
@@ -47,6 +49,18 @@ Başka programların dosyaları üreticilerin yayımlamadığı biçimlerdir; [c
 - Montajın parçaları ayrı dosyalardaysa montajla birlikte seçilmeli ya da hepsi bir ZIP'e konmalıdır.
 - Açılmayanlar: CATIA çizimleri (CATDrawing), SolidWorks çizimi (SLDDRW), eski NX biçimleri. Bunlar STEP, DWG ya da DXF olarak alınmalıdır.
 
+## Analiz
+
+**Simülasyon** sekmesi 3B parçayı veya montajı sonlu elemanlarla (on düğümlü dörtyüzlü) çözer:
+
+- Statik dayanım: yer değiştirme, gerilme, emniyet katsayısı, mesnet tepkileri, montajda yapışık veya sürtünmesiz temas
+- Doğal frekans, titreşen yük, burkulma, yorulma, kalıcı ve zamana bağlı ısı, ısıl gerilme
+- Sonuçta renkli görünüm, şekil büyütme, canlandırma, kesit, değer okuma ve HTML rapor
+
+**Analiz Hazırlığı** sekmesi geometriyi denetler, küçük delik ve kavisleri ayıklar, yük bölgesi için yüzleri böler.
+
+Sınırlar: hesap doğrusaldır; plastik şekil değiştirme, büyük yer değiştirme, sürtünme, çarpma, kabuk ve kiriş elemanları yoktur. Hazır malzeme değerleri tipik değerlerdir; kendi malzemenizin değerlerini girin. Sonuçlar elle hesaplanabilen örneklerle doğrulanır (`backend/tests/test_simulate.py`), ama tasarım onayının yerini tutmaz.
+
 ## İsteğe bağlı bulut kaydı
 
 Program bu ayarlar olmadan da çalışır; çizimler tarayıcıda saklanır ve `.ocad` olarak indirilir. Google ile giriş ve bulut projeleri için `backend/.env` dosyasına şunlar yazılır:
@@ -68,7 +82,8 @@ cd backend && ../.venv/bin/python -m pytest     # sunucu 8001 portunda açıkken
 ## Klasörler
 
 - `frontend/src/cad`: çizim çekirdeği, komutlar, dosya okuma ve yazma
-- `backend`: OpenCASCADE ile katı model, STEP/IGES/DXF okuma, 3B modelden 2B görünüş ve kesit çıkarma
+- `backend`: OpenCASCADE ile katı model, STEP/IGES/DXF okuma, 3B modelden 2B görünüş ve kesit çıkarma, analiz (`simulate.py`, `fem.py`, `meshing.py`)
+- `backend/cam`: takım yolları (freze, torna) ve kumandaların G-kodu çıktısı
 - `dwg`: DWG dosyalarını DXF'e ve geri çeviren Rust kodu, derlenmişi `frontend/public/dwg` içinde
 - `desktop`: masaüstü penceresi, kurulum dosyası ve paket denemesi
 - `backend/native`: dondurulmuş, ayrı C++/Qt denemesi
@@ -86,4 +101,7 @@ Programla birlikte gelen başkalarına ait parçalar kendi lisanslarıyla dağı
 | [cadmpeg](https://crates.io/crates/cadmpeg) | SolidWorks, CATIA, NX dosyalarını okuma (ayrı program olarak) | Apache-2.0 |
 | [ezdxf](https://github.com/mozman/ezdxf) | DXF okuma ve yazma, tarama desenleri | MIT |
 | [pdfminer.six](https://github.com/pdfminer/pdfminer.six) | PDF okuma | MIT |
+| [Shapely](https://github.com/shapely/shapely) (GEOS ile) | CAM: düzlemde ofset ve birleştirme | BSD-3-Clause (GEOS: LGPL-2.1) |
+| [Gmsh](https://gmsh.info) | analiz ağı | GPL-2.0 veya sonrası |
+| [PyAMG](https://github.com/pyamg/pyamg) | analiz denklemlerinin çözümü | MIT |
 | [Liberation](https://github.com/liberationfonts/liberation-fonts) yazı tipleri | metin stilleri | SIL OFL 1.1 |
