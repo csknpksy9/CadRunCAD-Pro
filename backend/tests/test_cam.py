@@ -1,6 +1,8 @@
 """Tool paths: the stock is cut with them on a grid and compared with the part; programs are read back and compared with the paths."""
+import base64
 import math
 import re
+import struct
 
 import numpy as np
 import pytest
@@ -9,7 +11,7 @@ from cam_check import Block
 from test_parametric import F, circle, rect, sketch
 
 import cam.job as J
-from cam import post
+from cam import pbq, post
 from cam.path import arc_points
 from cam.turn import Turn
 
@@ -425,3 +427,45 @@ def test_mazatrol_list():
     grv = next(i for i, s in enumerate(rows) if s[1:3] == ["GRV", "OUT"])
     assert rows[grv + 2][1:5] == ["40.", "35.", "34.", "35."]
     assert any(s[1:3] == ["BAR", "IN"] for s in rows) and "NOTLAR" in t
+
+
+# ---------- program files of the Mazatrol Smooth Ez ----------
+
+PBQ = {"tools": CUTTERS, "post": "pbq", "mach": {"mazmat": "celik", "tmax": 2500}}
+
+
+def test_mazatrol_file():
+    ops = [{**o, "name": o["k"]} for o in TURNING]
+    q = J.program(shaft(), PBQ, [{**LATHE, "ops": ops}])
+    f, data = q["files"][0], base64.b64decode(q["files"][0]["data"])
+    assert f["name"].endswith(".PBQ") and (len(data) - 52) % 100 == 0 and struct.unpack_from("<i", data, 160)[0] == len(data) - 252
+    rows = [s.split() for s in f["text"].splitlines()]
+    assert rows[1] == ["0", "CELIK", "55.", "0.", "80.", "2500.", "2."]
+    assert [s[1] for s in rows if len(s) > 1 and s[0].isdigit() and s[1] in ("KNR", "CBK", "T.KNL", "T.MKP", "SON")] == ["KNR", "CBK", "T.KNL", "T.MKP", "CBK", "SON"]
+    bar = next(i for i, s in enumerate(rows) if s[1:3] == ["CBK", "DIS"])
+    assert rows[bar] == ["2", "CBK", "DIS", "55.", "0.", "0.8", "0.4"]
+    assert rows[bar + 2][:7] == ["R1", "GNL", "DIS", "1.", "A", "1", "0"] and rows[bar + 2][-3:] == ["200.", "0.25", "8"]
+    assert rows[bar + 3][:3] == ["F2", "GNL", "DIS"] and rows[bar + 3][-5:] == ["0.", "0.", "250.", "0.1", "8"]
+    assert rows[bar + 5:bar + 9] == [["1", "HAT", "C", "1.", "♦", "♦", "30.", "22."], ["2", "HAT", "♦", "♦", "40.", "55."], ["3", "KNK", "40.", "55.", "50.", "60."], ["4", "HAT", "♦", "♦", "50.", "80."]]
+    grv = next(i for i, s in enumerate(rows) if s[1:3] == ["T.KNL", "DIS"])
+    assert rows[grv][3:] == ["2", "1", "3.", "5.", "0."] and rows[grv + 4] == ["1", "40.", "35.", "34.", "35."]
+    assert any("tezgahta denenmedi" in n for n in q["notes"])
+
+
+def test_mazatrol_file_says_what_it_cannot_write():
+    face = {**TURNING[0], "name": "Alın"}
+    with pytest.raises(ValueError, match="kumandadaki adını"):
+        J.program(shaft(), {**PBQ, "mach": {}}, [{**LATHE, "ops": [face]}])
+    with pytest.raises(ValueError, match="Diş: .*henüz görmedik"):
+        J.program(shaft(), PBQ, [{**LATHE, "ops": [face, {"id": "9", "k": "thread", "name": "Diş", "tool": "th", "d": 50, "pitch": 1.5, "z0": -78, "z1": -62, "s": 500}]}])
+    with pytest.raises(ValueError, match="torna"):
+        J.program(PART, {**PBQ, "tools": TOOLS}, [{**MILL, "ops": [{"id": "1", "k": "face", "tool": "f50", "ap": 1, "ae": 30, "s": 3000, "f": 500}]}])
+    for bad in (b"", b"PK" * 500, pbq.assemble([pbq.rec_mat("X", 1, 0, 1, 1, 0), pbq.rec_mat2(1)])[:-100] + bytes(300)):
+        with pytest.raises(ValueError):
+            pbq.read(bad)
+
+
+def test_arcs_become_short_tapers():
+    pts = [(0.0, 5.0), *pbq.bent(((0.0, 5.0), (5.0, 5.0), (5.0, 10.0)), 0.01)]  # a radius of 5
+    assert pts[-1] == (5.0, 10.0) and len(pts) < 16 and all(math.dist(p, (5, 5)) == pytest.approx(5) for p in pts)
+    assert all(5 - math.dist(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), (5, 5)) <= 0.0101 for a, b in zip(pts, pts[1:]))

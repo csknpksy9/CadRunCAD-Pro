@@ -288,6 +288,8 @@ export async function importFile(file, open = false, beside = []) {
       setState({ mode: "2d", zoomFit2d: Date.now() });
       log(`${file.name} ${open ? "açıldı" : "eklendi"}: ${entities.length} nesne, ${layers.length} katman`, "result");
       if (notes.length) log(`Aktarılamayan: ${notes.join(", ")}`, "warn");
+    } else if (kind === "nc") {
+      await (await import("./commandsCam")).showProgram(file);
     } else if (kind === "image") {
       runtime.imageDraft = await readImage(file);
       setState({ mode: "2d" });

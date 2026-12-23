@@ -2,9 +2,10 @@
 
 Milling: Fanuc, Mazak (EIA/ISO), Siemens Sinumerik, Heidenhain (Klartext), general ISO, LinuxCNC, GRBL. Turning: all but Heidenhain
 and GRBL. Written after the programming manuals, not tried on a machine: the first run of a program belongs in the air."""
+import base64
 import math
 
-from . import mazatrol
+from . import mazatrol, pbq
 from .path import arc_length, lathe
 
 FLAT = str.maketrans("çğıöşüÇĞİÖŞÜâîûÂÎÛØ×,", "cgiosuCGIOSUaiuAIUDX.")
@@ -754,6 +755,12 @@ POSTS = {"iso": ISO, "fanuc": Fanuc, "mazak": Mazak, "siemens": Siemens, "heiden
 def write(cam, parts):
     """[(setup, computed paths, [(tilted setup, its paths, its plane)])] → {files: [{name, text}], notes}"""
     k, files, notes = cam.get("post") or "fanuc", [], []
+    if k == "pbq":
+        for s, r, _ in parts:
+            data, more = pbq.write(cam, s, r, r["job"])
+            files.append({"name": f"{word(f'{(cam.get("prog") or {}).get("name") or "OPENCAD"} {s.get("name") or ""}', 28)}.PBQ", "text": pbq.read(data)[0], "data": base64.b64encode(data).decode()})
+            notes += [q for q in more if q not in notes]
+        return {"files": files, "notes": notes}
     if k == "mazatrol":
         for s, r, _ in parts:
             t, more = mazatrol.write(cam, s, r, r["job"])

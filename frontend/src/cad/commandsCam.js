@@ -2,7 +2,7 @@
 import axios from "axios";
 import { register as add, run } from "./engine";
 import { getState, setState, commit, log, subscribe } from "./store";
-import { API, download } from "./io";
+import { API, download, pickFile } from "./io";
 import { payload } from "./solid";
 import { number, pick } from "./commandsSketch";
 import { Crib, OPS, autoValues, camOf, featureText, mapSetup, newCam, newOp, newSetup, newTilt, opName, plan, postName, putTilt, ready, suits, toolName } from "./cam";
@@ -221,7 +221,18 @@ export async function program() {
     setState({ camCode: { ...data, post: c.post } });
   } catch (e) { setState({ camCode: { error: why(e), post: c.post } }); }
 }
-export const savePart = (f) => download(f.text, f.name, "text/plain");
+export const savePart = (f) => (f.data ? download(Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0)), f.name) : download(f.text, f.name, "text/plain"));
+// A program saved at a Mazatrol control, shown with the units and columns of its screen
+export async function showProgram(file) {
+  const fd = new FormData(); fd.append("file", file);
+  const { data } = await axios.post(`${API}/cam/mazatrol`, fd);
+  setState({ dialog: "camcode", camCode: { shown: file.name, files: [{ name: file.name.replace(/\.[^.]+$/, "") + ".txt", text: data.text }], notes: data.notes } });
+}
+register("CAMREAD", async () => {
+  const f = await pickFile(".pbq,.PBQ");
+  if (!f) return;
+  try { await showProgram(f); } catch (e) { log(`${f.name} okunamadı: ${why(e)}`, "err"); }
+}, { alias: ["MAZATROL", "PBQ"] });
 register("CAMTOOLS", () => setState({ dialog: "camtools" }), { alias: ["TAKIMLISTESI", "TOOLCRIB"] });
 register("CAMMACHINE", () => { if (!doc().cam) setCam((c) => c); setState({ dialog: "cammachine" }); }, { alias: ["TEZGAH", "DEFINEMACHINE"] });
 register("CAMSHEET", async () => {

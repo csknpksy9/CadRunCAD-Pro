@@ -1,5 +1,5 @@
-"""A turning setup as a list of Mazatrol units, to be typed in at the control. Not a file that a Mazak can load: the binary
-format has not been published. The columns follow a printed Mazatrol turning program (MAT, BAR, GRV, MDR units).
+"""A turning setup as a list of Mazatrol units, to be typed in at the control. The file of the control is written in pbq.py.
+The columns follow a printed Mazatrol turning program (MAT, BAR, GRV, MDR units).
 X is a diameter, Z counts from the front of the part into it."""
 import math
 
@@ -39,8 +39,8 @@ def outline(g, s, z1, allow=0.0):
 
 
 def shapes(P, s, end=None):
-    """Rows of a BAR unit: {shp, scnr, spt, fpt, rad}"""
-    out, at, corner = [], P[0], None
+    """Rows of a BAR unit: {shp, scnr, spt, fpt, rad, arc: (start, centre, end) of an arc or a rounded corner}"""
+    out, at, corner, bend = [], P[0], None, None
     parts = fit(P, 0.003) if len(P) > 1 else []
     for i, q in enumerate(parts):
         a, b = at, (float(q[1][0]), float(q[1][1]))
@@ -54,28 +54,33 @@ def shapes(P, s, end=None):
         if q[0] == "a":
             r = math.dist(q[2], b)
             if level and upright and abs(dz - r) < 5e-3 and abs(dr - r) < 5e-3:
-                corner = f"R {num(r)}"
+                corner, bend = f"R {num(r)}", (a, q[2], b)
                 continue
             bulge = q[2][1] * s < (a[1] + b[1]) / 2 * s  # its middle lies in the material
-            out.append({"shp": "⌒" if bulge else "⌣", "spt": a, "fpt": b, "rad": num(r)})
+            out.append({"shp": "⌒" if bulge else "⌣", "spt": a, "fpt": b, "rad": num(r), "arc": (a, q[2], b)})
         elif abs(dz) < 1e-4:
             if i == len(parts) - 1:
                 out.append({"shp": "LIN", "spt": None, "fpt": b})
             continue  # the next line begins with it
         elif abs(dr) < 1e-4:
-            out.append({"shp": "LIN", "spt": None, "fpt": b, "scnr": corner})
+            out.append({"shp": "LIN", "spt": None, "fpt": b, "scnr": corner, "arc": bend})
         elif level and upright and abs(dz - dr) < 2e-3 and dz <= 5:
             corner = f"C {num(dz)}"
             continue
         else:
             out.append({"shp": "TPR", "spt": a, "fpt": b, "rad": num(s * math.degrees(math.atan2(dr, dz)), 3)})
-        corner = None
+        corner = bend = None
     return out
 
 
 def num(v, dec=3):
     t = f"{round(float(v), dec) + 0.0:.{dec}f}".rstrip("0")
     return t
+
+
+def speed(o, t):
+    """Cutting speed in m/min; None if it cannot be told"""
+    return int(float(o["vc"])) if o.get("vc") else int(math.pi * float(t["d"]) * float(o.get("s") or 0) / 1000) if t.get("d") else None
 
 
 class Sheet:
@@ -108,7 +113,7 @@ def write(cam, setup, r, job):
     od, hole = 2 * bx[3], float((setup.get("stock") or {}).get("hole") or 0)
     no = lambda o: tools[o["tool"]].get("n") or ""  # noqa: E731
     val = lambda o, k, d="": num(o[k]) if o.get(k) not in (None, "") else d  # noqa: E731
-    v = lambda o: str(int(float(o["vc"]))) if o.get("vc") else str(int(math.pi * float(tools[o["tool"]].get("d") or 0) * float(o.get("s") or 0) / 1000)) if tools[o["tool"]].get("d") else ""  # noqa: E731
+    v = lambda o: "" if (q := speed(o, tools[o["tool"]])) is None else str(q)  # noqa: E731
     fin = lambda k: next((o for o, _ in ops if o["k"] == k), {})  # noqa: E731
     S.rows += [f"MAZATROL PROGRAM LİSTESİ: {cam.get('prog', {}).get('name') or ''} {setup.get('name') or ''}".strip(), "Kumandada elle girilir; dosya olarak yüklenmez. X çaptır, Z parçanın alnından içeri doğru artıdır.", ""]
     rough = fin("trough")

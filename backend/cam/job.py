@@ -277,7 +277,7 @@ def program(feats, cam, setups):
     parts, main = [], {}
     for s in setups:
         r = compute(feats, s, s["ops"], cam["tools"])
-        if cam.get("post") == "mazatrol" and not r.get("error"):
+        if cam.get("post") in ("mazatrol", "pbq") and not r.get("error"):
             r["job"] = job_of(feats, s)[1]
         if r.get("error"):
             raise ValueError(f"{s.get('name')}: {r['error']}")
