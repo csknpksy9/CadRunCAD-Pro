@@ -13,14 +13,14 @@ export function arcPoints(m, a, turning, chord = 0.05) {
 }
 // The moves of an operation as straight pieces: [{ a, b, rapid, l, t (min), i (move) }]
 export function pieces(moves, op, turning) {
-  const out = [], per = turning && op.k !== "tdrill";
+  const out = [], per = turning && op.k !== "tdrill" && op.k !== "drill";
   let at = null;
   moves.forEach((m, i) => {
     if (m[0] === "comp") return;
     const arc = m[0] === 2 || m[0] === 3, P = !at ? [] : arc ? arcPoints(m, at, turning) : [m.slice(1, 4)], rapid = m[0] === 0, f = m[0] === "thread" ? m[4] : m[m.length - 1];
     for (const b of P) {
       const l = Math.hypot(b[0] - at[0], b[1] - at[1], b[2] - at[2]), r = Math.max(0.5, (Math.abs(at[0]) + Math.abs(b[0])) / 2);
-      const v = rapid ? 15000 : turning ? f * (per && op.vc ? Math.min((op.vc * 1000) / (2 * Math.PI * r), op.smax || 3000) : op.s || 1000) : f;
+      const v = rapid ? 15000 : turning && op.k !== "drill" ? f * (per && op.vc ? Math.min((op.vc * 1000) / (2 * Math.PI * r), op.smax || 3000) : op.s || 1000) : f;
       if (l > 1e-9) out.push({ a: at, b, rapid, l, t: l / Math.max(v, 1e-6), i });
       at = b;
     }
@@ -52,6 +52,17 @@ export class MillStock {
     this.clean();
   }
   clean() { this.dirty = [this.nx, this.ny, -1, -1]; }
+  // What another setup of the same clamping has left, seen from here. there: this place → the place in the other setup
+  seen(from, there) {
+    const { nx, ny, x0, y0, c, z0, z1, H } = this, n = Math.ceil((z1 - z0) / Math.max(from.c * 0.8, (z1 - z0) / 400)), solid = (x, y, z) => { const q = there(x, y, z), u = (q[0] - from.x0) / from.c, v = (q[1] - from.y0) / from.c, i = Math.floor(u), j = Math.floor(v); if (i < 0 || j < 0 || i >= from.nx - 1 || j >= from.ny - 1 || q[2] < from.z0 - 1e-6) return false; const k = i * from.ny + j, a = u - i, b = v - j, G = from.H; return q[2] < (1 - a) * ((1 - b) * G[k] + b * G[k + 1]) + a * ((1 - b) * G[k + from.ny] + b * G[k + from.ny + 1]); };
+    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
+      const k = i * ny + j, x = x0 + i * c, y = y0 + j * c, top = H[k];
+      if (top <= z0) continue;
+      H[k] = z0;
+      for (let m = 0; m <= n; m++) { let lo = top - ((top - z0) * m) / n; if (!solid(x, y, lo)) continue; if (m) { let hi = lo + (top - z0) / n; for (let b = 0; b < 6; b++) { const q = (lo + hi) / 2; if (solid(x, y, q)) lo = q; else hi = q; } } H[k] = lo; break; }
+    }
+    this.clean();
+  }
   // One straight piece with a tool. Returns how much a rapid move cut into the material, mm.
   cut(q, prof, mark = 1) {
     const { x0, y0, c, nx, ny, H, by, z0 } = this, { R, h } = prof, { a, b, rapid } = q, dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy, most = 4 * R + 4 * c;
@@ -101,10 +112,12 @@ export class MillStock {
     return P;
   }
   // How the stock differs from the part: the deepest gouge and the most that is left, away from the walls, where a cell says little
-  compare(P) {
+  // The lowest and highest place of the part around a cell; w: how many cells the edges of the two may be apart
+  around(P, k, w = 1) { let lo = Infinity, hi = -Infinity; for (let i = -w; i <= w; i++) for (let j = -w; j <= w; j++) if (w > 1 || !i || !j) { const v = P[k + i * this.ny + j]; if (v < lo) lo = v; if (v > hi) hi = v; } return [lo, hi]; }
+  compare(P, w = 1) {
     const { nx, ny, H, c, x0, y0 } = this; let gouge = 0, left = 0, at = null;
-    for (let i = 1; i < nx - 1; i++) for (let j = 1; j < ny - 1; j++) {
-      const k = i * ny + j, lo = Math.min(P[k], P[k - 1], P[k + 1], P[k - ny], P[k + ny]), hi = Math.max(P[k], P[k - 1], P[k + 1], P[k - ny], P[k + ny]);
+    for (let i = w; i < nx - w; i++) for (let j = w; j < ny - w; j++) {
+      const k = i * ny + j, [lo, hi] = this.around(P, k, w);
       if (H[k] < lo - gouge) { gouge = lo - H[k]; at = [x0 + i * c, y0 + j * c, H[k]]; }
       if (H[k] > hi + left) left = H[k] - hi;
     }
@@ -135,6 +148,7 @@ export class TurnStock {
     let bad = 0;
     const lower = (k, r) => { if (k >= 0 && k <= n && r < this.out[k]) { if (rapid && this.out[k] > this.in[k]) bad = Math.max(bad, this.out[k] - Math.max(r, this.in[k])); this.out[k] = Math.max(r, 0); this.dirty = true; } };
     const raise = (k, r) => { if (k >= 0 && k <= n && r > this.in[k]) { if (rapid && this.in[k] < this.out[k]) bad = Math.max(bad, Math.min(r, this.out[k]) - this.in[k]); this.in[k] = Math.min(r, this.R); this.dirty = true; } };
+    if (op.k === "drill") return 0; // a driven tool beside the axis: not to be seen in a turned shape
     const shape = insertOf(tool, op);
     if (!shape) { // a drill on the axis
       const R = (tool.d || 10) / 2, tip = R / Math.tan(((tool.ang || 118) * Math.PI) / 360), zt = Math.min(a[2], b[2]);

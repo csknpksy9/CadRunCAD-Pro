@@ -8,13 +8,16 @@ export const WAYS = [["drill", "Matkap"], ["helix", "Helisel frezeleme"], ["bore
 // Holes: the first row wide enough for the tolerance wins (width of the tolerance zone, mm, and diameters it goes for).
 // Finish: the first row whose Ra is reached. Starting values from common practice, to be fitted to one's own machine.
 export const newRules = () => ({
-  mid: 1,
+  mid: 1, pos: 0.05,
   holes: [{ to: 0.05, d0: 0, d1: 20, way: "ream" }, { to: 0.08, d0: 20, d1: 200, way: "bore" }, { to: 0.2, d0: 6, d1: 200, way: "helix" }, { to: 99, d0: 0, d1: 200, way: "drill" }],
   finish: [{ to: 0.8, spring: 1, f: 40 }, { to: 1.6, spring: 1, f: 60 }, { to: 3.2, spring: 0, f: 80 }, { to: 99, spring: 0, f: 100 }],
 });
+// What the machining has to answer for: open tolerances of size, surface finish, geometric tolerances
+export const asks = (q) => (q.tol && !["ted", "ref"].includes(q.tol.t)) || q.k === "rough" || q.k === "gtol";
 export const rulesOf = (cam) => ({ ...newRules(), ...cam.tbm });
 
 const same = (a, b) => a.f && b.f && a.f === b.f && (a.i ?? 0) === (b.i ?? 0);
+export const gval = (v) => parseFloat(String(v ?? "").replace(/[^\d.,-]/g, "").replace(",", ".")) || 0; // "Ø0,1 Ⓜ" → 0.1
 export const touches = (item, refs) => (item.refs || []).some((r) => refs.some((q) => same(r, q)));
 // Deviations [upper, lower] in mm, or null where a dimension has none. Which half of "H7/g6" counts depends on hole or shaft.
 export function zone(item, d, hole = true) {
@@ -53,24 +56,45 @@ export function onFaces(pmi, faces) {
 }
 // What the plan needs to know. rows: recognised features; faces: every face of the bodies { f, i, p, fr, … }.
 // → the same options as plan() takes, and a table for the screen: [{ what, tol, way }]
-export function demands(rows, sizes, cam, faces = []) {
+export function demands(rows, sizes, cam, faces = [], frame = null) {
   const pmi = onFaces(sizes, faces);
   const R = rulesOf(cam), ways = new Map(), table = [], used = new Set(), face = (r) => faces.find((f) => same(f, r));
   const roughOn = (refs) => (pmi || []).filter((q) => q.k === "rough" && q.ra > 0 && touches(q, refs)).sort((a, b) => a.ra - b.ra)[0];
   const finishFor = (ra) => R.finish.find((q) => ra <= q.to + 1e-9) || R.finish[R.finish.length - 1];
   const note = (item, what, tol, way) => { used.add(item.id); table.push({ id: item.id, what, tol, way }); };
+  const form = (signs, refs) => (pmi || []).filter((q) => q.k === "gtol" && touches(q, refs)).flatMap((q) => (q.rows || []).filter((r) => signs.includes(r.c) && gval(r.v) > 0).map((r) => ({ q, c: r.c, v: gval(r.v) }))).sort((a, b) => a.v - b.v)[0];
   for (const h of rows.filter((r) => r.k === "hole")) {
-    const item = (pmi || []).find((q) => (q.k === "dia" || q.k === "rad") && q.tol && touches(q, h.refs)), k = item?.k === "rad" ? 2 : 1, z0 = item && zone(item, item.k === "rad" ? (item.v || h.d / 2) : h.d), z = z0 && z0.map((v) => v * k), ra = roughOn(h.refs);
-    if (!z && !ra) continue;
+    const item = (pmi || []).find((q) => (q.k === "dia" || q.k === "rad") && q.tol && touches(q, h.refs)), k = item?.k === "rad" ? 2 : 1, z0 = item && zone(item, item.k === "rad" ? (item.v || h.d / 2) : h.d), z = z0 && z0.map((v) => v * k), ra = roughOn(h.refs), geo = form("⌖◎⊥⌭", h.refs), tight = geo && geo.v <= R.pos + 1e-9;
+    if (!z && !ra && !geo) continue;
     const width = z ? z[0] - z[1] : 99;
     let row = R.holes.find((q) => width <= q.to + 1e-9 && h.d >= q.d0 - 1e-9 && h.d <= q.d1 + 1e-9) || { way: "drill" }, way = row.way;
     if (ra && ra.ra <= 1.6 && way === "drill") way = h.d <= 20 ? "ream" : "bore"; // a drill does not leave such a wall
-    const d = z && R.mid ? h.d + middle(z) : h.d, code = item?.tol?.t === "fit" ? item.tol.code.split("/").find((c) => /^[A-Z]/.test(c)) : null, text = [z && say(item, z), ra && `Ra ${mm(ra.ra, 2)}`].filter(Boolean).join(", ");
-    ways.set(h, { way, d: way === "ream" ? h.d : d, code, note: `${text}: ${WAYS.find((w) => w[0] === way)[1]}${z && R.mid && Math.abs(d - h.d) > 5e-4 && ["helix", "bore"].includes(way) ? `, Ø${mm(d)} hedeflenir` : ""}` });
+    if (tight && ["drill", "helix"].includes(way) && h.d >= 6) way = "bore"; // a drill wanders, and what follows it does too
+    const d = z && R.mid ? h.d + middle(z) : h.d, code = item?.tol?.t === "fit" ? item.tol.code.split("/").find((c) => /^[A-Z]/.test(c)) : null, text = [z && say(item, z), ra && `Ra ${mm(ra.ra, 2)}`, geo && `${geo.c} ${mm(geo.v)}`].filter(Boolean).join(", ");
+    ways.set(h, { way, ...(tight ? { pos: 1 } : {}), d: way === "ream" ? h.d : d, code, note: `${text}: ${WAYS.find((w) => w[0] === way)[1]}${z && R.mid && Math.abs(d - h.d) > 5e-4 && ["helix", "bore"].includes(way) ? `, Ø${mm(d)} hedeflenir` : ""}` });
     const does = ways.get(h).note.split(": ")[1];
     if (z) note(item, `Delik Ø${mm(h.d)}`, say(item, z), does);
+    if (geo) note(geo.q, `Delik Ø${mm(h.d)}`, `${geo.c} ${mm(geo.v)}`, !tight ? does : h.d < 6 ? `${does}; bara için küçük, ölçerek denetleyin` : way === "ream" && h.d >= 8 ? "Baralama, sonra raybalama" : does);
     if (ra) note(ra, `Delik Ø${mm(h.d)}`, `Ra ${mm(ra.ra, 2)}`, does);
   }
+  // heights and depths: a floor (or the top) goes to the middle of the tolerance; what is measured from it goes along
+  const id = (f) => `${f.f}|${f.i ?? 0}`, deep = new Map(), clash = new Set(), notes = new Map(), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  if (frame) {
+    const zt = rows.find((r) => r.k === "top"), high = (f) => dot([0, 1, 2].map((i) => f.p[i] - frame.o[i]), frame.n), made = new Set(rows.filter((r) => ["pocket", "step"].includes(r.k)).flatMap((r) => r.refs || []).concat(rows.flatMap((r) => r.bore?.floors || [])).map(id));
+    const L = (pmi || []).filter((q) => q.k === "dist" && q.tol && q.refs?.length === 2).map((q) => { const [a, b] = q.refs.map(face), z = zone(q, q.v); if (!a?.fr || !b?.fr || !z || [a, b].some((f) => Math.abs(dot(f.fr.n, frame.n)) < 0.9999)) return null; const [hi, lo] = high(a) >= high(b) ? [a, b] : [b, a]; return { q, z, hi, lo, top: !!zt && Math.abs(high(hi) - zt.z) < 1e-3 }; }).filter(Boolean);
+    L.sort((a, b) => made.has(id(a.lo)) - made.has(id(b.lo)) || high(b.hi) - high(a.hi) || high(b.lo) - high(a.lo));
+    for (const { q, z, hi, lo, top } of L) {
+      const down = made.has(id(lo)), at = down ? lo : made.has(id(hi)) || top ? hi : null, k = at && id(at);
+      if (!at) continue;
+      const v = +((deep.get(id(down ? hi : lo)) || 0) + (R.mid ? middle(z) * (down ? -1 : 1) : 0)).toFixed(4), t = say(q, z);
+      if (deep.has(k) && Math.abs(deep.get(k) - v) > 5e-4) { clash.add(k); note(q, `${down ? "Derinlik" : "Yükseklik"} ${mm(q.v)}`, t, "Başka bir ölçüyle çelişiyor; ilk ölçüye göre işlenir"); continue; }
+      deep.set(k, v); notes.set(k, t);
+      note(q, `${down ? "Derinlik" : "Yükseklik"} ${mm(q.v)}`, t, Math.abs(v) < 5e-4 ? "Anma ölçüsüne işlenir" : `Yüz ${mm(Math.abs(v))} mm ${v < 0 ? "aşağı" : "yukarı"} işlenir`);
+    }
+  }
+  const flatOf = (refs) => { const g = form("⏥∥⊥⌓⌖", refs); if (g && !used.has(g.q.id)) note(g.q, "Düz yüz", `${g.c} ${mm(g.v)}`, "Ayrı bir finiş pasosuyla işlenir"); return g; };
+  const floor = (r) => { const refs = r.refs || [], k = refs.map(id).find((q) => deep.has(q)), g = flatOf(refs), v = k ? deep.get(k) : 0; return { ...(Math.abs(v) > 5e-4 ? { shift: v } : {}), ...(k || g ? { fine: 1, note: [k && notes.get(k), g && `${g.c} ${mm(g.v)}`].filter(Boolean).join(", ") } : {}) }; };
+  const upper = frame && rows.some((r) => r.k === "top") ? floor({ refs: faces.filter((f) => f.fr && dot(f.fr.n, frame.n) > 0.9999 && Math.abs(dot([0, 1, 2].map((i) => f.p[i] - frame.o[i]), frame.n) - rows.find((r) => r.k === "top").z) < 1e-3) }) : {};
   // walls: machined to the middle of the tolerance by a small allowance, smoother with an empty pass and a slower feed
   const walls = (L) => {
     const refs = L.flatMap((r) => r.refs || []), names = new Set(refs.map((r) => r.f.split("/")[0])), out = {}, near = (q) => (q.refs || []).some((r) => r.f && names.has(r.f.split("/")[0]));
@@ -90,13 +114,15 @@ export function demands(rows, sizes, cam, faces = []) {
   };
   // freeform: the ridges between two passes stay under four times Ra
   const surface = (r, tool) => {
-    const ra = roughOn(r.refs || []);
-    if (!ra || !tool) return {};
-    const ae = Math.max(0.02, 2 * Math.sqrt((tool.d / 2) * 2 * ((4 * ra.ra) / 1000)));
-    if (!used.has(ra.id)) note(ra, "Eğri yüzey", `Ra ${mm(ra.ra, 2)}`, `Yana paso ${mm(ae, 2)} mm`);
-    return { ae: +ae.toFixed(2), note: `Ra ${mm(ra.ra, 2)}` };
+    const ra = roughOn(r.refs || []), geo = form("⌓⌒", r.refs || []);
+    if ((!ra && !geo) || !tool) return {};
+    // the ridges take at most a tenth of the tolerance of the shape, and the path follows it as closely
+    const h = Math.min(ra ? (4 * ra.ra) / 1000 : 9, geo ? geo.v / 10 : 9), ae = Math.max(0.02, 2 * Math.sqrt((tool.d / 2) * 2 * h));
+    if (ra && !used.has(ra.id)) note(ra, "Eğri yüzey", `Ra ${mm(ra.ra, 2)}`, `Yana paso ${mm(ae, 2)} mm`);
+    if (geo && !used.has(geo.q.id)) note(geo.q, "Eğri yüzey", `${geo.c} ${mm(geo.v)}`, `Yana paso ${mm(ae, 2)} mm`);
+    return { ae: +ae.toFixed(2), ...(geo ? { tol: +Math.max(0.002, Math.min(0.01, geo.v / 10)).toFixed(4) } : {}), note: [ra && `Ra ${mm(ra.ra, 2)}`, geo && `${geo.c} ${mm(geo.v)}`].filter(Boolean).join(", ") };
   };
-  return { ways, walls, outside, surface, table, used };
+  return { ways, walls, outside, surface, floor, top: upper, table, used };
 }
 // Outside diameters when turning: one allowance for the whole shape, when their tolerances agree on one
 export function turnedTo(sizes, cam, faces) {

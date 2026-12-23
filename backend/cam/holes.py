@@ -116,7 +116,7 @@ def features(job):
     zt, stock = job.part_top, job.stock
     H = find(job)
     if job.top > zt + 1e-3:
-        out.append({"k": "top", "z": zt, "h": job.top - zt})
+        out.append({"k": "top", "z": zt, "h": job.top - zt, "refs": [R[k] for k, z in M.flats() if abs(z - zt) < 1e-3 and R[k]]})
     taken = {k for h in H for k in h["floors"]}
     for h in H:
         own = [R[k] for k in h["faces"] if R[k]]

@@ -1,4 +1,4 @@
-import { Crib, autoValues, newCam, newSetup, plan, ready, suits, threadOf, toolName } from "./cam";
+import { Crib, autoValues, dropSetup, newCam, newSetup, newTilt, plan, putTilt, ready, suits, threadOf, toolName } from "./cam";
 import { MillStock, TurnStock, arcPoints, insertOf, pieces, profileOf } from "./camsim";
 import { demands, facing, feedForRa, onFaces, turnedTo, zone } from "./tbm";
 
@@ -125,4 +125,56 @@ test("sizes given on edges reach the faces beside them", () => {
   expect(d.refs.map((q) => q.f)).toEqual(["h/s/a"]);
   expect(w.refs.map((q) => q.f)).toEqual(["p/s/a", "p/s/b"]);
   expect(r.refs[0].f).toBe("p/end");
+});
+
+// ---------- heights, places, tilted planes, driven tools ----------
+const UP = { o: [0, 0, 20], n: [0, 0, 1] }, top = F("e1/end", [0, 0, 20], [0, 0, 1]), low = F("e1/start", [0, 0, 0], [0, 0, -1]), flr = F("e2/end", [0, 0, 12], [0, 0, 1]);
+const dist = (id, a, b, v, up, lo) => ({ id, k: "dist", refs: [ref(a), ref(b)], v, tol: { t: "dev", up, lo } });
+test("tolerances of height and depth move the faces", () => {
+  const D = demands([TOP, POCKET], [dist(1, "e1/end", "e2/end", 8, 0.1, 0), dist(2, "e1/start", "e1/end", 20, 0, -0.06)], cam, [top, low, flr], UP);
+  expect(D.top.shift).toBeCloseTo(-0.03, 6); // the block 0.03 lower
+  expect(D.floor(POCKET).shift).toBeCloseTo(-0.08, 6); // and the pocket 0.05 deeper, counted from there
+  expect(D.table.map((q) => q.what)).toEqual(["Yükseklik 20", "Derinlik 8"]);
+  const r = plan([TOP, POCKET], mill, cam, D);
+  expect(r.ops.map((o) => [o.k, o.allowz])).toEqual([["face", -0.03], ["pocket", -0.08], ["contour", -0.08]]);
+  const E = demands([TOP, POCKET], [dist(1, "e1/end", "e2/end", 8, 0.1, 0), dist(3, "e1/start", "e2/end", 12, 0.2, 0)], cam, [top, low, flr], UP);
+  expect(E.table[1].way).toMatch(/çelişiyor/);
+  expect(demands([TOP, POCKET], [dist(1, "e1/end", "e2/end", 8, 0.1, -0.1)], cam, [top, low, flr], UP).floor(POCKET)).toEqual({ fine: 1, note: expect.any(String) });
+});
+test("with open steps the floors get a cut of their own", () => {
+  const step = { k: "step", z: -5, h: 5, room: 60, corner: null, refs: [ref("s/end")] }, s = F("s/end", [0, 0, 15], [0, 0, 1]);
+  const D = demands([TOP, step, POCKET], [dist(1, "e1/end", "s/end", 5, 0.1, 0)], cam, [top, low, flr, s], UP), r = plan([TOP, step, POCKET], mill, cam, D), fin = r.ops.filter((o) => o.name === "Taban finişi");
+  expect(r.ops.filter((o) => o.k === "rough").every((o) => o.allowz === 0.2)).toBe(true);
+  expect(fin.map((o) => [o.top, o.allowz])).toEqual([[-4.75, -0.05], [-7.75, undefined]]);
+});
+test("a narrow tolerance of place asks for boring", () => {
+  const geo = (id, h, v, c = "⌖") => ({ id, k: "gtol", refs: h.refs, rows: [{ c, v, d: ["A"] }] }), H = [hole(10, 20, "a"), hole(12, 20, "b"), hole(5, 20, "c"), hole(16, 20, "d")];
+  const D = demands(H, [geo(1, H[0], "Ø0,03"), geo(2, H[1], "Ø0,2 Ⓜ"), geo(3, H[2], "0,02"), geo(4, H[3], "Ø0,02"), { id: 5, k: "dia", refs: H[3].refs, v: 16, tol: { t: "fit", code: "H7" } }], cam);
+  expect(H.map((h) => D.ways.get(h).way)).toEqual(["bore", "drill", "drill", "ream"]);
+  const r = plan([H[3]], mill, cam, D);
+  expect(r.ops.map((o) => [o.cycle, toolOf(r, o).d])).toEqual([["spot", 10], ["drill", 15], ["bore", 15.8], ["ream", 16]]);
+  const S = demands([], [{ id: 9, k: "gtol", refs: [ref("w/s")], rows: [{ c: "⌓", v: "0,05" }] }], cam).surface({ refs: [ref("w/s")] }, { d: 6 });
+  expect(S).toMatchObject({ tol: 0.005, ae: 0.35 });
+});
+test("a tilted plane only takes what is square to it, and stays with its setup", () => {
+  const c = { ...cam, setups: [{ ...mill, ops: [] }] }, t = newTilt(c, mill, { f: "e1/s/q2", i: 0 }), all = putTilt({ ...c, setups: [...c.setups, { id: "x", ops: [] }] }, t);
+  expect(all.setups.map((s) => s.id)).toEqual([mill.id, t.id, "x"]);
+  expect(dropSetup(all, mill.id).setups.map((s) => s.id)).toEqual(["x"]);
+  const r = plan([{ ...TOP, refs: [ref("e1/s/q2")] }, hole(8, 10, "h"), { k: "outline", z: -20, h: 20 }, { k: "surface", refs: [ref("z")], small: null }], t, all);
+  expect(kinds(r)).toEqual(["rough", "spot", "drill"]);
+  const b = plan([TOP, { k: "surface", refs: [ref("e1/s/q2")], small: null }], mill, cam, { square: [{ f: "e1/s/q2", i: 0 }] });
+  expect(kinds(b)).toEqual(["face", "rough"]); // the slope is left to the tilted plane
+});
+test("holes beside the axis of a turned part", () => {
+  const r = plan([{ k: "outside", d: 60, l: 20 }, hole(6, 20, "a", { off: true })], newSetup(cam, "turn"), cam);
+  expect(r.ops.slice(-2).map((o) => [o.k, o.cycle])).toEqual([["drill", "spot"], ["drill", "peck"]]);
+});
+test("a tilted view of a stock that was cut from above", () => {
+  const S = new MillStock(box, 160);
+  S.cut({ a: [20, -20, -4], b: [20, 60, -4], rapid: false }, profileOf({ k: "flat", d: 60 })); // all of it 4 lower
+  const T = new MillStock({ box: [0, -10, -30, 40, 0, 0], outline: [[0, -10, 40, -10, 40, 0, 0, 0, 0, -10]] }, 80);
+  T.seen(S, (x, y, z) => [x, -z, y]); // looking along Y: this height is minus the Y of the other
+  const at = (x, y) => T.H[Math.round((x - T.x0) / T.c) * T.ny + Math.round((y - T.y0) / T.c)];
+  expect(at(20, -7)).toBeCloseTo(0, 0);
+  expect(at(20, -2)).toBe(-30); // cut away over its whole length
 });

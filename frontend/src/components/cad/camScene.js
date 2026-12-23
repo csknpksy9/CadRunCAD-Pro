@@ -92,7 +92,19 @@ export function camScene(scene) {
     });
     if (!list.length) return null;
     const me = { r, setup, turn, list, total: at, bad: [], told: false, mesh: null, tool: null, compared: null };
-    const reset = () => { me.stock = turn ? new TurnStock(r, +setup.stock?.hole || 0) : new MillStock(r); me.k = 0; me.i = 0; me.part_ = 0; me.now = 0; me.bad = []; me.compared = null; me.done = false; };
+    // a tilted plane goes on with what the operations before it in the same clamping have left
+    const left = setup.on && c.setups.find((q) => q.id === setup.on), was = left && s.camRes[left.id];
+    const before = was?.ops && was.frame && new MillStock(was);
+    if (before) for (const o of left.ops) { const q = was.ops[o.id], t = c.tools.find((x) => x.id === o.tool); if (!o.off && q?.moves && t) for (const p of pieces(q.moves, ready(o, c), false)) before.cut(p, profileOf(t)); }
+    const axes = (F) => [F.x, [F.n[1] * F.x[2] - F.n[2] * F.x[1], F.n[2] * F.x[0] - F.n[0] * F.x[2], F.n[0] * F.x[1] - F.n[1] * F.x[0]], F.n];
+    const start = () => {
+      const S = new MillStock(r);
+      if (!before) return S;
+      const A = axes(r.frame), B = axes(was.frame), d = r.frame.o.map((v, i) => v - was.frame.o[i]), M = B.map((b) => [...A.map((a) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]), d[0] * b[0] + d[1] * b[1] + d[2] * b[2]]);
+      S.seen(before, (x, y, z) => M.map((m) => m[0] * x + m[1] * y + m[2] * z + m[3]));
+      return S;
+    };
+    const reset = () => { me.stock = turn ? new TurnStock(r, +setup.stock?.hole || 0) : start(); me.k = 0; me.i = 0; me.part_ = 0; me.now = 0; me.bad = []; me.compared = null; me.done = false; };
     reset(); me.reset = reset;
     build(me);
     return me;
@@ -171,8 +183,8 @@ export function camScene(scene) {
     if (me.turn) return;
     const s = getState(), inv = g.matrix.clone().invert(), v = new THREE.Vector3(), T = [], want = me.setup.bodies?.length ? new Set(me.setup.bodies) : null;
     for (const b of s.bodies) if (b.solid !== false && (!want || want.has(b.id))) for (const i of b.indices) { v.fromArray(b.positions, i * 3).applyMatrix4(inv); T.push(v.x, v.y, v.z); }
-    const P = me.stock.part(T), q = me.stock.compare(P), { ny, nx, H, c } = me.stock, tone = new Array(nx * ny).fill(OK);
-    for (let i = 1; i < nx - 1; i++) for (let j = 1; j < ny - 1; j++) { const k = i * ny + j, N = [P[k], P[k - 1], P[k + 1], P[k - ny], P[k + ny]], lo = Math.min(...N), hi = Math.max(...N); if (H[k] < lo - 0.05) tone[k] = BAD; else if (H[k] > hi + 0.05 + c * 0.1) tone[k] = LEFT; }
+    const P = me.stock.part(T), w = me.setup.on ? 2 : 1, q = me.stock.compare(P, w), { ny, nx, H, c } = me.stock, tone = new Array(nx * ny).fill(OK);
+    for (let i = w; i < nx - w; i++) for (let j = w; j < ny - w; j++) { const k = i * ny + j, [lo, hi] = me.stock.around(P, k, w); if (H[k] < lo - 0.05) tone[k] = BAD; else if (H[k] > hi + 0.05 + c * 0.1) tone[k] = LEFT; }
     me.compared = { ...q, tone }; me.seen = null; paint(me); tell(me, true);
   };
   let said = 0;
