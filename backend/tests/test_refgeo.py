@@ -219,7 +219,7 @@ def test_copies_of_different_sizes():
 
 
 def test_a_projected_curve_lies_where_the_face_was_clicked():
-    S = [F("c", "cylinder", r=20, h=40), sketch("s", [line("l", -10, 10, 10, 30)], {"std": "XZ"})]
+    S = [F("c", "cylinder", r=20, h=40), sketch("s", {"std": "XZ"}, [line("l", -10, 10, 10, 30)])]
     wall = round_wall(S)
     for y in (-20, 20):
         pts = built(S + [F("p", "projcurve", sketch="s", refs=[wall], near=[0, y, 20])])["paths"]["p"]
