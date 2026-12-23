@@ -19,7 +19,7 @@ export const CUT = {
 };
 export const cutOf = (mat) => CUT[mat] || (["POM", "Naylon (PA)", "ABS", "PLA"].includes(mat) ? CUT.Plastik : CUT["Çelik"]);
 
-export const POSTS = [["fanuc", "Fanuc"], ["siemens", "Siemens Sinumerik"], ["mazak", "Mazak (EIA/ISO)"], ["heidenhain", "Heidenhain"], ["iso", "Genel ISO"], ["linuxcnc", "LinuxCNC"], ["grbl", "GRBL"]];
+export const POSTS = [["fanuc", "Fanuc"], ["siemens", "Siemens Sinumerik"], ["mazak", "Mazak (EIA/ISO)"], ["heidenhain", "Heidenhain"], ["iso", "Genel ISO"], ["linuxcnc", "LinuxCNC"], ["grbl", "GRBL"], ["mazatrol", "Mazatrol listesi (torna, elle giriş)"]];
 export const postName = (k) => (POSTS.find((p) => p[0] === k) || POSTS[0])[1];
 
 // ---------- tools ----------
@@ -86,7 +86,7 @@ export const OPS = {
   rough: { l: "Kaba boşaltma", icon: "Layers", tools: ["flat", "bull", "ball", "face"], p: [T.refs, T.ap, T.ae, { ...T.allow, d: 0 }, T.allowz, T.pattern, T.dir, T.rest, T.top, T.bot, T.ramp] },
   pocket: { l: "Cep", icon: "SquareDashedBottom", tools: ["flat", "bull", "ball"], need: "Cep tabanını seçin", p: [{ ...T.refs, l: "Cep tabanları" }, T.ap, T.ae, T.allow, T.allowz, T.last, T.pattern, T.dir, T.rest, T.top, T.ramp] },
   contour: { l: "Kontur", icon: "Spline", tools: ["flat", "bull", "ball"], p: [{ ...T.refs, l: "Tabanlar / duvarlar", none: "Parçanın dışı" }, T.ap, T.allow, T.allowz, T.way, { k: "entry", l: "Dalış", t: "sel", d: "ramp", o: [["ramp", "Rampa"], ["plunge", "Düz"]] }, T.below, T.comp, T.spring, T.top, T.bot, { k: "lead", l: "Giriş yayı", none: "kendiliğinden" }] },
-  drill: { l: "Delme", icon: "CircleDot", tools: ["drill", "spot", "tap", "ream", "bore", "flat", "chamfer"], need: "Deliklerin yüzlerini seçin", p: [{ k: "cycle", l: "Çevrim", t: "sel", d: "drill", o: [["spot", "Punta"], ["drill", "Delme"], ["peck", "Gagalama"], ["chip", "Talaş kırma"], ["ream", "Raybalama"], ["bore", "Baralama"], ["tap", "Kılavuz"]] }, ...HOLE, { k: "q", l: "Gaga boyu", none: "yarıçap", when: (o) => ["peck", "chip"].includes(o.cycle) }, { k: "w", l: "Punta çapı", none: "delik + 0,5", when: (o) => o.cycle === "spot" }] },
+  drill: { l: "Delme", icon: "CircleDot", both: 1, tools: ["drill", "spot", "tap", "ream", "bore", "flat", "chamfer"], need: "Deliklerin yüzlerini seçin", p: [{ k: "cycle", l: "Çevrim", t: "sel", d: "drill", o: [["spot", "Punta"], ["drill", "Delme"], ["peck", "Gagalama"], ["chip", "Talaş kırma"], ["ream", "Raybalama"], ["bore", "Baralama"], ["tap", "Kılavuz"]] }, ...HOLE, { k: "q", l: "Gaga boyu", none: "yarıçap", when: (o) => ["peck", "chip"].includes(o.cycle) }, { k: "w", l: "Punta çapı", none: "delik + 0,5", when: (o) => o.cycle === "spot" }] },
   helix: { l: "Helisel delik", icon: "Tornado", tools: ["flat", "bull"], need: "Deliklerin yüzlerini seçin", p: [T.holes, { k: "d", l: "Bitiş çapı", none: "modelden" }, { ...T.ap, l: "Tur başına iniş" }, T.allow, { k: "solid", l: "Dolu malzemeden", t: "bool" }, T.depth, T.top, { ...T.below, d: 0.5 }] },
   threadmill: { l: "Diş frezeleme", icon: "Tornado", tools: ["tmill"], need: "Deliklerin yüzlerini seçin", p: [T.holes, { k: "d", l: "Diş çapı", none: "delikten" }, { k: "left", l: "Sol diş", t: "bool" }, T.depth, T.top] },
   engrave: { l: "Çizgi izleme / kazıma", icon: "PenTool", tools: ["flat", "ball", "chamfer", "bull"], need: "Kenarları veya taslağı seçin", p: [{ ...T.refs, l: "Kenarlar", acc: ["edge"] }, T.sketches, { k: "side", l: "Taraf", t: "sel", d: "on", o: [["on", "Çizginin üstü"], ["out", "Dışı"], ["in", "İçi"]] }, { k: "depth", l: "Derinlik", d: 0.5 }, T.ap, T.allow, T.top] },
@@ -156,6 +156,14 @@ export function newSetup(cam, kind, o = {}) {
   let i = cam.setups.length + 1; while (cam.setups.some((s) => s.name === `Bağlama ${i}`)) i++;
   return { id: uid("su"), name: `Bağlama ${i}`, kind, dir: { std: "XY" }, stock: kind === "turn" ? { k: "cyl", side: 2, top: 1, low: 10 } : { k: "box", side: 2, top: 1, low: 0 }, org: kind === "turn" ? { z: "part" } : { x: -1, y: -1, z: "part" }, clear: 10, wcs: 53 + Math.min(6, i), ops: [], ...o };
 }
+// Another direction in the same clamping (3+2 axes): shares the stock, the zero and the program of the setup it hangs on
+export function newTilt(cam, base, dir) {
+  let i = 1; while (cam.setups.some((s) => s.name === `Eğik düzlem ${i}`)) i++;
+  return { id: uid("su"), name: `Eğik düzlem ${i}`, kind: "mill", on: base.id, dir, clear: 10, ops: [] };
+}
+// Tilted planes stay behind the setup that they belong to
+export function putTilt(cam, tilt) { const L = [...cam.setups], k = L.reduce((m, s, i) => (s.id === tilt.on || s.on === tilt.on ? i : m), -1); L.splice(k + 1, 0, tilt); return { ...cam, setups: L }; }
+export const dropSetup = (cam, id) => ({ ...cam, setups: cam.setups.filter((s) => s.id !== id && s.on !== id) });
 export const mapSetup = (cam, id, f) => ({ ...cam, setups: cam.setups.map((s) => (s.id === id ? f(s) : s)) });
 export const mapOp = (cam, sid, oid, f) => mapSetup(cam, sid, (s) => ({ ...s, ops: s.ops.map((o) => (o.id === oid ? f(o) : o)) }));
 export const newOp = (k, tool, o = {}) => ({ id: uid("op"), k, tool: tool?.id, ...o });
@@ -183,25 +191,39 @@ export function threadOf(hole, feats) {
 export function plan(rows, setup, cam, o = {}) {
   const crib = new Crib(cam.tools, o.own), feats = o.features || [], ways = o.ways || new Map(), ops = [], add = (k, tool, p) => { const q = newOp(k, tool, p); ops.push(q); return q; }, notes = [];
   if (setup.kind === "turn") { turning(rows, crib, add, notes, o); return { ops, tools: crib.tools, notes }; }
-  const of = (k) => rows.filter((r) => r.k === k), pockets = of("pocket"), steps = of("step"), holes = of("hole"), free = of("surface")[0], C = cutOf(cam.mat);
-  const top = of("top")[0];
-  if (top) add("face", crib.most("face") || crib.most("flat"), {});
+  // a tilted plane is only there for what is square to it: the rest belongs to the clamping
+  const tilt = !!setup.on, of = (k) => rows.filter((r) => r.k === k && !(tilt && ["top", "outline", "surface"].includes(k))), pockets = of("pocket"), steps = of("step"), holes = of("hole"), C = cutOf(cam.mat);
+  const curved = of("surface")[0], rest = curved?.refs.filter((r) => !(o.square || []).some((q) => (q.f === r.f && (q.i ?? 0) === (r.i ?? 0)) || (q.all && r.f.split("/")[0] === q.all))), free = rest?.length ? { ...curved, refs: rest } : undefined;
+  const top = of("top")[0], level = (r) => o.floor?.(r) || {}, fine = [...pockets, ...steps].some((r) => level(r).shift || level(r).fine), LEFT = 0.2; // left on the floors, for a cut of their own
+  if (top) add("face", crib.most("face") || crib.most("flat"), { ...(o.top?.shift ? { allowz: o.top.shift } : {}), ...(o.top?.fine ? { last: 0.2 } : {}), ...(o.top?.note ? { note: o.top.note } : {}) });
+  // roughing from the main side leaves steps on a slope, no higher than one of its layers
+  const slope = tilt ? [...rows.filter((r) => r.k === "top" && r.refs?.length), ...steps] : [], base = tilt ? cam.setups.find((s) => s.id === setup.on) : undefined, cleared = base?.ops.some((q) => q.k === "rough" && !q.refs && !q.off);
+  if (base?.ops.some((q) => q.k === "rough" && q.off)) notes.push("Ana bağlamadaki kaba işlem kapalı; eğik yüzde fazla malzeme kalabilir");
+  const layer = cleared ? Math.max(...base.ops.filter((q) => q.k === "rough" && !q.refs).map((q) => ready(q, cam).ap || 0)) + 1 : 0;
+  for (const [z, L] of groupBy(slope, (r) => R2(r.z, 3))) { const t = crib.most("flat", (q) => q.d <= 16); add("rough", t, { refs: refsOf(L), bot: z, ...(layer ? { top: R2(z + layer, 3) } : {}), ...(level(L[0]).shift ? { allowz: level(L[0]).shift, note: level(L[0]).note } : {}), name: "Eğik yüzü boşaltma" }); }
   // roughing: a part with open steps or curved faces is cleared as a whole, pockets alone one by one
   const fits = (r) => { const w = r.corner ? Math.min(r.corner * 2, r.room * 0.7) : r.room * 0.7; return (t) => t.d <= w + 1e-6; };
-  if (steps.length || free) {
+  if (!tilt && (steps.length || curved)) {
     const floors = [...pockets, ...steps].map((r) => r.z), big = crib.most("flat", (t) => t.d <= 16 && (!pockets.length || t.d <= Math.max(...pockets.map((r) => r.room)) * 0.7)) || crib.most("flat");
-    const bot = floors.length && !free ? Math.min(...floors) : undefined;
-    add("rough", big, { allow: 0.3, ...(free ? { ap: R2(Math.max(0.5, big.d * 0.15)) } : {}), ...(bot != null ? { bot: R2(bot, 3) } : {}) });
+    const bot = floors.length && !curved ? Math.min(...floors) : undefined;
+    add("rough", big, { allow: 0.3, ...(fine ? { allowz: LEFT } : {}), ...(curved ? { ap: R2(Math.max(0.5, big.d * 0.15)) } : {}), ...(bot != null ? { bot: R2(bot, 3) } : {}) });
     const need = pockets.filter((r) => r.room * 0.95 < big.d);
-    if (need.length) { const t = crib.most("flat", (q) => need.every((r) => fits(r)(q)) && q.d < big.d); if (t) add("rough", t, { allow: 0.3, rest: 1, name: "Kalanı boşaltma", ...(bot != null ? { bot: R2(bot, 3) } : {}) }); else notes.push("En dar cebe uygun takım kitaplıkta yok"); }
-  } else for (const [d, L] of groupBy(pockets, (r) => crib.all.filter((t) => t.k === "flat" && t.d <= r.room * 0.7 && t.d <= 16).reduce((m, t) => Math.max(m, t.d), 0))) {
+    if (need.length) { const t = crib.most("flat", (q) => need.every((r) => fits(r)(q)) && q.d < big.d); if (t) add("rough", t, { allow: 0.3, ...(fine ? { allowz: LEFT } : {}), rest: 1, name: "Kalanı boşaltma", ...(bot != null ? { bot: R2(bot, 3) } : {}) }); else notes.push("En dar cebe uygun takım kitaplıkta yok"); }
+    const wide = (r) => crib.all.filter((t) => t.k === "flat" && t.d <= Math.min(16, r.k === "step" ? 16 : r.room * 0.7)).reduce((m, t) => Math.max(m, t.d), 0);
+    if (fine) for (const [, L] of groupBy([...pockets, ...steps].sort((a, b) => b.z - a.z), (r) => [wide(r), R2(r.z, 3), level(r).shift || 0].join())) {
+      const d = wide(L[0]), q = level(L[0]);
+      if (d) add("pocket", crib.most("flat", (t) => t.d <= d + 1e-9), { refs: refsOf(L), allow: 0.3, top: R2(L[0].z + LEFT + 0.05, 3), ...(q.shift ? { allowz: q.shift } : {}), ...(q.note ? { note: q.note } : {}), name: "Taban finişi" });
+    }
+  } else for (const [, L] of groupBy(pockets, (r) => [crib.all.filter((t) => t.k === "flat" && t.d <= r.room * 0.7 && t.d <= 16).reduce((m, t) => Math.max(m, t.d), 0), level(r).shift || 0].join())) {
+    const d = crib.all.filter((t) => t.k === "flat" && t.d <= L[0].room * 0.7 && t.d <= 16).reduce((m, t) => Math.max(m, t.d), 0), q = level(L[0]);
     if (!d) { notes.push("En dar cebe uygun takım kitaplıkta yok"); continue; }
-    add("pocket", crib.most("flat", (t) => t.d <= d + 1e-9), { refs: refsOf(L), allow: 0.3, last: 0.2 });
+    add("pocket", crib.most("flat", (t) => t.d <= d + 1e-9), { refs: refsOf(L), allow: 0.3, last: 0.2, ...(q.shift ? { allowz: q.shift } : {}), ...(q.note ? { note: q.note } : {}) });
   }
   // holes: spotted, drilled in the order of their diameters, then finished as their tolerance or thread wants
   const jobs = holes.map((h) => ({ h, m: threadOf(h, feats), ...(ways.get(h) || {}) })), drilled = jobs.filter((j) => j.h.d <= 20);
   if (drilled.length) add("drill", crib.first("spot"), { cycle: "spot", refs: drilled.flatMap((j) => j.h.refs), name: "Punta" });
-  const pre = (j) => (j.way === "ream" ? j.h.d - (j.h.d < 5 ? 0.1 : j.h.d < 14 ? 0.2 : 0.3) : j.way === "bore" ? j.h.d - 0.5 : j.way === "helix" ? j.h.d - Math.min(1, j.h.d * 0.15) : j.h.d);
+  const exact = (j) => j.way === "ream" && j.pos && j.h.d >= 8; // a reamer follows the drill, a boring bar goes where it is told
+  const pre = (j) => (exact(j) ? j.h.d - 1 : j.way === "ream" ? j.h.d - (j.h.d < 5 ? 0.1 : j.h.d < 14 ? 0.2 : 0.3) : j.way === "bore" ? j.h.d - 0.5 : j.way === "helix" ? j.h.d - Math.min(1, j.h.d * 0.15) : j.h.d);
   for (const [d, L] of groupBy(drilled, (j) => R2(pre(j), 1 + (R2(pre(j), 1) !== R2(pre(j), 2)))).sort((a, b) => a[0] - b[0])) {
     const deep = L.some((j) => j.h.depth > 3 * d);
     add("drill", crib.drill(d), { cycle: deep ? "peck" : "drill", refs: L.flatMap((j) => j.h.refs), name: `Delme Ø${mm(d)}` });
@@ -215,9 +237,10 @@ export function plan(rows, setup, cam, o = {}) {
   };
   round(jobs.filter((j) => j.h.d > 20).map((j) => ({ refs: j.h.refs, d: j.h.d, full: 1, set: j.way === "bore" || j.way === "ream" ? j.h.d - 0.5 : j.d, note: j.way === "helix" ? j.note : undefined })));
   round(jobs.filter((j) => j.h.d <= 20 && j.way === "helix").map((j) => ({ refs: j.h.refs, d: j.h.d, set: j.d || j.h.d, note: j.note })));
+  for (const [d, L] of groupBy(jobs.filter((j) => exact(j) && j.h.d <= 20), (j) => R2(j.h.d - 0.2, 3))) add("drill", crib.sized("bore", d), { cycle: "bore", refs: L.flatMap((j) => j.h.refs), below: 0.5, note: L[0].note, name: `Konum için baralama Ø${mm(d)}` });
   for (const way of ["ream", "bore"]) for (const [d, L] of groupBy(jobs.filter((j) => j.way === way), (j) => R2(way === "ream" ? j.h.d : j.d || j.h.d, 3)))
     add("drill", crib.sized(way, d, way === "ream" && L[0].code ? { name: `Rayba Ø${mm(d)} ${L[0].code}` } : {}), { cycle: way, refs: L.flatMap((j) => j.h.refs), below: way === "ream" ? 2 : 0.5, note: L[0].note, name: `${way === "ream" ? "Raybalama" : "Baralama"} Ø${mm(d)}` });
-  round(holes.filter((h) => h.bore).map((h) => ({ refs: h.bore.refs, d: h.bore.d, dep: h.bore.depth, full: 1, name: `Silindirik havşa Ø${mm(h.bore.d)}` })));
+  round(holes.filter((h) => h.bore).map((h) => ({ refs: h.bore.refs, d: h.bore.d, dep: h.bore.depth - (level({ refs: h.bore.floors || [] }).shift || 0), note: level({ refs: h.bore.floors || [] }).note, full: 1, name: `Silindirik havşa Ø${mm(h.bore.d)}` })));
   for (const [d, L] of groupBy(holes.filter((h) => h.sink), (h) => h.sink.d)) { const t = crib.all.find((q) => ["spot", "chamfer"].includes(q.k) && Math.abs(q.ang - L[0].sink.ang) < 0.5 && q.d >= d) || { k: "spot", d: Math.ceil(d), ang: L[0].sink.ang, l: 20, mat: "hss" }; add("drill", crib.put(t), { cycle: "spot", w: d, refs: refsOf(L), name: `Konik havşa Ø${mm(d)}` }); }
   for (const [m, L] of groupBy(jobs.filter((j) => j.m), (j) => j.m)) add("drill", crib.first("tap", (t) => t.d === m) || crib.sized("tap", m, { pitch: COARSE[m] || 1 }), { cycle: "tap", refs: L.flatMap((j) => j.h.refs), name: `Kılavuz M${m}` });
   // finishing of walls
@@ -226,9 +249,9 @@ export function plan(rows, setup, cam, o = {}) {
     return { ...p, ...(slow < 100 ? { f: Math.round((autoValues({ k: "contour" }, t, cam).f * slow) / 100) } : {}) };
   };
   const widest = (r) => crib.all.filter((t) => t.k === "flat" && t.d <= Math.min(12, r.corner ? r.corner * 2 : r.k === "step" ? 12 : r.room * 0.5) + 1e-6).reduce((m, t) => Math.max(m, t.d), 0);
-  for (const [, L] of groupBy([...pockets, ...steps].filter((r) => !r.bare), (r) => [widest(r), JSON.stringify(allow([r]))].join())) {
+  for (const [, L] of groupBy([...pockets, ...steps].filter((r) => !r.bare), (r) => [widest(r), JSON.stringify(allow([r])), level(r).shift || 0].join())) {
     const d = widest(L[0]), t = d && crib.most("flat", (q) => q.d <= d + 1e-9);
-    if (t) add("contour", t, { refs: refsOf(L), name: "Duvar finişi", ...held(allow([L[0]]), t) }); else notes.push("Köşe yarıçapına uygun takım kitaplıkta yok");
+    if (t) add("contour", t, { refs: refsOf(L), name: "Duvar finişi", ...(level(L[0]).shift ? { allowz: level(L[0]).shift } : {}), ...held(allow([L[0]]), t) }); else notes.push("Köşe yarıçapına uygun takım kitaplıkta yok");
     if (L.some((r) => r.corner === 0)) notes.push("Bazı ceplerin köşeleri keskin; freze köşede takım yarıçapı kadar malzeme bırakır");
   }
   if (free) {
@@ -243,7 +266,7 @@ function turning(rows, crib, add, notes, o) {
   const of = (k) => rows.filter((r) => r.k === k), rough = crib.first("tod", (t) => t.ang >= 60) || crib.first("tod"), fine = crib.first("tod", (t) => t.ang < 60) || rough;
   if (of("front")[0]) add("tface", rough);
   if (of("outside")[0]) add("trough", rough, { allow: 0.4 });
-  const hole = of("inside")[0];
+  const hole = of("inside")[0], beside = of("hole").filter((h) => h.off);
   if (hole) {
     const straight = Math.abs(hole.big - hole.d) < 0.02, whole = straight && hole.d <= 20 && !o.tight, d = whole ? hole.d : Math.min(20, Math.floor(hole.d - 0.8)), z = R2(hole.z, 3);
     if (d < 1) notes.push("Ortadaki delik kater için çok dar");
@@ -259,6 +282,13 @@ function turning(rows, crib, add, notes, o) {
     const t = crib.all.filter((q) => q.k === "groove" && q.w <= g.w + 1e-6).sort((a, b) => b.w - a.w)[0];
     add("groove", crib.put(t || { k: "groove", w: Math.max(0.5, Math.floor(g.w * 2) / 2), rc: 0, mat: "carb" }), { z0: g.z0, z1: g.z1, name: `Kanal ${mm(g.w)} mm` });
   }
+  // holes beside the axis, with a driven tool and the spindle as a C axis
+  const ways = o.ways || new Map(), of1 = (h) => (ways.get(h)?.way === "ream" ? "ream" : "drill");
+  if (beside.length) add("drill", crib.first("spot"), { cycle: "spot", refs: refsOf(beside), name: "Punta (canlı takım)" });
+  for (const [d, L] of groupBy(beside, (h) => R2(h.d - (of1(h) === "ream" ? (h.d < 14 ? 0.2 : 0.3) : 0), 2)).sort((a, b) => a[0] - b[0])) add("drill", crib.drill(d), { cycle: L.some((h) => h.depth > 3 * d) ? "peck" : "drill", refs: refsOf(L), name: `Delme Ø${mm(d)} (canlı takım)` });
+  for (const [d, L] of groupBy(beside.filter((h) => of1(h) === "ream"), (h) => h.d)) add("drill", crib.sized("ream", d), { cycle: "ream", refs: refsOf(L), below: 2, note: ways.get(L[0]).note, name: `Raybalama Ø${mm(d)} (canlı takım)` });
+  if (beside.some((h) => ways.get(h) && ["bore", "helix"].includes(ways.get(h).way))) notes.push("Eksen dışındaki bir deliğin toleransı baralama ister; torna planı onu yalnızca deler");
+  if (beside.some((h) => h.bore || h.sink || threadOf(h, o.features || []))) notes.push("Eksen dışındaki deliklerin havşası ve dişi torna planında yok; onları freze bağlamasında işleyin");
 }
 // ---------- what is said about it ----------
 export const FEATURE_NAMES = { top: "Üst yüz", hole: "Delik", pocket: "Cep", step: "Kademe", outline: "Dış kontur", surface: "Eğri yüzey", front: "Alın", outside: "Dış çap", groove: "Kanal", inside: "Delik (eksende)" };

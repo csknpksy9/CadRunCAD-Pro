@@ -295,10 +295,13 @@ export async function importFile(file, open = false, beside = []) {
 
 // Files picked or dropped together: a drawing with its pictures, an assembly with its parts, or several files one after the other
 export async function openFiles(files, open) {
-  const zips = files.filter((f) => extOf(f.name) === "zip");
+  const zips = files.filter((f) => extOf(f.name) === "zip"), packed = new Set();
   for (const z of zips) { // a ZIP is a drawing with its pictures, unless there are models in it
     const inside = await unpack([z]).catch(() => []);
-    if (inside.some((f) => kindOf(f.name) === "brep")) files = [...files.filter((f) => f !== z), ...inside.filter((f) => kindOf(f.name))];
+    if (inside.some((f) => kindOf(f.name) === "brep")) {
+      inside.forEach((f) => packed.add(f));
+      files = [...files.filter((f) => f !== z), ...inside.filter((f) => kindOf(f.name))];
+    }
   }
   const pics = files.filter((f) => isPicture(f.name));
   let rest = files.filter((f) => !isPicture(f.name)), first = true;
@@ -307,7 +310,11 @@ export async function openFiles(files, open) {
   if (main && native.length > 1) {
     const used = await importFile(main, open, native.filter((f) => f !== main));
     first = false;
-    // what the assembly did not take in is opened on its own, but not the loose parts of one that could not be read
+    // of a whole project in a ZIP only the assembly is wanted, not the parts it has no use for
+    const idle = used ? native.filter((f) => packed.has(f) && !used.includes(f.name)) : [];
+    if (idle.length) log(`ZIP'teki ${idle.length} dosya bu montajda kullanılmıyor, eklenmedi: ${idle.slice(0, 5).map((f) => f.name).join(", ")}${idle.length > 5 ? " ..." : ""}`, "warn");
+    // what else the assembly did not take in is opened on its own, but not the loose parts of one that could not be read
+    rest = rest.filter((f) => !idle.includes(f));
     rest = rest.filter((f) => f !== main && (used ? !used.includes(f.name) : extOf(main.name) === "prt" || !isNative(f.name)));
   }
   for (const f of rest) { await importFile(f, open && first, pics); first = false; }

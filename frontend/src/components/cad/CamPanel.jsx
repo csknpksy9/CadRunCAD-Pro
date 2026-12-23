@@ -4,7 +4,7 @@ import { run } from "@/cad/engine";
 import { MATERIALS } from "@/cad/featuredefs";
 import { refName } from "@/cad/solid";
 import { isSolid } from "@/cad/featuredefs";
-import { CUT, OPS, POSTS, autoValues, camOf, mapOp, mapSetup, minutes, opName, toolName } from "@/cad/cam";
+import { CUT, OPS, POSTS, autoValues, camOf, dropSetup, mapOp, mapSetup, minutes, opName, toolName } from "@/cad/cam";
 import { selCam, setCam, setupNow } from "@/cad/commandsCam";
 import { uid } from "@/cad/geom";
 import { OP_COLORS } from "./camScene";
@@ -52,7 +52,7 @@ const OpProps = ({ cam, setup, op, res }) => {
         </Row>
       ))}
       <div className="mt-1 border-t border-[#2B3240] pt-1" />
-      {D.turn && op.k !== "tdrill" ? <>
+      {D.turn && !["tdrill", "drill"].includes(op.k) ? <>
         {op.k !== "thread" && <Row k="Kesme hızı m/dk"><Num id="cam-op-vc" value={op.vc} auto={auto.vc} onChange={(v) => set({ vc: v })} /></Row>}
         <Row k={op.k === "thread" ? "Devir d/dk" : "Sabit devir"}><Num id="cam-op-s" value={op.s} auto={op.k === "thread" ? auto.s : undefined} none="kullanma" onChange={(v) => set({ s: v })} /></Row>
         {op.k !== "thread" && <Row k="İlerleme mm/dev"><Num id="cam-op-f" value={op.f} auto={auto.f} onChange={(v) => set({ f: v })} /></Row>}
@@ -79,26 +79,27 @@ const Corner = ({ org, onChange }) => (
 );
 const SetupProps = ({ cam, s, res }) => {
   const doc = useStore((q) => q.doc), bodies = useStore((q) => q.bodies), set = (p) => setCam((c) => mapSetup(c, s.id, (x) => ({ ...x, ...p }))), stock = (p) => set({ stock: { ...s.stock, ...p } }), org = (p) => set({ org: { ...s.org, ...p } }), st = s.stock || {}, turn = s.kind === "turn", b = res?.box;
-  const solids = bodies.filter((q) => q.solid !== false), name = (id) => doc.features.find((f) => f.id === id.split(/[./]/)[0])?.name || id;
+  const own = !s.on, solids = bodies.filter((q) => q.solid !== false), name = (id) => doc.features.find((f) => f.id === id.split(/[./]/)[0])?.name || id;
   return (
     <div className="py-1" data-testid="cam-setup-props">
       <Row k="Ad"><NumIn testid="cam-setup-name" value={s.name} onChange={(v) => (v.trim() ? set({ name: v.trim() }) : false)} /></Row>
       <Row k={turn ? "Dönme ekseni" : "Takım yönü"}><div className="flex items-center justify-between text-[11px]"><span className="truncate text-[#9CCBFF]">{turn && s.dir?.std === "XY" ? "Z ekseni" : refName(s.dir, doc)}</span><button data-testid="cam-setup-dir" className="text-[10.5px] text-[#5E8FC4] hover:text-[#00E5FF]" onClick={() => run("CAMAXIS")}>Değiştir</button></div></Row>
       <Row k="Ters çevir"><Tick id="cam-setup-flip" value={s.flip} onChange={(v) => set({ flip: v || 0 })} /></Row>
       {!turn && <Row k="X yönü döndür°"><Num id="cam-setup-rot" value={s.rot} def={0} onChange={(v) => set({ rot: v })} /></Row>}
+      {s.on && <Row k="Bağlama"><span className="text-[11px] text-[#9CCBFF]" data-testid="cam-setup-on">{cam.setups.find((q) => q.id === s.on)?.name} ile aynı</span></Row>}
       {solids.length > 1 && <Row k="Parça"><Sel id="cam-setup-body" value={s.bodies?.[0] || ""} options={[["", "Bütün gövdeler"], ...solids.map((q) => [q.id, name(q.id)])]} onChange={(v) => set({ bodies: v ? [v] : undefined })} /></Row>}
-      <Row k="Ham parça"><Sel id="cam-stock-k" value={st.k} options={[...(turn ? [] : [["box", "Dikdörtgen blok"]]), ["cyl", "Silindir (çubuk)"], ...(turn ? [] : [["body", "Modeldeki gövde"]])]} onChange={(k) => stock({ k, ...(k === "body" ? { body: solids.find((q) => !(s.bodies || []).includes(q.id))?.id } : {}) })} /></Row>
+      {own && <Row k="Ham parça"><Sel id="cam-stock-k" value={st.k} options={[...(turn ? [] : [["box", "Dikdörtgen blok"]]), ["cyl", "Silindir (çubuk)"], ...(turn ? [] : [["body", "Modeldeki gövde"]])]} onChange={(k) => stock({ k, ...(k === "body" ? { body: solids.find((q) => !(s.bodies || []).includes(q.id))?.id } : {}) })} /></Row>}
       {st.k === "body" && <Row k="Ham gövde"><Sel id="cam-stock-body" value={st.body || ""} options={solids.map((q) => [q.id, name(q.id)])} onChange={(v) => stock({ body: v })} /></Row>}
-      {st.k !== "body" && <Row k={turn ? "Yarıçapta pay" : "Yanlarda pay"}><Num id="cam-stock-side" value={st.side} def={2} onChange={(v) => stock({ side: v })} /></Row>}
+      {own && st.k !== "body" && <Row k={turn ? "Yarıçapta pay" : "Yanlarda pay"}><Num id="cam-stock-side" value={st.side} def={2} onChange={(v) => stock({ side: v })} /></Row>}
       {st.k === "cyl" && <Row k="Ham çap"><Num id="cam-stock-d" value={st.d} none="paydan" onChange={(v) => stock({ d: v })} /></Row>}
       {st.k === "box" && <><Row k="Ham en (X)"><Num id="cam-stock-x" value={st.x} none="paydan" onChange={(v) => stock({ x: v })} /></Row><Row k="Ham boy (Y)"><Num id="cam-stock-y" value={st.y} none="paydan" onChange={(v) => stock({ y: v })} /></Row></>}
-      {st.k !== "body" && <><Row k={turn ? "Alında pay" : "Üstte pay"}><Num id="cam-stock-top" value={st.top} def={1} onChange={(v) => stock({ top: v })} /></Row><Row k={turn ? "Arkada (ayna)" : "Altta pay"}><Num id="cam-stock-low" value={st.low} def={0} onChange={(v) => stock({ low: v })} /></Row></>}
+      {own && st.k !== "body" && <><Row k={turn ? "Alında pay" : "Üstte pay"}><Num id="cam-stock-top" value={st.top} def={1} onChange={(v) => stock({ top: v })} /></Row><Row k={turn ? "Arkada (ayna)" : "Altta pay"}><Num id="cam-stock-low" value={st.low} def={0} onChange={(v) => stock({ low: v })} /></Row></>}
       {turn && <Row k="Hamdaki delik çapı"><Num id="cam-stock-hole" value={st.hole} none="yok" onChange={(v) => stock({ hole: v })} /></Row>}
-      {b && <Row k="Ham ölçü">{turn ? `Ø${(b[3] - b[0]).toFixed(2)} × ${(b[5] - b[2]).toFixed(2)}` : `${(b[3] - b[0]).toFixed(2)} × ${(b[4] - b[1]).toFixed(2)} × ${(b[5] - b[2]).toFixed(2)}`}</Row>}
-      {!turn && <Row k="Sıfır noktası XY"><Corner org={s.org || {}} onChange={org} /></Row>}
-      <Row k="Sıfır noktası Z"><Sel id="cam-org-z" value={s.org?.model ? "model" : s.org?.z || "part"} options={[["part", turn ? "Parçanın alnı" : "Parçanın üstü"], ["stock", turn ? "Hamın alnı" : "Hamın üstü"], ["partlow", turn ? "Parçanın arkası" : "Parçanın altı"], ["bottom", turn ? "Hamın arkası" : "Hamın altı"], ["model", "Modelin sıfırı"]]} onChange={(v) => org(v === "model" ? { model: 1 } : { z: v, model: undefined })} /></Row>
+      {own && b && <Row k="Ham ölçü">{turn ? `Ø${(b[3] - b[0]).toFixed(2)} × ${(b[5] - b[2]).toFixed(2)}` : `${(b[3] - b[0]).toFixed(2)} × ${(b[4] - b[1]).toFixed(2)} × ${(b[5] - b[2]).toFixed(2)}`}</Row>}
+      {own && !turn && <Row k="Sıfır noktası XY"><Corner org={s.org || {}} onChange={org} /></Row>}
+      {own && <Row k="Sıfır noktası Z"><Sel id="cam-org-z" value={s.org?.model ? "model" : s.org?.z || "part"} options={[["part", turn ? "Parçanın alnı" : "Parçanın üstü"], ["stock", turn ? "Hamın alnı" : "Hamın üstü"], ["partlow", turn ? "Parçanın arkası" : "Parçanın altı"], ["bottom", turn ? "Hamın arkası" : "Hamın altı"], ["model", "Modelin sıfırı"]]} onChange={(v) => org(v === "model" ? { model: 1 } : { z: v, model: undefined })} /></Row>}
       {(turn ? [["dz", "Z kaydırma"]] : [["dx", "X kaydırma"], ["dy", "Y kaydırma"], ["dz", "Z kaydırma"]]).map(([k, l]) => <Row key={k} k={l}><Num id={`cam-org-${k}`} value={s.org?.[k]} def={0} onChange={(v) => org({ [k]: v })} /></Row>)}
-      <Row k="Sıfır kaydı"><Sel id="cam-setup-wcs" value={String(s.wcs || 54)} options={["54", "55", "56", "57", "58", "59"].map((g, i) => [g, `G${g} (preset ${i + 1})`])} onChange={(v) => set({ wcs: +v })} /></Row>
+      {own && <Row k="Sıfır kaydı"><Sel id="cam-setup-wcs" value={String(s.wcs || 54)} options={["54", "55", "56", "57", "58", "59"].map((g, i) => [g, `G${g} (preset ${i + 1})`])} onChange={(v) => set({ wcs: +v })} /></Row>}
       <Row k="Güvenli yükseklik"><Num id="cam-setup-clear" value={s.clear} def={10} onChange={(v) => set({ clear: v })} /></Row>
       {!turn && <Row k="Yasak bölge"><div className="flex items-center justify-between text-[11px]"><span className="text-[#9CCBFF]">{s.avoid?.length ? `${s.avoid.length} taslak` : "yok"}</span><button data-testid="cam-setup-avoid" className="text-[10.5px] text-[#5E8FC4] hover:text-[#00E5FF]" onClick={() => run("CAMAVOID")}>Seç</button></div></Row>}
       {res?.error && <p className="mx-3 my-1 rounded bg-[#3A1518] px-2 py-1 text-[11px] text-[#FFB4B4]" data-testid="cam-setup-error">{res.error}</p>}
@@ -113,9 +114,9 @@ const SetupTree = ({ cam, s, res, sel }) => {
   return (
     <div className="border-b border-[#232936] py-0.5">
       <div data-testid={`cam-setup-${s.name}`} onClick={() => selCam(s.id)} className={`group flex cursor-pointer items-center gap-1.5 px-3 py-[3px] text-[11.5px] font-semibold ${on ? "bg-[#00E5FF]/10 text-[#00E5FF]" : "text-[#E6EDF3] hover:bg-[#232936]"}`}>
-        <Icon name={s.kind === "turn" ? "Cylinder" : "Box"} size={13} /><span className="flex-1 truncate">{s.name}</span>
+        {s.on && <span className="w-2" />}<Icon name={s.on ? "Rotate3d" : s.kind === "turn" ? "Cylinder" : "Box"} size={13} /><span className="flex-1 truncate">{s.name}</span>
         {time > 0 && <span className="font-mono text-[10px] font-normal text-[#8C97A7]">{minutes(time)}</span>}
-        <span className="hidden gap-1 group-hover:flex"><Mini id="cam-setup-drop" icon="Trash2" title="Bağlamayı sil" onClick={() => { setCam((c) => ({ ...c, setups: c.setups.filter((x) => x.id !== s.id) })); setState({ camSel: null }); }} /></span>
+        <span className="hidden gap-1 group-hover:flex"><Mini id="cam-setup-drop" icon="Trash2" title="Bağlamayı sil" onClick={() => { setCam((c) => dropSetup(c, s.id)); setState({ camSel: null }); }} /></span>
       </div>
       {s.ops.map((o, i) => {
         const r = res?.ops?.[o.id], t = cam.tools.find((x) => x.id === o.tool), here = sel?.op === o.id;
