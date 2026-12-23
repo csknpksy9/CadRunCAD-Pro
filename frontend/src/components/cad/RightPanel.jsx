@@ -121,6 +121,8 @@ export const RightPanel = () => {
   const cam = useStore((s) => s.ribbon === "cam" && s.mode === "3d");
   const [collapsed, setCollapsed] = useState(false);
   const f = features.find((x) => x.id === selF);
+  // While designing, the tree stays in its place above the properties: it must not move between the two clicks of a double click
+  const first = mode === "3d" && !cam && !sim, tree = <><H>Model Ağacı ({features.length})</H><ModelTree /></>;
   if (collapsed) return <button onClick={() => setCollapsed(false)} data-testid="right-panel-expand" className="w-[22px] border-l border-[#2B3240] bg-[#1A1E27] text-[#8C97A7] hover:text-[#00E5FF]"><Icon name="ChevronLeft" size={14} /></button>;
   return (
     <div className="z-10 flex w-[300px] flex-col overflow-hidden border-l border-[#2B3240] bg-[#1A1E27] text-[#D1D7E0]" data-testid="right-panel">
@@ -128,13 +130,13 @@ export const RightPanel = () => {
         <span className="text-[11px] font-semibold text-[#E6EDF3]">Özellikler</span>
         <button onClick={() => setCollapsed(true)} className="text-[#5E6877] hover:text-white" data-testid="right-panel-collapse"><Icon name="ChevronRight" size={14} /></button>
       </div>
-      <div className="flex-1 overflow-y-auto">
+      {first && <div className="max-h-[42%] shrink-0 overflow-y-auto border-b border-[#2B3240]">{tree}</div>}
+      <div className="min-h-0 flex-1 overflow-y-auto">
         {cam && <CamPanel />}
         {mode === "3d" && sim && !cam && <><H>Analiz</H><StudyPanel /></>}
         {mode === "3d" && !f ? null : mode === "3d" ? <><H>Özellik: {f.name}</H><FeatureProps f={f} /></> : <><H>Seçili nesne</H><EntityProps /></>}
         {mode === "3d" && !sim && !cam && studied && !f && <><H>Analiz</H><StudyPanel /></>}
-        <H>Model Ağacı ({features.length})</H>
-        <ModelTree />
+        {!first && tree}
         {parts && Object.keys(parts).length > 0 && <><H>Parçalar</H><PartList /></>}
         {mode === "3d" && <PmiList />}
         {mode === "3d" && <MarkList />}

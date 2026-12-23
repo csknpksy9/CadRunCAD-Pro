@@ -39,7 +39,7 @@ let state = {
   osnap: true, ortho: false, grid: true, polar: false, snap: false, otrack: true, dyn: true, polarInc: 15,
   snaps: { end: true, mid: true, cen: true, quad: true, int: true, perp: true, tan: true, node: true, ins: true, ext: true, gcen: false, near: false, par: false },
   snapOnce: null, angleLock: null, removing: false,
-  bodies: [], buildErrors: [], building: false, frames: {}, owners: {}, pick3d: [], before3d: null, hover3d: null, ghost: null, showPlanes: true, paths: {}, axes: {}, cells: null, drag3d: null, section: null, analysis: null, live: null, built: null, explode: 0, mates: {}, freedom: null, inserting: null, profSet: { prof: { k: "SHS", s: "40x40x3" }, angle: 0, at: "c", corner: "miter", mirror: 0 }, profFor: null,
+  bodies: [], buildErrors: [], building: false, frames: {}, owners: {}, pick3d: [], before3d: null, hover3d: null, ghost: null, edit3d: null, turning: false, showPlanes: true, paths: {}, axes: {}, cells: null, drag3d: null, section: null, analysis: null, live: null, built: null, explode: 0, mates: {}, freedom: null, inserting: null, profSet: { prof: { k: "SHS", s: "40x40x3" }, angle: 0, at: "c", corner: "miter", mirror: 0 }, profFor: null,
   camRes: {}, camSel: null, camFound: {}, camBusy: false, camShow: { paths: true, rapid: true, stock: true }, camSim: null, camInfo: null, camTbm: null, camCode: null,
   sim: { active: null, item: null, jobs: {}, results: {}, failed: {}, view: null, probes: [], cut: null, pickFor: null }, checked: null, // analyses: what is shown and what runs; the studies themselves are in doc.studies
   log: [{ t: "OpenCAD Pro hazır. Komut yazın veya menüden seçin (YARDIM için ?).", k: "info" }],
@@ -56,6 +56,7 @@ let look = [];
 const past = [], future = [];
 const subs = new Set();
 
+let quiet = false;
 export const getState = () => state;
 export function setState(patch) {
   state = { ...state, ...(typeof patch === "function" ? patch(state) : patch) };
@@ -69,7 +70,7 @@ export function setState(patch) {
   gctx.anno = sp === "layout" ? 1 : 1 / (activeVp(state.doc)?.scale || state.doc.sheet?.scale || 1);
   gctx.dec = state.doc.settings.dimdsep || ",";
   gctx.prec = state.doc.settings.dimprec ?? 2;
-  subs.forEach((f) => f());
+  if (!quiet) subs.forEach((f) => f());
 }
 // The ribbon that goes with the 3D view: an assembly keeps its own
 export const tab3d = (s = state) => (RIBBON[s.ribbon]?.d3 && s.ribbon !== "montaj" ? s.ribbon : s.ribbon === "montaj" && s.doc.features.some((f) => f.type === "component") ? "montaj" : "3b");
@@ -110,27 +111,41 @@ export function commit(fn) {
   setState({ doc: entities === doc.entities ? doc : { ...doc, entities }, dirty: true });
   return null;
 }
+// Changes a space that stays closed, such as a sketch whose sizes are edited on the model, as one step of the history.
+export function within(space, fn) {
+  const home = state.doc, mode = state.mode, top = past[past.length - 1];
+  quiet = true;
+  try {
+    setState({ mode: "2d", doc: enter(home, space) });
+    const inside = state.doc, r = fn(), changed = state.doc !== inside;
+    if (past[past.length - 1] !== top) past[past.length - 1] = home;
+    setState({ mode, doc: changed ? enter(state.doc, home.space || null) : home });
+    return r;
+  } finally { quiet = false; setState({ mode }); }
+}
 export const updateDoc = (patch) => commit((d) => ({ ...d, ...patch }));
 export const setEntities = (fn) => commit((d) => ({ ...d, entities: fn(d.entities) }));
 export const setFeatures = (fn) => commit((d) => ({ ...d, features: fn(d.features) }));
 
 // Belonging to a sheet set is not part of the history
 const back = (d) => (state.doc.sid && d.sid !== state.doc.sid ? { ...d, sid: state.doc.sid } : d);
+// Stepping back over the start of a sketch leads back to the model
+const step = (doc) => setState((s) => ({ doc, selection: [], ...(s.doc.space?.kind === "sketch" && !doc.space ? { mode: "3d", ribbon: "3b", ghost: null } : {}) }));
 export function undo() {
   if (!past.length) return false;
   future.push(state.doc);
-  setState({ doc: back(past.pop()), selection: [] });
+  step(back(past.pop()));
   return true;
 }
 export function redo() {
   if (!future.length) return false;
   past.push(state.doc);
-  setState({ doc: back(future.pop()), selection: [] });
+  step(back(future.pop()));
   return true;
 }
 export function resetDoc(doc) {
   past.length = 0; future.length = 0;
-  setState({ doc: { ...newDoc(), ...doc }, selection: [], selectedFeature: null, selectedBody: null, pick3d: [], ghost: null, dirty: false, opened: uid("d"), sim: { ...state.sim, active: null, item: null, view: null, probes: [], cut: null } });
+  setState({ doc: { ...newDoc(), ...doc }, selection: [], selectedFeature: null, selectedBody: null, pick3d: [], edit3d: null, ghost: null, dirty: false, opened: uid("d"), sim: { ...state.sim, active: null, item: null, view: null, probes: [], cut: null } });
 }
 
 export function log(t, k = "info") {

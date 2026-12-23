@@ -6,7 +6,7 @@ import { cornerPlace, cornerRef } from "@/cad/bodyfaces";
 import { fits, isActive, respond, run, submitText } from "@/cad/engine";
 import { openSketch } from "@/cad/commandsSketch";
 import { samplePts } from "@/cad/geom";
-import { PLANES, STD_FRAMES, areasOf, fromFrame, needs, sameRef, sketchLines } from "@/cad/solid";
+import { PLANES, STD_FRAMES, areasOf, fromFrame, needs, sameRef, sketchLines, toFrame } from "@/cad/solid";
 import { lookOf, placeOn, strip } from "@/cad/analysis";
 import { SectionBar } from "./SectionBar";
 import { AnalysisBar } from "./AnalysisBar";
@@ -26,10 +26,14 @@ import { lookingAt, makeOverlay } from "@/cad/overlay3d";
 import { addMark, dropMark, markAt } from "@/cad/marks";
 import { changePmi } from "@/cad/commandsPmi";
 import { MarkupBar } from "./MarkupBar";
+import { OnModel } from "./OnModel";
+import { editFeature, endEdit } from "@/cad/editmodel";
 import { ViewCube } from "./ViewCube";
 import { CamBar } from "./CamBar";
 import { camScene } from "./camScene";
 
+// The reference plane that a square view looks onto
+const FACING = { top: "XY", bottom: "XY", front: "XZ", back: "XZ", left: "YZ", right: "YZ" };
 const VIEWS = {
   top: [0, 0, 1], bottom: [0, 0, -1], front: [0, -1, 0], back: [0, 1, 0], left: [-1, 0, 0], right: [1, 0, 0],
   iso: [-1, -1, 1], iso2: [1, -1, 1],
@@ -299,15 +303,17 @@ export const Viewport3D = () => {
       clear(planeG);
       const s = getState(), b = modelBox(), R = Math.max(30, b.getSize(new THREE.Vector3()).length() * 0.62), wants = s.prompt?.kind === "pick" && (s.prompt.accept.includes("plane") || s.prompt.accept.includes("axis"));
       const list = [...Object.keys(PLANES).map((k) => ({ ref: { std: k }, F: STD_FRAMES[k], name: PLANES[k] })), ...s.doc.features.filter((f) => f.type === "plane" && !f.suppressed && s.frames[f.id]).map((f) => ({ ref: { plane: f.id }, F: s.frames[f.id], name: f.name }))];
+      const alone = !!s.prompt || s.doc.features.some((f) => f.type === "sketch" && f.id === s.selectedFeature) || s.pick3d.some((q) => q.ref.std || q.ref.plane); // the others only stand in the way of the chosen one
       for (const { ref, F, name } of list) {
         const on = s.pick3d.some((q) => sameRef(q.ref, ref)) || (ref.plane && ref.plane === s.selectedFeature), hot = s.hover3d && sameRef(s.hover3d.ref, ref);
-        if (!on && !wants && (ref.std ? !(s.showPlanes && !s.bodies.length) : !s.showPlanes)) continue;
+        if (!on && !wants && (alone || !s.showPlanes || (ref.std && s.bodies.length > 0))) continue;
         const c = b.getCenter(new THREE.Vector3()), d = [c.x - F.o[0], c.y - F.o[1], c.z - F.o[2]], dot = (a) => d[0] * a[0] + d[1] * a[1] + d[2] * a[2], u = ref.std && !s.bodies.length ? 0 : dot(F.x), v = ref.std && !s.bodies.length ? 0 : dot(F.y), P = [[-R, -R], [R, -R], [R, R], [-R, R]].map(([x, y]) => new THREE.Vector3(...fromFrame(F, u + x, v + y)));
         const g = new THREE.BufferGeometry().setFromPoints([P[0], P[1], P[2], P[0], P[2], P[3]]), col = on ? 0x00e5ff : hot ? 0xffb300 : 0x5ab0ff;
         const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: on || hot ? 0.22 : 0.07, side: THREE.DoubleSide, depthWrite: false }));
         m.userData = { ref, F };
         const l = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(P), new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.6 }));
         const t = label(name, on ? "#00E5FF" : hot ? "#FFB300" : "#8CC0F0", R * 0.42); t.position.set(...fromFrame(F, u - R + R * 0.23, v + R - R * 0.05));
+        l.userData.edge = t.userData.edge = m.userData.edge = new THREE.Vector3(...F.n);
         planeG.add(m, l, t);
       }
       for (const f of s.doc.features) { // reference axes
@@ -392,19 +398,69 @@ export const Viewport3D = () => {
       [bodiesG, meshG, sketchG].forEach((g) => g.children.length && b.expandByObject(g));
       return b.isEmpty() ? new THREE.Box3(new THREE.Vector3(-50, -50, 0), new THREE.Vector3(50, 50, 50)) : b;
     };
+    // How far away a thing of this size fills most of the picture; deep: how far its front stands before its middle
+    const reach = (w, h, deep) => Math.max(h, w / camera.aspect, 1e-3) / 0.85 / 2 / Math.tan((camera.fov * Math.PI) / 360) + deep;
+    // ---------- turning to a sketch and back ----------
+    let flight = null;
+    const stop = () => { if (!flight) return; flight = null; planeG.visible = true; controls.enabled = true; if (getState().turning) setState({ turning: false }); };
+    const swing = (to) => {
+      stop();
+      const aim = (p, t, u) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(p, t, u)), P = new THREE.Vector3(...to.p), T = new THREE.Vector3(...to.t), U = new THREE.Vector3(...to.u);
+      flight = { at: performance.now(), q0: camera.quaternion.clone(), q1: aim(P, T, U), t0: controls.target.clone(), t1: T, d0: camera.position.distanceTo(controls.target), d1: P.distanceTo(T), to };
+      controls.enabled = false;
+      setTimeout(() => flight && flight.to === to && land(), 600); // also when no pictures are drawn
+    };
+    const land = () => { const { to } = flight; goto(to); stop(); };
+    const turning = () => {
+      const k = Math.min(1, (performance.now() - flight.at) / 300), e = k * k * (3 - 2 * k);
+      if (k >= 1) return land();
+      camera.quaternion.slerpQuaternions(flight.q0, flight.q1, e);
+      const t = flight.t0.clone().lerp(flight.t1, e), d = flight.d0 * (flight.d1 / flight.d0) ** e;
+      camera.position.copy(t).addScaledVector(new THREE.Vector3(0, 0, 1).applyQuaternion(camera.quaternion), d); camera.updateMatrixWorld();
+    };
+    // Square onto a frame, with the model filling the picture
+    const facing = (F) => {
+      const b = modelBox(), n = new THREE.Vector3(...F.n), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) toFrame(F, [x, y, z]).forEach((v, i) => { lo[i] = Math.min(lo[i], v); hi[i] = Math.max(hi[i], v); });
+      const t = fromFrame(F, (lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2);
+      return { t, u: F.y, p: new THREE.Vector3(...t).addScaledVector(n, reach(hi[0] - lo[0], hi[1] - lo[1], Math.max(0, hi[2]))).toArray() };
+    };
+    let left = null; // the sketch that was turned to, and how the model was seen before
+    const square = (F) => { left = { F, was: lookingAt(camera, controls) }; setState({ turning: true }); planeG.visible = false; const to = facing(F); swing(to); planeG.visible = false; };
+    const leave = () => {
+      const { F } = left; let { was } = left;
+      left = null;
+      const at = facing(F), n = new THREE.Vector3(...F.n);
+      if (Math.abs(new THREE.Vector3(...was.p).sub(new THREE.Vector3(...was.t)).normalize().dot(n)) > 0.999) was = null;
+      if (!was) { setView(VIEWS.iso); was = lookingAt(camera, controls); }
+      goto(at); swing(was);
+    };
+    // A square view with nothing built yet chooses its plane, so that a sketch can start on it at once
+    const chosen = (v) => {
+      const s = getState();
+      if (!VIEWS[v] || s.prompt || s.mode !== "3d" || s.doc.space) return;
+      if (FACING[v] && !s.bodies.length && !s.doc.features.some((f) => f.type === "mesh")) setState({ pick3d: [{ ref: { std: FACING[v] }, flat: true, frame: STD_FRAMES[FACING[v]] }], selectedFeature: null });
+      else if (s.pick3d.length === 1 && s.pick3d[0].ref.std && !s.pick3d[0].p) setState({ pick3d: [] });
+    };
     const setView = (dir) => {
       const b = box(), c = b.getCenter(new THREE.Vector3()), r = b.getSize(new THREE.Vector3()).length() || 100;
       const d = new THREE.Vector3(...dir).normalize();
       camera.up.set(0, 0, 1);
       if (Math.abs(d.z) > 0.99) camera.up.set(0, d.z > 0 ? 1 : -1, 0);
-      camera.position.copy(c).addScaledVector(d, r * 2.2);
+      stop();
+      let far = r * 2.2;
+      if (Math.max(...d.toArray().map(Math.abs)) > 0.999) { // square onto a plane: it fills the picture
+        const s = getState(), size = modelBox().getSize(new THREE.Vector3()), none = !s.bodies.length && !meshG.children.length, R = size.length() * 1.24, side = new THREE.Vector3().crossVectors(camera.up, d);
+        if (none) { if (sketchG.children.length === 0) c.set(0, 0, 0); far = reach(R, R, 0); } else { const b2 = box().getSize(new THREE.Vector3()), along = (a) => Math.abs(a.x) * b2.x + Math.abs(a.y) * b2.y + Math.abs(a.z) * b2.z; far = reach(along(side), along(camera.up), along(d) / 2); }
+      }
+      camera.position.copy(c).addScaledVector(d, far);
       controls.target.copy(c);
       camera.updateProjectionMatrix();
       controls.update();
     };
     const overlay = makeOverlay(over.current, camera, controls);
     const goto = (c) => { camera.position.set(...c.p); camera.up.set(...c.u); controls.target.set(...c.t); controls.update(); };
-    runtime.view3d = { picture: (w, h, n, tick, fit) => { busy = true; const b = box0(), P = []; for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) P.push([x, y, z]); return studio.picture(getState().doc, w, h, n, tick, fit && P).finally(() => { busy = false; }); }, snapshot: () => snapshot(), overlay, goto, camera: () => lookingAt(camera, controls), setView: (v) => setView(VIEWS[v] || v), shot: () => shot(), look: (p) => { const to = new THREE.Vector3(...p), d = camera.position.clone().sub(controls.target); controls.target.copy(to); camera.position.copy(to).add(d); controls.update(); }, fit: () => setView(camera.position.clone().sub(controls.target).normalize().toArray()) };
+    runtime.view3d = { square, pickView: (v) => { setView(VIEWS[v]); chosen(v); }, picture: (w, h, n, tick, fit) => { busy = true; const b = box0(), P = []; for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) P.push([x, y, z]); return studio.picture(getState().doc, w, h, n, tick, fit && P).finally(() => { busy = false; }); }, snapshot: () => snapshot(), overlay, goto, camera: () => lookingAt(camera, controls), setView: (v) => setView(VIEWS[v] || v), shot: () => shot(), look: (p) => { const to = new THREE.Vector3(...p), d = camera.position.clone().sub(controls.target); controls.target.copy(to); camera.position.copy(to).add(d); controls.update(); }, fit: () => setView(camera.position.clone().sub(controls.target).normalize().toArray()) };
     // the result alone on white, for the report
     const shot = () => {
       sync(); results.rest();
@@ -567,12 +623,13 @@ export const Viewport3D = () => {
       const id = h?.object.userData.body || null;
       if (pr?.kind === "body") { if (id) respond({ type: "body", id }); return; }
       if (pr) return;
+      endEdit();
       const q = pickAt(ev, IDLE), more = ev.ctrlKey || ev.shiftKey;
       if (!q) return setState(id ? { selectedBody: id, selectedFeature: id, pick3d: [] } : { selectedBody: null, selectedFeature: null, pick3d: [] });
       const own = q.ref.sketch || q.ref.plane || q.ref.f?.split("/")[0] || null, known = s.doc.features.some((f) => f.id === own);
       setState({ pick3d: more ? toggle(s.pick3d, q) : [q], selectedBody: null, selectedFeature: known ? own : more ? s.selectedFeature : null });
     };
-    const onDbl = (ev) => { if (isActive() || results.group.visible) return; if (!getState().markup && overlay.hit(...spot(ev))) { run("PMIEDIT"); return; } const q = pickAt(ev, ["sketch"]); if (q) return openSketch(q.ref.sketch); const h = hits(ev, [bodiesG]).list.find((x) => x.object.isMesh), f = h && isComp(h.object.userData.body); if (f) enterPart(f.params.part); };
+    const onDbl = (ev) => { if (isActive() || results.group.visible) return; if (!getState().markup && overlay.hit(...spot(ev))) { run("PMIEDIT"); return; } const q = pickAt(ev, ["sketch"]); if (q) return openSketch(q.ref.sketch); const h = hits(ev, [bodiesG]).list.find((x) => x.object.isMesh), f = h && isComp(h.object.userData.body); if (f) return void enterPart(f.params.part); const p = h && pickAt(ev, ["face"]), own = p?.ref.f.split("/")[0]; if (own && getState().doc.features.some((x) => x.id === own)) editFeature(own); };
     let moved = 0;
     const onHover = (ev) => {
       if (ev.buttons || Date.now() - moved < 30 || results.group.visible) return;
@@ -612,8 +669,11 @@ export const Viewport3D = () => {
     };
     const loop = () => {
       raf = requestAnimationFrame(loop);
-      if (busy || getState().mode !== "3d") return;
-      controls.update(); cam.tick(Math.min(0.1, clock.getDelta()));
+      if (busy || (getState().mode !== "3d" && !flight)) return;
+      if (flight) turning(); else controls.update();
+      const sight = camera.getWorldDirection(new THREE.Vector3());
+      for (const o of planeG.children) if (o.userData.edge) o.visible = Math.abs(o.userData.edge.dot(sight)) > 0.02; // a plane seen from its edge is only a line across the picture
+       cam.tick(Math.min(0.1, clock.getDelta()));
       const turn = results.group.visible ? results.tick(performance.now()) : null;
       if (turn != null && turn !== getState().sim.view.frame) setResultView({ frame: turn });
       sun.position.copy(camera.position).addScaledVector(camera.up, camera.position.distanceTo(controls.target) * 0.35);
@@ -647,9 +707,10 @@ export const Viewport3D = () => {
       if (changed("b", "st", "si", "sa", "rb", "lv", "ex", "fr")) buildSigns();
       bodiesG.visible = !cam.sync(s) && !results.group.visible;
       if (first) setView([-1, -1, 0.8]);
-      if (s.viewReq !== last.vr && s.viewReq) setView(VIEWS[s.viewReq.v]);
+      if (s.viewReq !== last.vr && s.viewReq) { setView(VIEWS[s.viewReq.v]); const { v } = s.viewReq; setTimeout(() => chosen(v), 0); }
       if (s.zoomFit3d !== last.zf && s.zoomFit3d) setTimeout(() => runtime.view3d.fit(), 50);
       last = now;
+      if (left && !s.doc.space) leave();
     };
     const unsub = subscribe(sync);
     sync();
@@ -671,10 +732,11 @@ export const Viewport3D = () => {
       <AnalysisBar />
       <MarkupBar />
       <LookPanel />
+      <OnModel />
       <ResultBar />
-      <ViewCube ref={cubeRef} onPick={(v) => runtime.view3d?.setView(v)} />
+      <ViewCube ref={cubeRef} onPick={(v) => runtime.view3d?.pickView(v)} />
       <div className="pointer-events-none absolute bottom-3 left-3 font-mono text-[10px] text-[#5E6877]" data-testid="viewport-hint">
-        Sol: döndür · Orta/Sağ: kaydır · Tekerlek: yakınlaştır · Yüz, kenar veya taslağa tıkla: seç · Ctrl: birden çok · Taslağa çift tıkla: düzenle
+        Sol: döndür · Orta/Sağ: kaydır · Tekerlek: yakınlaştır · Yüz, kenar veya taslağa tıkla: seç · Ctrl: birden çok · Parçaya veya taslağa çift tıkla: ölçülerini düzenle
       </div>
     </div>
   );

@@ -34,6 +34,8 @@ export function run(raw) {
   if (gen && cmd.transparent) { log(`'${name}`, "cmd"); return nest(cmd.fn, name); }
   if (gen) cancel(true);
   lastCmd = name;
+  if (getState().edit3d) setState({ edit3d: null });
+  runtime.drawOn?.(name); // a shape drawn with a flat face selected goes onto that face
   runtime.ran?.(name);
   log(`Komut: ${name}`, "cmd");
   if (cmd.mode && getState().mode !== cmd.mode) setState({ mode: cmd.mode, ribbon: cmd.mode === "3d" ? "3b" : getState().ribbon });

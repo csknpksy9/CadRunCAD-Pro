@@ -55,7 +55,7 @@ function useGlobalKeys() {
       const F = { F3: "osnap", F7: "grid", F8: "ortho", F9: "snap", F10: "polar", F11: "otrack", F12: "dyn" };
       if (F[e.key]) { e.preventDefault(); const k = F[e.key]; setState({ [k]: !getState()[k] }); log(`<${k.toUpperCase()} ${getState()[k] ? "açık" : "kapalı"}>`); return; }
       if (e.key === "F1") { e.preventDefault(); return run("HELP"); }
-      if (e.key === "Escape") { if (isActive()) cancel(); else { runtime.view2d?.dropWindow?.(); setState({ selection: [], selectedBody: null, hlBodies: [], conSel: null, selPmi: null, pick3d: [], selectedFeature: getState().mode === "3d" ? null : getState().selectedFeature }); } return; }
+      if (e.key === "Escape") { if (isActive()) cancel(); else { runtime.view2d?.dropWindow?.(); setState({ selection: [], selectedBody: null, hlBodies: [], conSel: null, selPmi: null, edit3d: null, pick3d: [], selectedFeature: getState().mode === "3d" ? null : getState().selectedFeature }); } return; }
       if (inField) return;
       const mod = e.ctrlKey || e.metaKey;
       if (e.key === "Delete" && getState().conSel && !isActive()) return dropCon(getState().conSel);
@@ -176,7 +176,7 @@ const SpaceTabs = () => {
 
 export default function Workspace() {
   const result = useStore((s) => !!s.sim.view);
-  const mode = useStore((s) => s.mode);
+  const mode = useStore((s) => s.mode), turning = useStore((s) => s.turning);
   const vports = useStore((s) => s.vports);
   const space = useStore((s) => s.space);
   useGlobalKeys();
@@ -198,7 +198,7 @@ export default function Workspace() {
             <div className="relative min-w-0 flex-1"><Canvas2D /></div>
             {vports === 2 && space === "model" && <div className="relative min-w-0 flex-1" data-testid="viewport-2"><Canvas2D /></div>}
           </div>
-          <div className={`absolute inset-0 ${mode === "3d" ? "" : "invisible"}`}><Viewport3D /></div>
+          <div className={`absolute inset-0 ${mode === "3d" || turning ? "" : "invisible"}`}><Viewport3D /></div>
           <div className={`pointer-events-none absolute left-3 top-2 font-mono text-[10.5px] text-[#5E6877] ${mode === "3d" && result ? "invisible" : ""}`} data-testid="viewport-label">
             [{mode === "2d" ? "Üst" : "Özel"}][{mode === "2d" ? "2B Tel Kafes" : "3B Model"}]
           </div>
