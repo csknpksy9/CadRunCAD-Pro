@@ -1,7 +1,8 @@
 """Where the parts of a CATIA V5 assembly (CATProduct) stand.
 
-cadmpeg does not read these files. The layout was worked out from one assembly of 2002, so newer ones may well differ: everything
-is checked as it is read, and what does not fit is refused instead of guessed. The file names no part files, only part numbers."""
+cadmpeg does not read these files. Two layouts were worked out, each from one assembly: that of 2002 (`_old`) and that of V5R21,
+2011 (`_new`). Others may well differ: everything is checked as it is read, and what does not fit is refused instead of guessed.
+The file names no part files, only part numbers."""
 import re
 import struct
 
@@ -13,6 +14,7 @@ TEXT = re.compile(rb"[^\x00-\x1f\x7f]+")
 GEOMETRY = re.compile(rb"[A-Z0-9.]{30,}")
 PLACE = b"\x8d\x81"
 HEAD = re.compile(rb"\xea[\s\S]{4}\x81\xfd\x82\x37\x80")
+TABLE = b"\x0bASMPRODUCT"  # in the newer layout the texts stand in one table after the components, and this is the first
 STAMP = rb"\x80[\s\S]{4}\x80[\s\S]{4}(?:\x80|\xfe\xf6)"
 
 
@@ -71,8 +73,65 @@ def _name(d, end, texts):
     return None
 
 
+def _placed(name, own, v):
+    """The entry of a component, or None where the numbers are no turn and a move"""
+    turn, move = np.array(v[:9]).reshape(3, 3).T, v[9:]
+    if not np.allclose(turn @ turn.T, np.eye(3), atol=1e-6) or np.linalg.det(turn) < 0:
+        return None
+    return name.decode("utf-8", "replace"), own.decode("utf-8", "replace"), [x for r, t in zip(turn, move) for x in (*map(float, r), float(t))]
+
+
+def _number(n):
+    """How a whole number stands in the newer layout"""
+    if n < 0x80:
+        return bytes([n])
+    return bytes([0xD0 | n >> 8, n & 0xFF]) if n < 0x1000 else b"\x80" + struct.pack("<I", n)
+
+
+NUMBER = rb"([\x00-\x7f]|[\xd0-\xdf][\s\S]|\x80[\s\S]{4})"
+
+
+def _value(b):
+    return b[0] if len(b) == 1 else (b[0] & 0xF) << 8 | b[1] if len(b) == 2 else struct.unpack("<I", b[1:])[0]
+
+
+def _new(d):
+    """The layout of V5R21: texts are named by their number in the table"""
+    end = d.find(TABLE)
+    texts, i = [], end
+    while end >= 0 and i < len(d) and TEXT.fullmatch(s := d[i + 1:i + d[i]]) and len(s) == d[i] - 1:
+        texts.append(s)
+        i += len(s) + 1
+    if b"_InstanceName" not in texts or b"_Position" not in texts:
+        return None
+    d = d[:end]
+    for first in range(0x20, 0x60):  # the number of the first text depends on what stands before the table
+        of = lambda b: texts[k] if 0 <= (k := _value(b) - first) < len(texts) else None
+        kind, own, place = [re.escape(_number(first + texts.index(t))) for t in (TABLE[1:], b"_InstanceName", b"_Position")]
+        heads = list(re.finditer(kind + NUMBER + rb"\xea[\s\S]{4}\x80", d))
+        if len(heads) < 2 or not re.search(place + NUMBER + rb"\xe8\xf4\x07\x37" + PLACE, d):
+            continue
+        out = []
+        for h, after in zip(heads[1:], [*(h.start() for h in heads[2:]), len(d)]):  # the first is the assembly itself
+            part = d[h.end():after]
+            i = re.search(own + rb"\x82\xe8\xc0\x12\x37" + NUMBER + rb"\xfe", part)
+            at = re.search(place + NUMBER + rb"\xe8\xf4\x07\x37" + PLACE, part)
+            v = _numbers(part, at.end(), 12) if at else None
+            name, called = of(h[1]), of(i[1]) if i else None
+            got = _placed(name, called, v) if v and name and called and not name.startswith(b"_") else None
+            if not got:
+                return None
+            out.append(got)
+        return out
+    return None
+
+
 def read(data):
     """→ [(part number, instance name, 3x4 matrix row by row in mm)], or None where the file is laid out in another way"""
+    return _old(data) or _new(data)
+
+
+def _old(data):
     start = data.find(b"\x0fcatalogManager")
     if start < 0 or b"CATProdCont" not in data:
         return None
@@ -89,10 +148,10 @@ def read(data):
         name = _name(d, m.start(), texts)
         if not name or name.startswith((b"_", b"Cx_")):
             return None
-        turn, move = np.array(v[:9]).reshape(3, 3).T, v[9:]
-        if not np.allclose(turn @ turn.T, np.eye(3), atol=1e-6) or np.linalg.det(turn) < 0:
-            return None
         i = re.search(rb"\x12\x01([\x02-\x7f])", d[m.end():at])
         own = d[m.end() + i.end():m.end() + i.end() + i[1][0] - 1] if i else name
-        out.append((name.decode(), own.decode("utf-8", "replace"), [x for r, t in zip(turn, move) for x in (*map(float, r), float(t))]))
+        got = _placed(name, own, v)
+        if not got:
+            return None
+        out.append(got)
     return out or None

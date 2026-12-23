@@ -7,6 +7,7 @@ import sys
 import cadquery as cq
 import numpy as np
 import pytest
+from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepTools import BRepTools_WireExplorer
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -19,6 +20,10 @@ CENTRE = np.array([40 - R, 0, 10 - R])
 
 def xyz(p):
     return dict(zip("xyz", map(float, p.toTuple() if hasattr(p, "toTuple") else p)))
+
+
+def loc(p):
+    return {"x": p.X(), "y": p.Y(), "z": p.Z()}
 
 
 def solved(v):
@@ -43,12 +48,14 @@ def written(body):
     at = lambda p: f"v{min(range(len(vs)), key=lambda i: (vs[i].Center() - p).Length)}"  # noqa: E731
     for i, e in enumerate(es):
         a, b = e.startPoint(), e.endPoint()
-        if e.geomType() == "LINE":
+        if e.geomType() not in ("LINE", "CIRCLE"):
+            c, t = {"kind": "unknown"}, [0, 1]
+        elif e.geomType() == "LINE":
             c, t = {"kind": "line", "origin": xyz(a), "direction": xyz((b - a) / e.Length())}, [0, e.Length()]
         else:
-            o = e.arcCenter()
-            x = (a - o) / R
-            c, t = {"kind": "circle", "center": xyz(o), "axis": xyz(x.cross((b - o) / R)), "ref_direction": xyz(x), "radius": R}, [0, math.pi / 2]
+            o, r = e.arcCenter(), e.radius()
+            x = (a - o) / r
+            c, t = {"kind": "circle", "center": xyz(o), "axis": xyz(x.cross(e.tangentAt(0))), "ref_direction": xyz(x), "radius": r}, [0, e.Length() / r]
         g["curves"].append({"id": f"c{i}", "geometry": solved(c)})
         g["edges"].append({"id": f"e{i}", "carrier": {"curve": f"c{i}", "param_range": t}, "ends": {"start": at(a), "end": at(b)}})
     for i, f in enumerate(body.Faces()):
@@ -57,7 +64,8 @@ def written(body):
             u = f.Edges()[0].tangentAt(0) if f.Edges()[0].geomType() == "LINE" else cq.Vector(1, 0, 0)
             s = {"kind": "plane", "origin": xyz(f.Center()), "normal": xyz(n), "u_axis": xyz(u)}
         else:
-            s = {"kind": "cylinder", "origin": xyz(CENTRE), "axis": xyz((0, 1, 0)), "ref_direction": xyz((1, 0, 0)), "radius": R}
+            c = BRepAdaptor_Surface(f.wrapped).Cylinder() if f.geomType() == "CYLINDER" else None
+            s = {"kind": "cylinder", "origin": loc(c.Location()), "axis": loc(c.Axis().Direction()), "ref_direction": loc(c.XAxis().Direction()), "radius": c.Radius()} if c else {"kind": "unknown"}
         g["surfaces"].append({"id": f"s{i}", "geometry": solved(s)})
         g["faces"].append({"id": f"f{i}", "shell": "h", "surface": f"s{i}", "loops": {"kind": "classified", "outer": f"l{i}", "inner": []}})
         ring = [next(k for k, e in enumerate(es) if e.isSame(x)) for x in along(f.outerWire())]
@@ -125,6 +133,37 @@ def test_strip_known_only_by_its_edges(lost_edges):
     shape, missing, guessed = native_mend.mend(without(BODY.val(), body), g, report(fid))
     assert not missing and guessed == 1
     assert len(shape.Solids()) == 1 and shape.isValid() and shape.Volume() == pytest.approx(BODY.val().Volume(), rel=2e-4)
+
+
+def half_shaft():
+    """Half a shaft with a slanting end, rounded where the two meet"""
+    body = cq.Workplane("XY").moveTo(-10, 0).threePointArc((0, -10), (10, 0)).close().extrude(30)
+    body = body.cut(cq.Workplane("YZ").moveTo(-20, 12).lineTo(5, 22).lineTo(5, 40).lineTo(-20, 40).close().extrude(40, both=True))
+    top = max((e for e in body.val().Edges() if e.geomType() != "LINE"), key=lambda e: e.Center().z)
+    return body.val().fillet(1.5, [top])
+
+
+def test_ball_between_a_cylinder_and_a_slanting_plane():
+    """Neither of the long edges has a curve: only the way of the ball tells them"""
+    body = half_shaft()
+    g, faces = written(body)
+    fid = next(k for k, f in faces.items() if f.geomType() not in ("PLANE", "CYLINDER"))
+    beside = [k for k, f in faces.items() if k != fid and any(e.isSame(x) for e in f.Edges() for x in faces[fid].Edges())]
+    left = cq.Compound.makeCompound([f for k, f in faces.items() if k != fid and k not in beside])  # cadmpeg cannot write these either
+    lost = {"export": {"losses": [x for k in (fid, *beside) for x in report(k)["export"]["losses"]]}}
+    shape, missing, guessed = native_mend.mend(left, g, lost)
+    assert not missing and guessed == 1
+    assert len(shape.Solids()) == 1 and shape.isValid() and shape.Volume() == pytest.approx(body.Volume(), rel=1e-4)
+    new = min(shape.Faces(), key=lambda f: (f.Center() - faces[fid].Center()).Length)
+    assert new.Area() == pytest.approx(faces[fid].Area(), rel=5e-3)
+
+
+def test_the_other_part_of_a_circle():
+    whole = cq.Edge.makeCircle(7, cq.Vector(1, 2, 3), cq.Vector(0, 1, 1), 0, 130)
+    rest = native_mend._rest(whole)
+    assert rest.Length() + whole.Length() == pytest.approx(14 * math.pi, rel=1e-5)
+    assert (rest.startPoint() - whole.endPoint()).Length < 1e-6 and (rest.endPoint() - whole.startPoint()).Length < 1e-6
+    assert native_mend._rest(cq.Edge.makeLine(cq.Vector(0, 0, 0), cq.Vector(1, 0, 0))) is None
 
 
 def test_nothing_known_of_a_face_leaves_the_rest():

@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import catproduct as catproduct_reader  # noqa: E402
 import exchange  # noqa: E402
 import native_cad  # noqa: E402
-from native_files import IDENTITY, catproduct, nx_assembly, sldasm  # noqa: E402
+from native_files import IDENTITY, catproduct, catproduct_2011, nx_assembly, sldasm  # noqa: E402
 from test_exchange import API, box_of, shapes  # noqa: E402
 
 pytestmark = pytest.mark.skipif(not native_cad.program(), reason="cadmpeg is not installed")
@@ -73,7 +73,17 @@ def test_names_that_pack_and_go_gives_library_parts():
 
 
 STRAIGHT, QUARTER = (1, 0, 0, 0, 1, 0, 0, 0, 1), (0, 1, 0, -1, 0, 0, 0, 0, 1)
-PRODUCT = catproduct([("Govde", "1", STRAIGHT, (0, 0, 0)), ("Pim", "vida", QUARTER, (12.5, -3.25, 40)), ("Pim", "vida.2", STRAIGHT, (100, 0, 0))])
+PLACED = [("Govde", "1", STRAIGHT, (0, 0, 0)), ("Pim", "vida", QUARTER, (12.5, -3.25, 40)), ("Pim", "vida.2", STRAIGHT, (100, 0, 0))]
+PRODUCT = catproduct(PLACED)
+
+
+def test_newer_catia_assembly_places():
+    new = catproduct_2011(PLACED)
+    assert catproduct_reader.read(new) == catproduct_reader.read(PRODUCT)
+    many = [(f"Parca {i}", f"Parca {i}.1", QUARTER, (i, 0.5, 0)) for i in range(60)]  # more texts than one byte can number
+    assert [(a, b) for a, b, _ in catproduct_reader.read(catproduct_2011(many))] == [(a, b) for a, b, *_ in many]
+    assert catproduct_reader.read(new.replace(b"\xe9\xe8\xe8\xe8\xe8\xe7", b"\xe7\xe8\xe8\xe8\xe8\xe7")) is None  # no turn at all
+    assert catproduct_reader.read(new.replace(b"\x12\x37", b"\x12\x38", 1)) is None  # a component without its name
 
 
 def test_catia_assembly_places():

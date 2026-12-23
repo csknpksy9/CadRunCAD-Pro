@@ -320,6 +320,13 @@ export async function openFiles(files, open) {
   const pics = files.filter((f) => isPicture(f.name));
   let rest = files.filter((f) => !isPicture(f.name)), first = true;
   if (!rest.length) { if (files.length > 1) log("Resimler tek tek eklenir; ilki yerleştiriliyor", "warn"); return importFile(files[0], false); }
+  // an assembly packed without its parts places nothing; the STEP file packed beside it holds them all
+  const whole = rest.find((f) => packed.has(f) && ["step", "stp"].includes(extOf(f.name)));
+  const empty = rest.filter((f) => packed.has(f) && ["sldasm", "catproduct", "iam", "asm"].includes(extOf(f.name)));
+  if (whole && empty.length && rest.filter((f) => isNative(f.name)).length === empty.length) {
+    log(`${empty.map((f) => f.name).join(", ")} parça dosyaları olmadan gelmiş, ZIP'teki ${whole.name} açılıyor`, "warn");
+    rest = rest.filter((f) => !empty.includes(f));
+  }
   const native = rest.filter((f) => isNative(f.name)), main = native.find((f) => mayHoldParts(f.name) && extOf(f.name) !== "prt") || native.find((f) => mayHoldParts(f.name));
   if (main && native.length > 1) {
     const used = await importFile(main, open, native.filter((f) => f !== main));
