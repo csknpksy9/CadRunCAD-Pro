@@ -2,6 +2,7 @@
 import math
 
 import cadquery as cq
+import numpy as np
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepLib import BRepLib
 from OCP.HLRAlgo import HLRAlgo_Projector
@@ -26,7 +27,31 @@ def _edges(compounds):
             continue
         BRepLib.BuildCurves3d_s(c)
         out.extend(filter(None, (_flat(e) for e in cq.Shape.cast(c).Edges())))
-    return out
+    return [_round(s) if s["t"] == "poly" else s for s in out]
+
+
+def _round(s):
+    """Outlines of round faces come back as splines: the circle or arc they follow, if there is one."""
+    p = np.array(s["pts"])
+    (ax, ay), (bx, by), (cx, cy) = p[0], p[len(p) // 3], p[2 * len(p) // 3]
+    d, size = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by)), np.ptp(p, axis=0).max()
+    if abs(d) < 1e-9 or size < 0.01:
+        return s
+    a2, b2, c2 = ax * ax + ay * ay, bx * bx + by * by, cx * cx + cy * cy
+    m = np.array([a2 * (by - cy) + b2 * (cy - ay) + c2 * (ay - by), a2 * (cx - bx) + b2 * (ax - cx) + c2 * (bx - ax)]) / d
+    r, tol = math.dist(m, p[0]), min(6e-3, 2e-3 * size + 1e-5)
+    if r > 50 * size:  # nearly straight
+        return s
+    for n in (0, 1, 2, 3):  # the roundest numbers that still follow the curve
+        c, R = np.round(m, n) + 0.0, round(r, n)
+        if R > 0 and np.abs(np.hypot(*(p - c).T) - R).max() < tol:
+            if math.dist(p[0], p[-1]) < 1e-3:
+                return {"t": "circle", "c": c.tolist(), "r": R}
+            a0, a1 = (math.atan2(*(q - c)[::-1]) for q in (p[0], p[-1]))
+            if d < 0:
+                a0, a1 = a1, a0
+            return {"t": "arc", "c": c.tolist(), "r": R, "a0": a0, "a1": a1}
+    return s
 
 
 def _key(s):
@@ -95,7 +120,69 @@ def _tidy(visible, hidden):
         return out
 
     circles = sorted(visible, key=lambda s: s["t"] != "circle")
-    return V + curves(circles), H + curves(sorted(hidden, key=lambda s: s["t"] != "circle"))
+    V += curves(circles)
+    return V, H + _uncovered(curves(sorted(hidden, key=lambda s: s["t"] != "circle")), V)
+
+
+def _points(s, n=48):
+    if s["t"] == "line":
+        return np.array(s["p1"]) + np.linspace(0, 1, n + 1)[:, None] * np.subtract(s["p2"], s["p1"])
+    if s["t"] == "poly":
+        return np.array(s["pts"])
+    a0 = s.get("a0", 0.0)
+    span = (s["a1"] - a0) % (2 * math.pi) if s["t"] == "arc" else 2 * math.pi
+    a = a0 + np.linspace(0, 1, n + 1) * (span or 2 * math.pi)
+    return np.array(s["c"]) + s["r"] * np.column_stack([np.cos(a), np.sin(a)])
+
+
+def _uncovered(items, over, tol=5e-3):
+    """The parts of the curves in `items` that do not run along something in `over`."""
+    if not items or not over:
+        return items
+    rows = [(p.min(0) - tol, p.max(0) + tol, s, p) for s in over for p in [_points(s)]]
+    lows, highs = np.array([r[0] for r in rows]), np.array([r[1] for r in rows])
+
+    def on(p, s, q):
+        """Which of the points p lie on the curve s, given by its points q."""
+        if s["t"] in ("circle", "arc"):
+            d = p - np.array(s["c"])
+            ok = np.abs(np.hypot(*d.T) - s["r"]) < tol
+            if s["t"] == "arc":
+                e = tol / s["r"]
+                ok &= (np.arctan2(d[:, 1], d[:, 0]) - s["a0"] + e) % (2 * math.pi) <= (s["a1"] - s["a0"]) % (2 * math.pi) + 2 * e
+            return ok
+        a, u = q[:-1], np.diff(q, axis=0)
+        L = np.maximum((u ** 2).sum(1), 1e-18)
+        w = p[:, None] - a[None]
+        t = np.clip((w * u).sum(2) / L, 0, 1)
+        return (np.linalg.norm(w - t[..., None] * u, axis=2) < tol).any(1)
+
+    out = []
+    for s in items:
+        p = _points(s)
+        free = np.ones(len(p), bool)
+        for i in np.nonzero((lows <= p.max(0)).all(1) & (highs >= p.min(0)).all(1))[0]:
+            free &= ~on(p, rows[i][2], rows[i][3])
+        inner = free[1:] | free[:-1]  # pieces between neighbouring points; an end that only touches does not hide its piece
+        if inner.all():
+            out.append(s)
+            continue
+        i = 0
+        while i < len(inner):
+            j = i
+            while j < len(inner) and inner[j]:
+                j += 1
+            if j - i > 1:
+                if s["t"] == "poly":
+                    out.append({"t": "poly", "pts": [[_r(x), _r(y)] for x, y in p[i:j + 1]]})
+                elif s["t"] == "line":
+                    out.append({"t": "line", "p1": [_q(v) for v in p[i]], "p2": [_q(v) for v in p[j]]})
+                else:
+                    a0 = s.get("a0", 0.0)
+                    k = ((s["a1"] - a0) % (2 * math.pi) if s["t"] == "arc" else 2 * math.pi) / (len(p) - 1)
+                    out.append({"t": "arc", "c": s["c"], "r": s["r"], "a0": a0 + k * i, "a1": a0 + k * j})
+            i = j + 1
+    return out
 
 
 def _axes(shape, n, x, y):
@@ -133,7 +220,7 @@ def _axes(shape, n, x, y):
     return out
 
 
-def project(shapes, n, x, hidden=True, cut=None):
+def project(shapes, n, x, hidden=True, cut=None, smooth=False):
     n = _unit(n)
     x = _unit(cq.Vector(*map(float, x)) - n * cq.Vector(*map(float, x)).dot(n))
     y = n.cross(x)
@@ -172,13 +259,15 @@ def project(shapes, n, x, hidden=True, cut=None):
     vis = _edges([h.VCompound(), h.OutLineVCompound()])
     hid = _edges([h.HCompound(), h.OutLineHCompound()]) if hidden else []
     vis, hid = _tidy(vis, hid)
+    # where a rounding runs into a flat face: drawn thin, on request
+    soft = _uncovered(_tidy(_edges([h.Rg1LineVCompound()]), [])[0], vis) if smooth else []
     xs, ys = [], []
     for s in vis + hid:
         q = s.get("pts") or ([s["p1"], s["p2"]] if "p1" in s else [[s["c"][0] - s["r"], s["c"][1] - s["r"]], [s["c"][0] + s["r"], s["c"][1] + s["r"]]])
         xs += [a for a, _ in q]
         ys += [b for _, b in q]
     axes = [a for s in shapes for a in _axes(s, n, x, y)]
-    return {"visible": vis, "hidden": hid, "axes": axes, "hatches": hatches, "bbox": [min(xs), min(ys), max(xs), max(ys)] if xs else [0, 0, 0, 0],
+    return {"visible": vis, "hidden": hid, "smooth": soft, "axes": axes, "hatches": hatches, "bbox": [min(xs), min(ys), max(xs), max(ys)] if xs else [0, 0, 0, 0],
             "x": [x.x, x.y, x.z], "y": [y.x, y.y, y.z], "n": [n.x, n.y, n.z]}
 
 
@@ -203,4 +292,4 @@ def drawing(features, views):
     shapes = [s for s in bodies.values() if s.Faces()]
     if not shapes:
         raise ValueError("Görünüşü alınacak katı gövde yok")
-    return {"views": [{"id": v.get("id"), **project(shapes, v["n"], v["x"], v.get("hidden", True), v.get("cut"))} for v in views], "errors": errors}
+    return {"views": [{"id": v.get("id"), **project(shapes, v["n"], v["x"], v.get("hidden", True), v.get("cut"), v.get("smooth", False))} for v in views], "errors": errors}

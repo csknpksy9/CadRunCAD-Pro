@@ -7,6 +7,7 @@ import { baseName, freshName, isPar, syncCons } from "./constrain";
 import { fieldValue } from "./fields";
 import { keepValues, solveSketches, valuesMoved } from "./solid";
 import { measured } from "./drive";
+import { hasViews, refit, viewDims } from "./views";
 import { settle, paperDims, enter, activeLayout, activeVp, layoutsOf, autoViewport, layoutSheet } from "./spaces";
 
 export const DEFAULT_LAYERS = [
@@ -96,7 +97,7 @@ export function commit(fn) {
   const prev = state.doc.entities, same = (doc.space?.id || doc.space?.name) === (state.doc.space?.id || state.doc.space?.name);
   let entities = doc.entities;
   if (same) {
-    if (doc.space?.kind === "layout") entities = paperDims(prev, settle(prev, entities));
+    if (doc.space?.kind === "layout") entities = viewDims(prev, paperDims(prev, settle(prev, entities)));
     const cur = entities === doc.entities ? doc : { ...doc, entities }, held = holdDims(prev, cur);
     let r = syncCons(state.doc, held, state.activeCmd, onLocked(doc));
     if (r.error && held !== cur) { r = syncCons(state.doc, cur, state.activeCmd, onLocked(doc)); if (!r.error) log("Bu ölçü zaten belirli; yalnızca bilgi olarak eklendi", "warn"); }
@@ -170,6 +171,7 @@ export function goSpace(space) { setState((s) => ({ doc: enter(s.doc, space), se
 export function setSheet(patch) {
   const d = state.doc, l = activeLayout(d), first = !l || l.id === layoutsOf(d)[0].id;
   let n = first ? { ...d, sheet: { ...d.sheet, ...patch } } : { ...d, layouts: d.layouts.map((x) => (x.id === l.id ? { ...x, sheet: { ...x.sheet, ...patch } } : x)) };
+  if (n.space?.kind === "layout" && hasViews(n.entities)) n = { ...n, entities: refit(n.entities, layoutSheet(d), layoutSheet(n)) };
   if (n.space?.kind === "layout") { const sheet = layoutSheet(n); n = { ...n, entities: n.entities.map((e) => (e.auto ? autoViewport(n, sheet, e) : e)) }; }
   setState({ doc: n, dirty: true });
 }

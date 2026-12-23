@@ -9,11 +9,13 @@ import { commandNames } from "@/cad/engine";
 import { ltypesOf, drawEntity, makeView } from "@/cad/render2d";
 import { TextDialog, StyleDialog, DimStyleDialog, HatchDialog, SettingsDialog, QSelectDialog, AttrDialog } from "./DraftDialogs";
 import { activeLayout, layoutSheet, layoutsOf } from "@/cad/spaces";
+import { hasViews, offSheet, sheetFit } from "@/cad/views";
 import { setSheet } from "@/cad/store";
 import { entBox } from "@/cad/geom";
 import { plot, renderSheet } from "@/cad/plot";
 import { PAPERS, SCALES, FIELDS, scaleLabel, fitScale, placement } from "@/cad/sheet";
 import { FORMS, fromForm } from "@/cad/symbols";
+import { DrawingDialog } from "./DrawingDialog";
 import { SheetSetDialog } from "./SheetSetDialog";
 import { ParamDialog } from "./ParamDialog";
 import { MaterialDialog, StudyDialog } from "./SimDialogs";
@@ -180,7 +182,7 @@ const PlotDialog = () => {
       <select data-testid={`plot-${k}`} value={sheet[k]} onChange={(e) => upd({ [k]: parse(e.target.value) })} className={inputCls}>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
     </label>
   );
-  const auto = !layout.entities && !doc.space ? true : (doc.space?.kind === "layout" ? doc.entities : layout.entities || []).some((e) => e.auto), ok = !auto || placement(doc, sheet).fits;
+  const auto = !layout.entities && !doc.space ? true : (doc.space?.kind === "layout" ? doc.entities : layout.entities || []).some((e) => e.auto), views = doc.space?.kind === "layout" && hasViews(doc.entities), ok = views ? !offSheet(doc.entities, sheet) : !auto || placement(doc, sheet).fits;
   return (
     <DialogContent className={`${DLG} max-h-[94vh] max-w-[1080px] overflow-y-auto`} data-testid="plot-modal">
       <DialogHeader><DialogTitle className="text-[14px] text-white">Sayfa Yapısı, Antet ve Çizdir: {layout.name}</DialogTitle><DialogDescription className="text-[11px] text-[#8C97A7]">ISO 5457 kâğıt ve çerçeve, ISO 7200 antet, ISO 5455 ölçekler</DialogDescription></DialogHeader>
@@ -194,7 +196,7 @@ const PlotDialog = () => {
             {Sel({ k: "paper", label: "Kâğıt", options: [...PAPERS, ...(PAPERS.includes(sheet.paper) ? [] : [sheet.paper])].map((p) => [p, p]) })}
             {Sel({ k: "orient", label: "Yön", options: [["landscape", "Yatay"], ["portrait", "Dikey"]] })}
             {Sel({ k: "scale", label: "Ölçek", options: SCALES.map((s) => [s, scaleLabel(s)]), parse: Number })}
-            <button data-testid="plot-fit" onClick={() => upd({ scale: fitScale(doc, sheet) })} className="mt-[18px] h-7 rounded border border-[#3E485C] text-[11.5px] hover:border-[#00E5FF]">En uygun ölçek</button>
+            <button data-testid="plot-fit" onClick={() => upd({ scale: views ? sheetFit(doc.entities, sheet) : fitScale(doc, sheet) })} className="mt-[18px] h-7 rounded border border-[#3E485C] text-[11.5px] hover:border-[#00E5FF]">En uygun ölçek</button>
             {Sel({ k: "projection", label: "İzdüşüm", options: [[1, "Birinci açı (Avrupa)"], [3, "Üçüncü açı (ABD)"]], parse: Number })}
             <label className="mt-[22px] flex items-center gap-2 text-[11.5px]"><input type="checkbox" data-testid="plot-mono" checked={sheet.mono} onChange={(e) => upd({ mono: e.target.checked })} /> Siyah beyaz bas</label>
             <label className="flex items-center gap-2 text-[11.5px]"><input type="checkbox" data-testid="plot-frame" checked={sheet.frame !== false} onChange={(e) => upd({ frame: e.target.checked })} /> Çerçeve ve antet</label>
@@ -283,7 +285,7 @@ const HELP = [
   ["Parametrik", "AUTOCONSTRAIN, CONSTRAINTINFER, GEOMCONSTRAINT (GCON), GCCOINCIDENT, GCCOLLINEAR, GCCONCENTRIC, GCFIX, GCPARALLEL, GCPERPENDICULAR, GCHORIZONTAL, GCVERTICAL, GCTANGENT, GCSMOOTH, GCSYMMETRIC, GCEQUAL, DCLINEAR, DCALIGNED, DCRADIUS, DCDIAMETER, DCANGULAR, DCCONVERT, PARAMETERS (PAR), CONSTRAINTBAR (CBAR), DELCONSTRAINT (DELCON)"],
   ["Ölçü", "DIM, DIMLINEAR (DLI), DIMALIGNED (DAL), DIMRADIUS (DRA), DIMDIAMETER (DDI), DIMANGULAR (DAN), DIMARC, DIMJOGGED, DIMORDINATE (DOR), DIMCONTINUE (DCO), DIMBASELINE (DBA), QDIM, DIMCENTER (DCE), DIMSPACE, DIMBREAK, DIMEDIT (DED), DIMTEDIT, DIMREASSOCIATE, DIMSTYLE (D), LEADER (LE)"],
   ["Teknik resim", "DIMTOL (boyut toleransı ve geçme), FITS (ISO 286 sorgusu), TOLERANCE (TOL, geometrik tolerans), DATUM, ROUGHNESS (yüzey), WELD (KAYNAK), EDGE (kenar), THREAD (diş), BALLOON (poz), PARTSLIST (parça listesi), SECTIONMARK (kesit çizgisi), BREAKLINE (kırılma)"],
-  ["Görünüşler", "VIEWBASE (3B modelden ön, üst, yan ve izometrik görünüş), SECTIONVIEW (kesit), DETAILVIEW (detay), VIEWUPDATE (model değişince güncelle)"],
+  ["Görünüşler", "VIEWBASE (3B modelden ayrı paftada teknik resim: kâğıt, antet, ölçek ve görünüş seçimi), VIEWADD (paftaya görünüş ekle), SECTIONVIEW (kesit), DETAILVIEW (detay), VIEWUPDATE (görünüşleri güncelle; pafta açılırken kendiliğinden de yapılır)"],
   ["Çıktı", "SHEETSET (SSM: pafta seti), SHEETLIST, PLOT (Ctrl+P: kâğıt A4-A0, ölçek, antet), EXPORTPDF, EXPORTPNG, EXPORTSVG, PUBLISH (tüm paftalar)"],
   ["Pafta", "LAYOUT, LAYOUTNEW, LAYOUTCOPY, LAYOUTRENAME, LAYOUTDELETE, MVIEW (MV: 1-4 pencere, çokgen, nesne), VPSCALE, VPLOCK, VPCLIP, VPLAYER (pencerede dondur), VPONOFF, MSPACE, PSPACE, CHSPACE, MODELSPACE · pencereye çift tık içine girer, dışına çift tık çıkar"],
   ["3B taslak", "SKETCH3D (TASLAK, SK: düzlem veya düz yüz seçip çizim yapma; düz bir yüz seçiliyken bir çizim komutu, EXTRUDE veya KES de o yüzde yeni taslak açar), SKETCHEDIT, SKETCHCLOSE, parçaya veya ağaçtaki özelliğe çift tıklama (ölçülerini model üzerinde değiştirme), CONVERTEDGES (model kenarını taslağa alma), CONSTRUCTION (yardımcı çizgi), PLANE (yeni düzlem), PARAMETERS (ölçü adları ve formüller) · taslağa çift tık açar"],
@@ -336,6 +338,7 @@ export const Dialogs = () => {
       {d === "dsettings" && <SettingsDialog />}
       {d === "qselect" && <QSelectDialog />}
       {d === "attrs" && <AttrDialog />}
+      {d === "drawing" && <DrawingDialog />}
       {d === "sheetset" && <SheetSetDialog />}
       {d === "params" && <ParamDialog />}
       {d === "profiles" && <ProfileDialog />}

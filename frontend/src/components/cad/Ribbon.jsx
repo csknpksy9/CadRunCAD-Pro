@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { RIBBON } from "@/cad/menus";
 import { setPredict } from "@/cad/predict";
 import { setTab, tabOn } from "@/cad/tabs";
-import { run } from "@/cad/engine";
+import { isActive, run } from "@/cad/engine";
 import { useStore, setState, getState, setEntities } from "@/cad/store";
 import { Icon } from "./Icon";
 
@@ -94,7 +94,10 @@ export const Ribbon = () => {
   const tab = useStore((s) => s.ribbon);
   const panels = RIBBON[tab].panels;
   const sketch = useStore((s) => s.doc.space?.kind === "sketch");
-  const pick = (k) => setState({ ribbon: k, mode: RIBBON[k].d3 ? "3d" : "2d", ...(RIBBON[k].d3 ? { ghost: null } : {}) });
+  const pick = (k) => {
+    setState({ ribbon: k, mode: RIBBON[k].d3 ? "3d" : "2d", ...(RIBBON[k].d3 ? { ghost: null } : {}) });
+    if (k === "teknik" && !isActive()) run("DRAWINGTAB");
+  };
   const own = useStore((s) => s.ribbonTabs), [menu, setMenu] = useState(null);
   return (
     <div className="z-20 flex select-none flex-col border-b border-[#1A1D24] bg-[#252B37] shadow-md" data-testid="ribbon">

@@ -60,7 +60,7 @@ export function extentsAt(doc, scale) {
 }
 
 // Free rectangles beside the title block, then the whole frame as a last resort.
-function areas(sheet) {
+export function freeAreas(sheet) {
   const { x, y, w, h } = sheetGeom(sheet).frame;
   return [
     { x: x + PAD, y: y + PAD, w: w - 2 * PAD, h: h - TB_H - 2 * PAD },
@@ -70,12 +70,12 @@ function areas(sheet) {
 const fits = (a, b, s) => (b[2] - b[0]) * s <= a.w + 1e-6 && (b[3] - b[1]) * s <= a.h + 1e-6;
 
 export function fitScale(doc, sheet) {
-  const A = areas(sheet);
+  const A = freeAreas(sheet);
   return SCALES.find((s) => { const b = extentsAt(doc, s); return A.some((a) => fits(a, b, s)); }) || SCALES[SCALES.length - 1];
 }
 
 export function placement(doc, sheet) {
-  const b = extentsAt(doc, sheet.scale), A = areas(sheet), a = A.find((r) => fits(r, b, sheet.scale));
+  const b = extentsAt(doc, sheet.scale), A = freeAreas(sheet), a = A.find((r) => fits(r, b, sheet.scale));
   const { x, y, w, h } = sheetGeom(sheet).frame;
   return { ext: b, area: a || { x, y, w, h }, fits: !!a };
 }

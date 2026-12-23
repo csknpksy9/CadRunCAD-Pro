@@ -118,9 +118,11 @@ try {
   await cmd("2D", "EXPORTPDF");
   await until(async () => fs.readdirSync(out).some((f) => f.endsWith(".pdf")), "PDF file");
   check(true, "PDF saved");
-  await cmd("VIEWBASE", "0,0");
-  await until(async () => (await text(page)).includes("4 görünüş eklendi"), "drawing views");
-  check(true, "drawing views made from the solid");
+  await cmd("VIEWBASE");
+  await page.waitForSelector("[data-testid=drawing-create]:not([disabled])", { timeout: 60000 });
+  await page.click("[data-testid=drawing-create]");
+  await until(async () => (await text(page)).includes('"Resim1" paftası hazır'), "drawing sheet");
+  check(true, "a technical drawing of the solid on its own sheet");
   await sleep(1500);
   await page.screenshot({ path: path.join(out, "window.png") });
   await stop(app);

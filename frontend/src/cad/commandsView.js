@@ -1,12 +1,13 @@
 // Drawing views of the 3D model: base views, sections, details and their update.
 import axios from "axios";
 import { register } from "./engine";
-import { getState, setState, setEntities, log } from "./store";
+import { getState, setState, setEntities, log, commit, goSpace, subscribe } from "./store";
 import { uid, add, sub, mul, dist, dot, norm, perp, gctx } from "./geom";
 import { API } from "./io";
-import { sheetOf } from "./sheet";
+import { scaleLabel } from "./sheet";
+import { enter, layoutsOf, outOfSpace } from "./spaces";
 import { payload } from "./solid";
-import { DIRS, arrange, viewEntities, sectionFrame, detailEntities } from "./views";
+import { VIEW_NAMES, detailEntities, hasViews, renewViews, sectionFrame, viewDirs, viewEntities, viewNear, viewSym } from "./views";
 
 const doc = () => getState().doc;
 const annoLayer = () => (doc().layers.find((l) => l.name === "Ölçü") ? "Ölçü" : "0");
@@ -24,29 +25,52 @@ async function project(views) {
     return data.views;
   } catch (e) { throw new Error(e.response?.data?.detail || e.message); }
 }
-const label = (id, v, o, extra) => sym({ id, kind: "view", view: id, group: id, p: o, n: v.n, x: v.x, y: v.y, q: add(o, [(v.bbox[0] + v.bbox[2]) / 2, v.bbox[3] + 6 * gctx.anno]), ...extra });
 
-register("VIEWBASE", function* () {
-  const third = sheetOf(doc()).projection === 3;
-  const o = yield { kind: "point", msg: `Ön görünüşün merkezi (${third ? "üçüncü" : "birinci"} açı izdüşümü)`, options: opts("T:Yalnız_ön") };
-  const only = o.type === "keyword", at = only ? yield* pt("Ön görünüşün merkezi") : o.type === "point" ? o.p : null;
+// ---------- drawing sheets ----------
+export const drawingsOf = (d) => layoutsOf(d).filter((l) => hasViews(d.space?.kind === "layout" && d.space.id === l.id ? d.entities : l.entities));
+const stampOf = (d) => { const s = JSON.stringify(payload(d)); let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return `${s.length}:${h}`; };
+export const newName = (d) => { const used = new Set(layoutsOf(d).map((l) => l.name)); let i = 1; while (used.has(`Resim${i}`)) i++; return `Resim${i}`; };
+export const projectViews = (names, o) => { const D = viewDirs(o.front, o.turns); return project(names.map((n) => ({ id: n, ...D[n], hidden: o.hidden && n !== "iso", smooth: o.smooth }))); };
+// Puts a finished sheet into the drawing and opens it
+export function openDrawing(layout) {
+  setState({ mode: "2d", dialog: null });
+  commit((d) => { const q = outOfSpace(d); return enter({ ...q, layouts: [...layoutsOf(q), { ...layout, model: stampOf(d) }] }, { kind: "layout", id: layout.id }); });
+  setState({ ribbon: "teknik", selection: [], zoomFit2d: Date.now() });
+  log(`"${layout.name}" paftası hazır (ölçek ${scaleLabel(layout.sheet.scale)}). Ölçü, tolerans ve semboller Teknik Resim sekmesinde, antet için antete çift tıklayın.`, "result");
+}
+register("VIEWBASE", () => {
+  if (!payload(doc()).length) return log("Önce 3B sekmesinde katı bir model oluşturun", "err");
+  setState({ dialog: "drawing" });
+}, { alias: ["GORUNUS", "SOLVIEW", "FLATSHOT", "TEKNIKRESIM", "DRAWING"] });
+// The Teknik Resim tab: the last drawing of the model, or a new one
+register("DRAWINGTAB", () => {
+  const L = drawingsOf(doc());
+  if (doc().space?.kind === "layout") return;
+  if (L.length) goSpace({ kind: "layout", id: L[L.length - 1].id });
+  else if (payload(doc()).length) setState({ dialog: "drawing" });
+}, {});
+
+const onSheet = () => { if (doc().space?.kind === "layout" && hasViews(doc().entities)) return true; log("Bu komut 3B modelden yapılmış bir teknik resim paftasında çalışır. Önce VIEWBASE ile pafta oluşturun.", "err"); return false; };
+register("VIEWADD", function* () {
+  if (!onSheet()) return;
+  const base = doc().entities.find((e) => e.kind === "view" && e.role === "front") || doc().entities.find((e) => e.kind === "view" && e.n);
+  const r = yield { kind: "keyword", msg: "Eklenecek görünüş", options: opts("O:Ön U:Üst S:Sol G:Sağ A:Alt R:Arka I:İzometrik") };
+  const role = { O: "front", U: "top", S: "left", G: "right", A: "bottom", R: "back", I: "iso" }[r.key];
+  if (!role) return;
+  const D = viewDirs([base.n, base.x])[role], flags = { hidden: role !== "iso" && base.hidden !== false, smooth: !!base.smooth, centers: base.centers !== false };
+  const at = yield* pt(`${VIEW_NAMES[role]} görünüşün merkezi (ön görünüşle hizaya yaklaşınca hizalanır)`);
   if (!at) return;
-  const names = only ? ["front"] : ["front", "top", third ? "right" : "left", "iso"];
-  log("Görünüşler hesaplanıyor...");
-  project(names.map((n) => ({ id: n, ...DIRS[n] }))).then((vs) => {
-    const org = arrange(Object.fromEntries(vs.map((v) => [v.id, v.bbox])), at, 25 * gctx.anno, third), layers = doc().layers;
-    const ents = vs.flatMap((v) => { const id = uid("v"); return [...viewEntities(id, v, org[v.id], layers, gctx.anno), label(id, v, org[v.id], { hidden: DIRS[v.id].hidden !== false })]; });
-    setEntities((l) => [...l, ...ents]);
-    setState({ zoomFit2d: Date.now(), mode: "2d" });
-    log(`${vs.length} görünüş eklendi (${ents.length} nesne). Model değişince VIEWUPDATE çalıştırın.`, "result");
+  const space = doc().space.id;
+  project([{ id: "v", ...D, hidden: flags.hidden, smooth: flags.smooth }]).then(([v]) => {
+    if (doc().space?.id !== space) return log("Görünüş eklenmedi: pafta kapatıldı", "warn");
+    const k = base.k || 1, id = uid("v"), o = sub(at, mul([(v.bbox[0] + v.bbox[2]) / 2, (v.bbox[1] + v.bbox[3]) / 2], k));
+    if (role !== "iso") for (const i of [0, 1]) if (Math.abs(o[i] - base.p[i]) < 10 && Math.abs(o[1 - i] - base.p[1 - i]) > 10) o[i] = base.p[i];
+    setEntities((l) => [...l, ...viewEntities(id, v, o, doc().layers, 1, k, flags.centers), sym(viewSym(id, v, o, 1, { k, role, ...flags }))]);
+    log(`${VIEW_NAMES[role]} görünüş eklendi`, "result");
   }).catch((e) => log(`Görünüş alınamadı: ${e.message}`, "err"));
-}, { alias: ["VIEW", "GORUNUS", "SOLVIEW", "FLATSHOT"] });
+}, { alias: ["GORUNUSEKLE"] });
 
-const viewAt = (p) => {
-  const L = doc().entities.filter((e) => e.type === "sym" && e.kind === "view" && e.n);
-  const near = (v) => Math.min(Infinity, ...doc().entities.filter((e) => e.view === v.id && e.type === "line").map((e) => dist(p, mul(add(e.p1, e.p2), 0.5))));
-  return L.reduce((b, v) => (!b || near(v) < near(b) ? v : b), null);
-};
+const viewAt = (p) => viewNear(doc().entities.filter((e) => e.view), p, false)?.sym;
 
 register("SECTIONVIEW", function* () {
   const p = yield* pt("Kesit çizgisi başlangıcı (bir görünüşün üzerinde)");
@@ -61,10 +85,10 @@ register("SECTIONVIEW", function* () {
   if (!at) return;
   const look = mul(n, flip(at) ? -1 : 1), f = sectionFrame(parent, p, q, look);
   log("Kesit hesaplanıyor...");
-  project([{ id: "s", n: f.n, x: f.x, cut: f.cut, hidden: false }]).then(([v]) => {
+  project([{ id: "s", n: f.n, x: f.x, cut: f.cut, hidden: false, smooth: !!parent.smooth }]).then(([v]) => {
     // aligned with the parent across the viewing direction, centred on the picked point along it
-    const c = [(v.bbox[0] + v.bbox[2]) / 2, (v.bbox[1] + v.bbox[3]) / 2], free = sub(at, c), o = f.upright ? [free[0], parent.p[1]] : [parent.p[0], free[1]], id = uid("v");
-    setEntities((l) => [...l, sym({ kind: "cut", letter, p, q, flip: flip(at) }), ...viewEntities(id, v, o, doc().layers, gctx.anno), label(id, v, o, { label: `${letter}-${letter}`, cut: f.cut, hidden: false })]);
+    const k = parent.k || null, c = mul([(v.bbox[0] + v.bbox[2]) / 2, (v.bbox[1] + v.bbox[3]) / 2], k || 1), free = sub(at, c), o = f.upright ? [free[0], parent.p[1]] : [parent.p[0], free[1]], id = uid("v");
+    setEntities((l) => [...l, sym({ kind: "cut", letter, p, q, flip: flip(at) }), ...viewEntities(id, v, o, doc().layers, gctx.anno, k, parent.centers !== false), sym(viewSym(id, v, o, gctx.anno, { label: `${letter}-${letter}`, cut: f.cut, hidden: false, ...(k ? { k, smooth: !!parent.smooth, centers: parent.centers !== false } : {}) }))]);
     log(`${letter}-${letter} kesiti eklendi`, "result");
   }).catch((e) => log(`Kesit alınamadı: ${e.message}`, "err"));
 }, { alias: ["VIEWSECTION", "KESITGORUNUS"] });
@@ -84,20 +108,40 @@ register("DETAILVIEW", function* () {
   const s = yield { kind: "number", msg: "Büyütme <2>" }, k = s.type === "number" && s.v > 0 ? s.v : 2;
   const to = yield* pt("Detay görünüşün merkezi", { preview: (q) => [{ type: "circle", c: q, r: R * k }] });
   if (!to) return;
-  const ents = detailEntities(doc().entities, c, R, k, to), id = ents[0]?.group;
+  const ring = sym({ kind: "detail", letter, p: c, r: R }), base = viewAt(c)?.k || 1, ents = detailEntities(doc().entities, c, R, k, to), id = ents[0]?.group;
   if (!ents.length) return log("Bu dairenin içinde çizim yok", "warn");
-  setEntities((l) => [...l, sym({ kind: "detail", letter, p: c, r: R }), ...ents, { id: uid(), type: "circle", layer: annoLayer(), color: "BYLAYER", lw: 0.25, ltype: "Continuous", c: to, r: R * k, group: id, vs: k },
-    sym({ kind: "view", label: letter, vs: k, p: to, q: add(to, [0, R * k + 3 * gctx.anno]), group: id })]);
+  setEntities((l) => [...l, ring, ...ents, { id: uid(), type: "circle", layer: annoLayer(), color: "BYLAYER", lw: 0.25, ltype: "Continuous", c: to, r: R * k, group: id, vs: k * base, edge: true },
+    sym({ kind: "view", label: letter, vs: k * base, times: k, of: ring.id, p: to, q: add(to, [0, R * k + 3 * gctx.anno]), group: id })]);
   log(`${letter} detayı ${k} kat büyütüldü; üzerindeki ölçüler gerçek değeri yazar`, "result");
 }, { alias: ["VIEWDETAIL", "DETAY"] });
 
+// Takes every view of the model anew, on all sheets
+async function renew() {
+  const d = outOfSpace(doc()), places = [d.entities, ...layoutsOf(d).map((l) => l.entities || [])], stamp = stampOf(doc());
+  const vs = places.flat().filter((e) => e.type === "sym" && e.kind === "view" && e.n);
+  if (!vs.length) return 0;
+  const got = new Map((await project(vs.map((v) => ({ id: v.view, n: v.n, x: v.x, cut: v.cut, hidden: v.hidden, smooth: !!v.smooth })))).map((v) => [v.id, v]));
+  commit((now) => {
+    const q = outOfSpace(now), anno = 1 / (q.sheet?.scale || 1);
+    return enter({ ...q, entities: renewViews(q.entities, got, q.layers, anno), ...(q.layouts ? { layouts: q.layouts.map((l) => (hasViews(l.entities) ? { ...l, model: stamp, entities: renewViews(l.entities, got, q.layers, 1) } : l)) } : {}) }, now.space);
+  });
+  return got.size;
+}
 register("VIEWUPDATE", () => {
-  const vs = doc().entities.filter((e) => e.type === "sym" && e.kind === "view" && e.n);
-  if (!vs.length) return log("Güncellenecek görünüş yok", "warn");
-  project(vs.map((v) => ({ id: v.id, n: v.n, x: v.x, cut: v.cut, hidden: v.hidden }))).then((res) => {
-    const map = new Map(res.map((v) => [v.id, v])), org = new Map(vs.map((v) => [v.id, v.p])), layers = doc().layers;
-    const fresh = [...map].flatMap(([id, v]) => viewEntities(id, v, org.get(id), layers, gctx.anno));
-    setEntities((l) => [...l.filter((e) => !(map.has(e.view) && e.type !== "sym")), ...fresh]);
-    log(`${res.length} görünüş güncellendi`, "result");
-  }).catch((e) => log(`Görünüşler güncellenemedi: ${e.message}`, "err"));
+  renew().then((n) => (n ? log(`${n} görünüş güncellendi`, "result") : log("Güncellenecek görünüş yok", "warn"))).catch((e) => log(`Görünüşler güncellenemedi: ${e.message}`, "err"));
 }, { alias: ["GORUNUSGUNCELLE"] });
+
+// A sheet that is opened after the model changed takes its views anew by itself
+let seen = null;
+subscribe(() => {
+  const d = doc(), id = d.space?.kind === "layout" ? d.space.id : null;
+  if (id === seen) return;
+  seen = id;
+  if (!id || !hasViews(d.entities)) return;
+  const l = layoutsOf(d).find((x) => x.id === id);
+  setTimeout(() => {
+    if (getState().doc.space?.id !== id) return;
+    if (getState().ribbon !== "teknik") setState({ ribbon: "teknik" });
+    if (l.model && l.model !== stampOf(doc())) renew().then((n) => n && log("Model değişmiş, görünüşler yenilendi", "result")).catch((e) => log(`Görünüşler güncellenemedi: ${e.message}`, "err"));
+  }, 0);
+});

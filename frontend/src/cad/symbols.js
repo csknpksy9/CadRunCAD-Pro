@@ -149,7 +149,7 @@ function cut(o, e, h) {
 // Name of a section or detail view with its scale when that differs from the sheet; p is the view origin, q the label place.
 function view(o, e, h) {
   if (!e.label) return;
-  const H = h * 1.4, k = e.vs && e.vs !== 1 ? e.vs / gctx.anno : 0, s = `${e.label}${k ? ` (${k >= 1 ? `${+k.toFixed(3)}:1` : `1:${+(1 / k).toFixed(3)}`})` : ""}`;
+  const H = h * 1.4, k = e.vs && (e.of || e.vs !== 1) ? e.vs / gctx.anno : 0, s = `${e.label}${k ? ` (${k >= 1 ? `${+k.toFixed(3)}:1` : `1:${+(1 / k).toFixed(3)}`})` : ""}`;
   o.texts.push({ p: [e.q[0] - textWidth(s, H) / 2, e.q[1]], s, h: H, rot: 0 });
 }
 // Circle around the area shown enlarged elsewhere, with its letter.

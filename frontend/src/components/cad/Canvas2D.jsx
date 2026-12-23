@@ -12,7 +12,7 @@ import { around, aroundPoint, entById } from "@/cad/lookup";
 import { previewDim } from "@/cad/assoc";
 import { respond, isActive, submitText, run, ucs, ucsDir, fromUcs, toUcs } from "@/cad/engine";
 import { makeView, drawEntity, drawSmall, drawGrips, drawSnapMarker, renderOpts, inWindow } from "@/cad/render2d";
-import { drawSheetFurniture, sheetGeom } from "@/cad/sheet";
+import { TB_H, TB_W, drawSheetFurniture, sheetGeom } from "@/cad/sheet";
 import { activeLayout, activeVp, layoutEnts, layoutSheet, modelEnts, patchVp, vpToModel, vpToPaper } from "@/cad/spaces";
 import { boxOf, snapPoints, entInter, perpFoot, tangentPts, hitDist, dist, ang, polar, rad, deg, fmt, segs, segInter, samplePts, bbox, pointInPoly, isClosed, polyArea, add, sub, mul, dot, cross, norm } from "@/cad/geom";
 
@@ -298,7 +298,7 @@ export const Canvas2D = () => {
         S.cx = g.W / 2; S.cy = g.H / 2; S.scale = Math.min(CW / g.W, CH / g.H) * 0.94;
         return redraw();
       }
-      const back = getState().ghost?.id === doc.space?.id && doc.space ? getState().ghost.edges.flatMap((g) => g.pts) : [];
+      const back = getState().ghost && getState().ghost.id === doc.space?.id ? getState().ghost.edges.flatMap((g) => g.pts) : [];
       if (!ents.some((e) => !e.org) && !back.length) { if (doc.space?.kind === "sketch") { S.cx = 0; S.cy = 0; S.scale = Math.max(0.5, canvas.clientWidth / 300); return redraw(); } S.cx = 100; S.cy = 60; S.scale = Math.max(0.5, canvas.clientWidth / 300); return redraw(); }
       const b = bbox([...back, ...ents.flatMap((e) => { const q = boxOf(e); return [[q[0], q[1]], [q[2], q[3]]]; })].filter((p) => isFinite(p[0]) && Math.abs(p[0]) < 1e7));
       S.cx = (b[0] + b[2]) / 2; S.cy = (b[1] + b[3]) / 2;
@@ -483,6 +483,8 @@ export const Canvas2D = () => {
       const e = pickEnt(w);
       if (!e || e.type === "viewport") {
         const vp = doc.space?.kind === "layout" && [...doc.entities].reverse().find((x) => x.type === "viewport" && Math.abs(w[0] - x.p[0]) <= x.w / 2 && Math.abs(w[1] - x.p[1]) <= x.h / 2);
+        const sheet = doc.space?.kind === "layout" && layoutSheet(doc), g = sheet && sheetGeom(sheet), f = g?.frame; // the title block and the frame open the page setup
+        if (sheet && sheet.frame !== false && w[0] > 0 && w[0] < g.W && w[1] > 0 && w[1] < g.H && (w[0] < f.x || w[0] > f.x + f.w || w[1] > g.H - f.y || w[1] < g.H - f.y - f.h || (w[0] > f.x + f.w - TB_W && w[1] < g.H - f.y - f.h + TB_H))) return run("PLOT");
         if (vp) goSpace({ kind: "vp", id: doc.space.id, vp: vp.id });
         return;
       }
