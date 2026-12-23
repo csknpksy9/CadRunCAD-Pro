@@ -463,6 +463,36 @@ def prism(faces, v, fid, taper=0.0, touch=False):
     return joined(out, fid, touch)
 
 
+def twisted(faces, fr, v, angle, at, fid):
+    """A prism that turns about the normal of the sketch while it rises: helical gears, twisted bars."""
+    if v.Length < 1e-6:
+        raise ValueError("Yükseklik sıfır olamaz")
+    if abs(angle) > 3600:
+        raise ValueError("Burma açısı en çok 3600 derece olabilir")
+    h, up, out = v.Length, v.normalized(), []
+    for face, edges in faces:
+        w = cq.Shape.cast(face)
+        o = fr.at(*at)
+        o = o + up * (w.Center() - o).dot(up)
+        spine = cq.Wire.assembleEdges([cq.Edge.makeLine(o, o + v)])
+        # positive angles turn counterclockwise seen from the end, whichever way the extrusion goes
+        guide = cq.Wire.makeHelix(h * 360 / abs(angle), h, 1.0, lefthand=angle < 0).moved(cq.Location(cq.Plane(o, fr.x, up)))
+
+        def pipe(wire):
+            b = BRepOffsetAPI_MakePipeShell(spine.wrapped)
+            b.SetMode(guide.wrapped, True)
+            b.Add(wire.wrapped)
+            b.Build()
+            if not b.IsDone() or not b.MakeSolid():
+                raise ValueError("Bu kesit burularak uzatılamadı; açıyı küçültün")
+            extra = [(g, f"{fid}/s/{cid}") for e, cid in edges for g in b.Generated(e)]
+            return carry(b, [], solid(b.Shape()), fid, extra + [(b.FirstShape(), f"{fid}/start"), (b.LastShape(), f"{fid}/end")])
+
+        body, holes = pipe(w.outerWire()), [pipe(q) for q in w.innerWires()]
+        out.append(boolean("cut", body, holes, fid) if holes else body)
+    return joined(out, fid)
+
+
 def tapered(body, base, v, angle, fid):
     """Side walls lean inwards by angle away from the base."""
     if abs(angle) >= 89:
@@ -529,6 +559,10 @@ def make_extrude(st, fid, p):
     if num(p, "thin") > 0:
         return st.apply(fid, thin_walls(sk, start, v, num(p, "thin"), p.get("side", "mid"), fid), op, p.get("target"))
     only = p.get("areas")
+    if num(p, "twist"):
+        if taper:
+            raise ValueError("Burma ile eğim birlikte verilemez")
+        return st.apply(fid, twisted(regions(sk, start, only), fr, v, num(p, "twist"), [num(p, "tu"), num(p, "tv")], fid), op, p.get("target"))
     st.apply(fid, prism(regions(sk, start, only), v, fid, taper, bool(only)), op, p.get("target"))
 
 
@@ -637,6 +671,8 @@ def make_sweep(st, fid, p):
     def pipe(w):
         b = BRepOffsetAPI_MakePipeShell(path.wrapped)
         mode(b)
+        if p.get("round"):
+            b.SetMaxSegments(400)  # a coiled wire needs far more than the usual 30
         b.SetTransitionMode(BRepBuilderAPI_RightCorner)
         b.Add(w.wrapped, False, False)
         b.Build()
@@ -904,7 +940,7 @@ def make_path3d(st, fid, p):
                 E.append(cq.Edge.makeLine(a, b))
             if j in cut:
                 E.append(cq.Edge.makeThreePointArc(*cut[j][1:]))
-    st.paths[fid] = {"wire": cq.Wire.assembleEdges(E), "pts": [[round(k, 4) for k in e.positionAt(i / m).toTuple()] for e in E for m in [1 if e.geomType() == "LINE" else 24 * max(1, len(P) // 2)] for i in range(m + 1)]}
+    st.paths[fid] = {"wire": cq.Wire.assembleEdges(E), "pts": [[round(k, 4) for k in e.positionAt(i / m, mode="parameter").toTuple()] for e in E for m in [1 if e.geomType() == "LINE" else 24 * max(1, len(P) // 2)] for i in range(m + 1)]}
 
 
 def make_split(st, fid, p):

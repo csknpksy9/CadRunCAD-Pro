@@ -84,6 +84,11 @@ export const MENUS = [
     { l: "Toleransları Tanı...", c: "CAMTBMLIST" }, { l: "Toleransa Göre Plan", c: "CAMTBM" }, { l: "Tolerans Aralıkları...", c: "CAMTBMSET" }, "-",
     { l: "Simülasyon", c: "CAMSIM", strong: true }, { l: "Adım Adım İzle", c: "CAMSTEP" }, { l: "Programı Yaz (G-kodu)...", c: "CAMPOST", strong: true }, { l: "Ayar Sayfası...", c: "CAMSHEET" }, { l: "Mazatrol Programını Göster (.PBQ)...", c: "CAMREAD" },
   ] },
+  { id: "makine", label: "Makine", items: [
+    { l: "Hesaplarım...", c: "MACHINE", strong: true }, "-", { l: "Mil...", c: "MACHSHAFT" }, { l: "Kama...", c: "MACHKEY" }, { l: "Rulman...", c: "MACHBEARING" }, { l: "Segman...", c: "MACHRING" }, "-", { l: "ISO Geçme...", c: "MACHFIT" }, { l: "Sıkı Geçme...", c: "MACHPRESS" }, "-",
+    { l: "Cıvata Bağlantısı...", c: "MACHBOLT" }, { l: "Cıvata Grubu...", c: "MACHBOLTGROUP" }, { l: "Köşe Kaynağı...", c: "MACHWELD" }, "-", { l: "Dişli Çifti...", c: "MACHGEAR" }, { l: "Kayış...", c: "MACHBELT" }, { l: "Zincir...", c: "MACHCHAIN" }, { l: "Hareket Vidası...", c: "MACHSCREW" }, "-",
+    { l: "Basma Yayı...", c: "MACHSPRING" }, { l: "Çekme Yayı...", c: "MACHTENSION" }, { l: "Burulma Yayı...", c: "MACHTORSION" }, "-", { l: "Burkulma...", c: "MACHBUCKLING" }, { l: "Bileşik Gerilme...", c: "MACHSTRESS" }, "-", { l: "Modele Kama Yuvası Aç", c: "KEYSEAT" }, { l: "Toleransları Çizime Aktar", c: "MACHTOL" },
+  ] },
   { id: "hesapla", label: "Hesapla", items: [
     { l: "3B Ölç", c: "MEASURE3D" }, { l: "Kütle Özellikleri", c: "MASSPROP", strong: true }, { l: "Kesit Özellikleri", c: "SECTIONPROP" }, { l: "3B Kesit Görünüşü Aç / Kapat", c: "SECTION3D" }, { l: "Algılayıcı Ekle / Listele", c: "SENSOR" }, "-",
     { l: "Katı Denetimi", c: "CHECK3D" }, { l: "Simetri Denetimi", c: "SYMMETRYCHECK" }, { l: "İki Gövdeyi Karşılaştır", c: "COMPAREBODIES" }, { l: "Üretilebilirlik", c: "DFMCHECK" }, { l: "Hesaplama Süreleri", c: "FEATURETIMES" }, "-",
