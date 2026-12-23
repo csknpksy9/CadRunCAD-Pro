@@ -423,7 +423,6 @@ class System:
         if not size:
             return np.zeros_like(f)
         N, seen = self.n * self.k, [0]
-        self.count = seen
 
         def each(_):
             seen[0] += 1

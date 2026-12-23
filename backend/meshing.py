@@ -35,8 +35,9 @@ def solids_of(shape):
 class Model:
     """The solids that are analysed, as one shape. Where bodies touch they share the face."""
 
-    def __init__(self, bodies, together=True):
-        self.bodies = {k: b for k, b in bodies.items() if b.cq().Solids()}
+    def __init__(self, bodies, together=True, sheets=False):
+        """sheets: bodies without a volume count too"""
+        self.bodies = {k: b for k, b in bodies.items() if sheets or b.cq().Solids()}
         if not self.bodies:
             raise ValueError("Analiz için en az bir katı gövde gerekir")
         self.ids = list(self.bodies)
@@ -91,7 +92,7 @@ class Model:
     @cached_property
     def _size(self):
         solids = cq.Shape.cast(self.shape).Solids()
-        return sum(s.Volume() for s in solids), sum(s.Area() for s in solids)
+        return sum(s.Volume() for s in solids), sum(s.Area() for s in solids) or cq.Shape.cast(self.shape).Area()
 
     def volume(self):
         return self._size[0]
@@ -337,6 +338,103 @@ def build(model, mesh, tell=lambda m: None, sizes=None):
     body = np.array([0] + [model.owner[k] for k in range(1, model.solids.Extent() + 1)])[solid]
     info = {"nodes": len(X), "elements": len(T), "size": round(h, 4), "quality": [round(float(q.min()), 3), round(float(q.mean()), 3)], "poor": int((q < 0.1).sum())}
     return Mesh(X, T, solid, body, tri, face_of[surf], lines, info)
+
+
+SHEET = {"coarse": 2000, "medium": 8000, "fine": 30000}  # triangles aimed at
+
+
+def surface(model, mesh, area, tell=lambda m: None):
+    """The faces of the model as flat triangles. area: of the faces that will be used. → X, T (seen from outside on solids),
+    face of each triangle, pieces of the edges (k, 2), size"""
+    import gmsh
+    h = float(mesh["size"]) if isinstance(mesh.get("size"), (int, float)) and mesh["size"] > 0 else math.sqrt(2.3 * area / SHEET.get(mesh.get("level"), SHEET["medium"]))
+    if 2.3 * area / h ** 2 > 100000:
+        raise ValueError(f"Bu eleman boyuyla ağ çok büyük olur. {math.sqrt(2.3 * area / 100000):.3g} mm veya daha büyük bir boy verin")
+    tell("Ağ örülüyor")
+    with _gmsh, tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "m.brep")
+        BRepTools.Clean_s(model.shape, True)
+        BRepTools.Write_s(model.shape, path)
+        gmsh.initialize(interruptible=False)
+        try:
+            opt = gmsh.option.setNumber
+            opt("General.Terminal", 0)
+            opt("General.NumThreads", 1)
+            gmsh.model.occ.importShapes(path)
+            gmsh.model.occ.synchronize()
+            tag = match(gmsh, model)
+            least = [h]
+            opt("Mesh.MeshSizeMax", h)
+            opt("Mesh.MeshSizeFromCurvature", {"coarse": 12, "fine": 32}.get(mesh.get("level"), 20) if mesh.get("curved", True) else 0)
+            fields = []
+            for r in mesh.get("refine") or []:
+                size, faces = float(r.get("size") or 0), sorted({q for ref in r.get("refs") or [] for q in model.faces_for(ref)}) if all(q.get("f") for q in r.get("refs") or []) else []
+                if size > 0 and faces:
+                    a, b = gmsh.model.mesh.field.add("Distance"), gmsh.model.mesh.field.add("Threshold")
+                    gmsh.model.mesh.field.setNumbers(a, "SurfacesList", [tag[q] for q in faces])
+                    gmsh.model.mesh.field.setNumber(a, "Sampling", 60)
+                    for k, v in {"InField": a, "SizeMin": size, "SizeMax": max(h, size), "DistMin": size, "DistMax": size + 4 * max(h - size, 0)}.items():
+                        gmsh.model.mesh.field.setNumber(b, k, v)
+                    fields.append(b)
+                    least.append(size)
+            if fields:
+                f = gmsh.model.mesh.field.add("Min")
+                gmsh.model.mesh.field.setNumbers(f, "FieldsList", fields)
+                gmsh.model.mesh.field.setAsBackgroundMesh(f)
+            opt("Mesh.MeshSizeMin", min(least) / 12)
+            try:
+                gmsh.model.mesh.generate(2)
+            except Exception as e:
+                raise ValueError(f"Ağ örülemedi ({str(e).strip().splitlines()[-1][:120]}). Geometri Denetimi ile modeli denetleyin veya eleman boyunu küçültün")
+            tags, X, _ = gmsh.model.mesh.getNodes()
+            X, at = np.array(X).reshape(-1, 3), np.zeros(int(tags.max()) + 1, int)
+            at[tags.astype(int)] = np.arange(len(tags))
+            T, own, L = [], [], []
+            for k, t in tag.items():
+                e = gmsh.model.mesh.getElementsByType(2, t)[1]
+                T.append(at[e.astype(int)].reshape(-1, 3))
+                own.append(np.full(len(T[-1]), k))
+            for _, t in gmsh.model.getEntities(1):
+                e = gmsh.model.mesh.getElementsByType(1, t)[1]
+                L.append(at[e.astype(int)].reshape(-1, 2))
+        finally:
+            gmsh.finalize()
+    return X, turned_alike(X, np.concatenate(T)), np.concatenate(own), np.concatenate(L) if L else np.zeros((0, 2), int), h
+
+
+def turned_alike(X, T):
+    """Triangles listed so that neighbours are seen from the same side; closed skins from the outside."""
+    T, near = T.copy(), {}
+    for i, t in enumerate(T.tolist()):
+        for k in range(3):
+            a, b = t[k], t[(k + 1) % 3]
+            near.setdefault((min(a, b), max(a, b)), []).append((i, a < b))
+    links = [[] for _ in T]
+    for q in near.values():
+        if len(q) == 2:
+            (i, a), (j, b) = q
+            links[i].append((j, a == b))
+            links[j].append((i, a == b))
+    turn, seen = np.zeros(len(T), bool), np.zeros(len(T), bool)
+    for s in range(len(T)):
+        if seen[s]:
+            continue
+        group, wait = [s], [s]
+        seen[s] = True
+        while wait:
+            i = wait.pop()
+            for j, other in links[i]:
+                if not seen[j]:
+                    seen[j], turn[j] = True, turn[i] != other
+                    group.append(j)
+                    wait.append(j)
+        group = np.array(group)
+        T[group[turn[group]]] = T[group[turn[group]]][:, ::-1]
+        if all(len(links[i]) == 3 for i in group):
+            P = X[T[group]] - X[T[group[0], 0]]
+            if np.einsum("ti,ti->", P[:, 0], np.cross(P[:, 1], P[:, 2])) < 0:
+                T[group] = T[group][:, ::-1]
+    return T
 
 
 def match(gmsh, model):

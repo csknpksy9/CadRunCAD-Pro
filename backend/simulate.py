@@ -51,11 +51,14 @@ class Case:
         chosen = {k: b for k, b in st.bodies.items() if k in want}
         if not chosen:
             raise ValueError("Analize giren gövde yok. Gövdelere malzeme verin")
-        self.model = meshing.Model(chosen)
+        self.model = self._model(chosen)
         for a, b in self.model.clash:
             self.notes.append(f"{self.name(a)} ile {self.name(b)} iç içe geçiyor; ortak hacim ilk gövdeye sayıldı")
         self.mats = [want[b] for b in self.model.ids]
         self.mesh = None
+
+    def _model(self, bodies):
+        return meshing.Model(bodies)
 
     def name(self, bid):
         return self.names.get(bid.split("/")[0], bid)
@@ -573,6 +576,22 @@ class Case:
         self.notes.append("Temas yüzeyleri sürtünmesiz ve küçük kaymalı hesaplandı")
         return u, press / np.maximum(w, 1e-300), K, system
 
+    def judge(self, vals, body, torn=False):
+        """Stresses (k, 6) of points in the bodies → von Mises, principal ones, safety, and all that is shown.
+        torn: past yielding, so what counts is what is left until it tears"""
+        vm, pr = fem.mises(vals), fem.principal(vals)
+        yields, brittle = np.array([num(q, "sy") for q in self.mats])[body], np.array([bool(q.get("brittle")) for q in self.mats])[body]
+        su, sc = np.array([num(q, "su") for q in self.mats])[body], np.array([num(q, "sc") or num(q, "su") for q in self.mats])[body]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            fos = np.where(brittle, 1 / np.maximum(np.maximum(pr[:, 0], 0) / su + np.maximum(-pr[:, 2], 0) / sc, 1e-12), yields / np.maximum(vm, 1e-12))
+        if torn:
+            fos = np.where(brittle, fos, su / np.maximum(vm, 1e-12))
+            yields = np.where(brittle, yields, su)
+        fos = np.where(np.where(brittle, su, yields) > 0, np.minimum(fos, 1e6), np.nan)
+        G = np.array([num(q, "E") / 2 / (1 + num(q, "nu")) for q in self.mats])[body]
+        fields = {"vm": vm, "s1": pr[:, 0], "s2": pr[:, 1], "s3": pr[:, 2], **{k: vals[:, i] for i, k in enumerate(("sx", "sy", "sz", "sxy", "syz", "sxz"))}, "strain": vm / (3 * G), "fos": fos}
+        return vm, pr, fos, fields
+
     def strength(self, u, S, lam, mu, press, reactions, where, pairs, extra=None, main=True, flat=None):
         m = self.mesh
         X, T, n = m.X, m.T, len(m.X)
@@ -588,22 +607,14 @@ class Case:
         err, own = energy(diff), energy(S)
         self.errors = err
         error = math.sqrt(err.sum() / max(own.sum() + err.sum(), 1e-300))
-        vm, pr = fem.mises(vals), fem.principal(vals)
         body, node = table // n, table % n
-        yields, brittle = np.array([num(q, "sy") for q in self.mats])[body], np.array([bool(q.get("brittle")) for q in self.mats])[body]
-        su, sc = np.array([num(q, "su") for q in self.mats])[body], np.array([num(q, "sc") or num(q, "su") for q in self.mats])[body]
-        with np.errstate(divide="ignore", invalid="ignore"):
-            fos = np.where(brittle, 1 / np.maximum(np.maximum(pr[:, 0], 0) / su + np.maximum(-pr[:, 2], 0) / sc, 1e-12), yields / np.maximum(vm, 1e-12))
-        if extra and "peeq" in extra:  # past yielding, what is left until it tears
-            fos = np.where(brittle, fos, su / np.maximum(vm, 1e-12))
-            yields = np.where(brittle, yields, su)
-        fos = np.where(np.where(brittle, su, yields) > 0, np.minimum(fos, 1e6), np.nan)
-        G = np.array([num(q, "E") / 2 / (1 + num(q, "nu")) for q in self.mats])[body]
-        fields = {"vm": vm, "s1": pr[:, 0], "s2": pr[:, 1], "s3": pr[:, 2], **{k: vals[:, i] for i, k in enumerate(("sx", "sy", "sz", "sxy", "syz", "sxz"))}, "strain": vm / (3 * G), "fos": fos}
+        vm, pr, fos, fields = self.judge(vals, body, bool(extra and "peeq" in extra))
         if press is not None:
             fields["press"] = press[node]
         for k, (v, how) in (extra or {}).items():
             fields[k] = v[node] if how == "n" else np.maximum(fem.smooth(T, v, self.vol, m.body, n)[2][:, 0], 0)
+            if k == "peeq":
+                fields["strain"] = fields["strain"] + fields[k]
         if self.temp is not None:
             fields["temp"] = self.temp[node]
         top = int(np.argmax(vm))
@@ -668,7 +679,7 @@ class Case:
             self.contacts(True)
             q = self.picture(np.unique(self.mesh.body[:, None].astype(np.int64) * len(self.mesh.X) + self.mesh.T), None, {})
             return {**q, "type": "mesh", "summary": self.facts()}
-        return {"static": self.run_static, "modal": self.run_modal, "buckling": self.run_buckling, "thermal": self.run_thermal, "fatigue": self.run_fatigue, "harmonic": self.run_harmonic}[self.type]()
+        return {"static": self.run_static, "modal": self.run_modal, "buckling": self.run_buckling, "thermal": self.run_thermal, "fatigue": self.run_fatigue, "harmonic": self.run_harmonic, "drop": self.run_drop}[self.type]()
 
     def warm(self):
         """Temperatures from a heat study on the same mesh."""
@@ -859,6 +870,10 @@ class Case:
         out["summary"].update(hz=[float(v) for v in hz], at=float(grid[k]))
         return out
 
+    def run_drop(self):
+        import impact
+        return impact.run(self)
+
     # ---------- heat ----------
 
     def heat(self):
@@ -1018,6 +1033,10 @@ def cut(keep, o, n, field=None, frame=None):
 
 def solve(st, study, names=None, tell=lambda f, t: None):
     """→ (what the screen gets, what a cut needs)"""
-    c = Case(st, study, names or {}, tell)
+    if study.get("shell"):
+        from thin import Thin as kind
+    else:
+        kind = Case
+    c = kind(st, study, names or {}, tell)
     out = c.run()
     return out, c.keep

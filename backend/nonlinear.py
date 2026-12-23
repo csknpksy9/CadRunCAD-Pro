@@ -202,7 +202,7 @@ def follow(solid, touch, base, f, Q, held, val, shares, tell=lambda i, n, k: Non
     X, pat = solid.X, solid.pat
     u = np.zeros_like(X)
     out, done, B = [], 0.0, pat.matrix(base) if np.any(base) else None
-    free, largest = 1.0 - held, [np.linalg.norm(f)]
+    free, largest, most = 1.0 - held, [np.linalg.norm(f)], []
     turn = lambda v: np.einsum("nij,ni->nj", Q, v)
 
     def balance(u, share, stiff=True):
@@ -224,22 +224,22 @@ def follow(solid, touch, base, f, Q, held, val, shares, tell=lambda i, n, k: Non
         for k in range(40):
             tell(i, len(shares), k)
             due = share * val - turn(u) * held
-            system = fem.System(pat, data, solid.T, X, Q, held, fem.rigid(X))
+            system = fem.System(pat, data, solid.T, X, Q, held, fem.rigid(X + u if solid.large else X))
             K = pat.matrix(data)
-            step = system.answer(K, share * f - g, due, tol=1e-5 if k else 1e-4, most=600)
-            for cut in (1, 0.5, 0.25):  # shorter when the full step makes things worse
+            step = system.answer(K, share * f - g, due, tol=1e-4, most=300)
+            if not most:  # the supports never pull much harder than they would if nothing gave way
+                most.append(3 * np.linalg.norm(turn((K @ step.ravel()).reshape(u.shape)) * held) / max(abs(share), 1e-9))
+            for cut in (1, 0.5, 0.25):  # shorter when the full step makes things worse; a thin part that turns may well go through that
                 new = u + (step if k == 0 or cut == 1 else cut * step)
                 g, data, S, after, state = balance(new, share)
                 rest = np.linalg.norm(turn(share * f - g) * free)
-                if k == 0 or not rest > 2 * best or cut == 0.25:
+                if k == 0 or not rest > 2 * (first if solid.large else best) or cut == 0.25:
                     break
             u = new
             if not np.isfinite(rest):
                 raise Unsolved("denge bulunamadı")
-            largest[0] = max(largest[0], np.linalg.norm(turn(g) * held), 1e-300)
+            largest[0] = max(largest[0], min(np.linalg.norm(turn(g) * held), most[0]), 1e-300)
             size = largest[0]
-            import os, time
-            if os.environ.get('DBG'): print(f'  step {i} to {share:.3f} it {k} cut {cut} rest {rest/size:.2e} cg {system.count} t {time.perf_counter():.1f}', flush=True)
             moved = np.linalg.norm(step) / max(np.linalg.norm(u), 1e-300)
             if rest < tol * size and (moved < 2e-2 or rest < 0.1 * tol * size):
                 return u, g, S, after, state
