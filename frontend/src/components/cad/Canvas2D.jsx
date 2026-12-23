@@ -1,5 +1,6 @@
 import { num } from "@/cad/dims";
 import { useEffect, useRef } from "react";
+import { ghostPicture } from "@/cad/ghost3d";
 import { getState, setState, setEntities, subscribe, setCursor, layerOf, layerShown, runtime, expandGroups, goSpace } from "@/cad/store";
 import { gripsOf } from "@/cad/grips";
 import { startGrip } from "@/cad/commands2dx";
@@ -157,9 +158,11 @@ export const Canvas2D = () => {
         ctx.strokeStyle = "#1f3a26"; ctx.beginPath(); line([0, y0], [0, y1]); ctx.stroke();
       }
       if (doc.space?.kind === "sketch" && s.ghost?.id === doc.space.id) { // the model behind the sketch; edges in its plane stand out
+        const model = ghostPicture(s.ghost, v, window.devicePixelRatio || 1);
+        if (model) { ctx.globalAlpha = 0.6; ctx.drawImage(model, 0, 0, W, H); ctx.globalAlpha = 1; }
         ctx.lineWidth = 1;
         for (const on of [false, true]) {
-          ctx.strokeStyle = on ? "#6D87A8" : "#2C3747"; ctx.beginPath();
+          ctx.strokeStyle = on ? "#8FB0D6" : model ? "#1F2937" : "#2C3747"; ctx.beginPath();
           for (const g of s.ghost.edges) if (g.on === on) g.pts.forEach((p, i) => (i ? ctx.lineTo : ctx.moveTo).apply(ctx, v.toS(p)));
           ctx.stroke();
         }

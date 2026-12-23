@@ -1,12 +1,13 @@
 // Sketches on planes and faces, and the features made from them.
 import axios from "axios";
-import { register } from "./engine";
-import { getState, setState, commit, goSpace, log } from "./store";
+import { register, fits } from "./engine";
+import { getState, setState, commit, goSpace, log, runtime } from "./store";
+import { faceOf } from "./pmi";
 import { uid } from "./geom";
 import { addFeature, extrudeDrawing, revolveDrawing } from "./commands3d";
 import { makeCon } from "./constrain";
 import { SOLID, screwed } from "./featuredefs";
-import { CONSTRUCTION, areasOf, extEntity, fromFrame, sketchLines, pointIn, isGuide, needs, payload, sketchData, STD_FRAMES, toFrame } from "./solid";
+import { CONSTRUCTION, areasOf, extEntity, fromFrame, sketchLines, pointIn, isGuide, needs, payload, sameRef, sketchData, STD_FRAMES, toFrame } from "./solid";
 import { sketchOf } from "./spaces";
 import { API } from "./io";
 
@@ -39,11 +40,15 @@ function setLayers(d) {
 }
 const ORIGIN = (id) => ({ id, type: "point", layer: CONSTRUCTION, color: "#ff9f0a", p: [0, 0], org: true });
 
+// Where a plane or a flat face lies, as far as it is known here
+const planeFrame = (r) => (r?.std ? { ...STD_FRAMES[r.std], o: fromFrame(STD_FRAMES[r.std], 0, 0, +r.d || 0) } : r?.plane ? getState().frames[r.plane] : r?.f ? getState().bodies.map((b) => faceOf(b, r)?.fr).find(Boolean) : null);
 export function openSketch(id) {
   const s = sketchOf(doc(), id);
   if (!s) return log("Taslak bulunamadı", "err");
-  setState({ selectedFeature: id, pick3d: [], ribbon: "taslak", ghost: null });
+  const F = getState().mode === "3d" && (getState().frames[id] || planeFrame(s.params.plane)), turn = F && runtime.view3d?.square;
+  setState({ selectedFeature: id, pick3d: [], edit3d: null, ribbon: "taslak", ghost: null });
   goSpace({ kind: "sketch", id });
+  if (turn) turn(F);
   if (!doc().entities.some((e) => !e.org)) setState({ zoomFit2d: Date.now() });
   log(`${s.name} düzenleniyor. Bitince "Taslağı bitir".`);
   loadGhost(id);
@@ -61,7 +66,7 @@ async function loadGhost(id) {
       for (let i = g.s; i < g.s + g.c; i++) { if (i === g.s) pts.push(toFrame(F, b.edges.slice(i * 6, i * 6 + 3))); pts.push(toFrame(F, b.edges.slice(i * 6 + 3, i * 6 + 6))); }
       return { ref: { e: g.e, i: g.i, n: g.n, p: g.p }, on: pts.every((p) => Math.abs(p[2]) < 1e-4), pts: pts.map((p) => [p[0], p[1]]) };
     }));
-    setState({ ghost: { id, frame: F, edges } });
+    setState({ ghost: { id, frame: F, edges, bodies: data.bodies } });
     if (doc().entities.length < 2 && edges.length) setState({ zoomFit2d: Date.now() });
   } catch (e) { log(`Model kenarları alınamadı: ${e.message}`, "warn"); }
 }
@@ -77,10 +82,18 @@ register("SKETCH3D", function* () {
   closeSketch();
   const q = yield* pick("Taslağın çizileceği düzlemi veya düz yüzü seçin", ["plane"]);
   if (!q) return;
-  const org = uid("o"), f = addFeature("sketch", { plane: q.ref, ents: [ORIGIN(org)] });
+  newSketch(q.ref);
+}, { alias: ["TASLAK", "SK"] });
+export function newSketch(plane) {
+  const org = uid("o"), f = addFeature("sketch", { plane, ents: [ORIGIN(org)] });
   setState((s) => ({ doc: { ...s.doc, layers: setLayers(s.doc), currentLayer: s.doc.currentLayer === CONSTRUCTION ? "0" : s.doc.currentLayer, cons: [...(s.doc.cons || []), { id: uid("k"), k: "fix", a: [[org, "p"]], v: [0, 0] }] } }));
   openSketch(f.id);
-}, { alias: ["TASLAK", "SK"] });
+  return f.id;
+}
+// The flat face or plane that is selected and nothing else
+const chosenPlane = () => { const L = getState().pick3d; return getState().mode === "3d" && L.length === 1 && fits(L[0], ["plane"]) ? L[0].ref : null; };
+const SHAPES = new Set(["LINE", "PLINE", "CIRCLE", "ARC", "RECTANG", "POLYGON", "ELLIPSE", "SPLINE", "POINT", "TEXT", "DONUT"]);
+runtime.drawOn = (name) => { const plane = SHAPES.has(name) && chosenPlane(); if (plane) newSketch(plane); };
 register("SKETCHEDIT", function* () {
   const f = sketchOf(doc(), getState().selectedFeature), own = !f && needsSketch(getState().selectedFeature);
   if (f || own) return openSketch(f?.id || own);
@@ -129,15 +142,25 @@ const sketches = () => doc().features.filter((f) => f.type === "sketch");
 const unused = () => { const F = doc().features; return sketches().filter((s) => !F.some((f) => f.id !== s.id && needs(f, F).includes(s.id))); };
 // The sketch to use: the open one, the selected one, the only free one, or the one picked. "2D": shapes of the drawing
 export function* chooseSketch(msg, drawing) {
+  if (inSketch() && !doc().entities.some((e) => !e.org && !isGuide(e))) { log("Bu taslak boş. Önce kapalı bir şekil çizin, sonra bu komutu yeniden verin.", "warn"); return null; }
   const open = closeSketch();
   if (open) return open;
-  const sel = sketchOf(doc(), getState().selectedFeature), free = unused();
+  const sel = sketchOf(doc(), getState().selectedFeature), free = unused(), plane = chosenPlane();
   if (sel && !getState().selection.length) return sel.id;
+  if (plane) { // a face is selected: the profile is the one drawn on it, or one to be drawn now
+    const own = free.filter((f) => sameRef(f.params.plane, plane));
+    return own.length ? own[own.length - 1].id : drawFirst(plane);
+  }
   if (drawing && (getState().selection.length || !sketches().length)) return "2D";
   if (free.length === 1) return free[0].id;
-  if (!sketches().length) { log("Önce TASLAK ile bir taslak çizin", "err"); return null; }
-  const q = yield* pick(msg, ["sketch"], drawing ? { options: [{ key: "2", label: "2B çizimden" }] } : {});
-  return q === "2" ? "2D" : q?.ref?.sketch || null;
+  if (!free.length) msg += ". Yeni bölüm için düz bir yüze veya düzleme tıklayın";
+  const q = yield* pick(msg, free.length ? ["sketch"] : ["sketch", "plane"], drawing ? { options: [{ key: "2", label: "2B çizimden" }] } : {});
+  return q === "2" ? "2D" : q?.ref?.sketch || (q ? drawFirst(q.ref) : null);
+}
+function drawFirst(plane) {
+  newSketch(plane);
+  log("Bu yüzeyde yeni bir taslak açıldı. Şekli çizin, sonra komutu yeniden verin.", "result");
+  return null;
 }
 const hasBodies = () => getState().bodies.length > 0;
 export const curvesIn = (id) => { if (!sketchOf(doc(), id)) return getState().paths[id] || []; const d = sketchData(sketchOf(doc(), id).params.ents || []); return [...d.curves, ...d.texts]; };

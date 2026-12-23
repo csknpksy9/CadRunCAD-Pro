@@ -48,6 +48,9 @@ api_router = APIRouter(prefix="/api")
 class FeaturesIn(BaseModel):
     features: List[dict]
     name: Optional[str] = "model"
+    pmi: List[dict] = []  # sizes and tolerances of the model, see gdt.py
+    looks: dict = {}
+    paint: List[dict] = []
 
 
 class ProjectIn(BaseModel):
@@ -246,7 +249,7 @@ async def cad_export(fmt: str, body: FeaturesIn):
     if fmt not in ("step", "stl", "brep", "iges", *exchange.MESHES):
         raise HTTPException(400, "Desteklenmeyen biçim")
     try:
-        data, errors = await run_in_threadpool(cad_engine.export, body.features, fmt)
+        data, errors = await run_in_threadpool(cad_engine.export, body.features, fmt, body.pmi, body.looks, body.paint)
     except ValueError as e:
         raise HTTPException(400, str(e))
     ext = {"step": "step", "stl": "stl", "brep": "brep", "iges": "igs"}.get(fmt, fmt)

@@ -25,7 +25,7 @@ export function resolveName(raw) {
 // Whether a thing picked in the 3D view is of a kind that a prompt asks for
 export function fits(q, accept) {
   const r = q.ref || {};
-  return accept.some((k) => (k === "edge" ? !!r.e : k === "face" ? !!r.f : k === "round" ? !!r.f && !!q.round : k === "plane" ? !!(r.std || r.plane) || (!!r.f && !!q.flat) : k === "sketch" ? !!r.sketch && !r.line && !r.path : k === "path" ? !!r.sketch && !r.line : k === "area" ? !!r.area : k === "axis" ? !!(r.axis || r.ax || r.line || r.std || r.plane) || (!!r.e && q.shape !== "curve") || (!!r.f && (!!q.flat || !!q.round)) : k === "feature" ? !!r.feature : false));
+  return accept.some((k) => (k === "corner" ? !!q.corner : k === "edge" ? !!r.e : k === "face" ? !!r.f : k === "round" ? !!r.f && !!q.round : k === "plane" ? !!(r.std || r.plane) || (!!r.f && !!q.flat) : k === "sketch" ? !!r.sketch && !r.line && !r.path : k === "path" ? !!r.sketch && !r.line : k === "area" ? !!r.area : k === "axis" ? !!(r.axis || r.ax || r.line || r.std || r.plane) || (!!r.e && q.shape !== "curve") || (!!r.f && (!!q.flat || !!q.round)) : k === "feature" ? !!r.feature : false));
 }
 export function run(raw) {
   const name = resolveName(raw);
@@ -34,6 +34,8 @@ export function run(raw) {
   if (gen && cmd.transparent) { log(`'${name}`, "cmd"); return nest(cmd.fn, name); }
   if (gen) cancel(true);
   lastCmd = name;
+  if (getState().edit3d) setState({ edit3d: null });
+  runtime.drawOn?.(name); // a shape drawn with a flat face selected goes onto that face
   runtime.ran?.(name);
   log(`Komut: ${name}`, "cmd");
   if (cmd.mode && getState().mode !== cmd.mode) setState({ mode: cmd.mode, ribbon: cmd.mode === "3d" ? "3b" : getState().ribbon });

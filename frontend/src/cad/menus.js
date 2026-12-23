@@ -63,7 +63,7 @@ export const MENUS = [
     { l: "Yüzey Uzat", c: "SURFEXTRUDE", strong: true }, { l: "Yüzey Döndür", c: "SURFREVOLVE" }, { l: "Yüzey Süpür", c: "SURFSWEEP" }, { l: "Yüzey Loft", c: "SURFLOFT" }, { l: "Yama (kenarları kapat)", c: "SURFPATCH" }, { l: "Yüzey Ötele / Kopyala", c: "SURFOFFSET" }, "-",
     { l: "Yüzey Kırp", c: "SURFTRIM" }, { l: "Yüzeyleri Dik", c: "SURFKNIT" }, { l: "Yüzeyi Uzat", c: "SURFEXTEND" }, { l: "Cetvel Yüzey", c: "SURFRULED" }, { l: "Orta Yüzey", c: "MIDSURFACE" }, { l: "Kalınlaştır", c: "THICKEN" }, { l: "Yüzü Değiştir", c: "REPLACEFACE" }, "-",
     { l: "Kalıbı Böl (dişi ve erkek)", c: "MOLDSPLIT", strong: true }, { l: "Maça", c: "MOLDCORE" }, "-",
-    { l: "Sac Taban", c: "SHEETBASE", strong: true }, { l: "Katıyı Saca Çevir", c: "SHEETCONVERT" }, { l: "Kenar Bük", c: "SHEETFLANGE" }, { l: "Kıvır", c: "SHEETHEM" }, { l: "Taslaktan Bük", c: "SHEETBEND" }, { l: "Basamak", c: "SHEETJOG" }, { l: "Köşeyi Kapat", c: "SHEETCORNER" }, { l: "Açınım", c: "SHEETFLAT" },
+    { l: "Sac Taban", c: "SHEETBASE", strong: true }, { l: "Katıyı Saca Çevir", c: "SHEETCONVERT" }, { l: "Kenar Bük", c: "SHEETFLANGE" }, { l: "Kıvır", c: "SHEETHEM" }, { l: "Taslaktan Bük", c: "SHEETBEND" }, { l: "Basamak", c: "SHEETJOG" }, { l: "Köşeyi Kapat", c: "SHEETCORNER" }, { l: "Köşe Boşaltma", c: "SHEETRELIEF" }, { l: "Şekillendirme (kabartma, panjur, köprü)", c: "SHEETFORM" }, { l: "Loft Büküm (iki taslak arası)", c: "SHEETLOFT" }, { l: "Açınım", c: "SHEETFLAT" },
   ] },
   { id: "mesh", label: "Mesh", items: [
     { l: "Mesh Dosyası Aç (STL, OBJ, 3MF, PLY)", c: "IMPORT", strong: true }, { l: "Gövdeyi Mesh'e Çevir", c: "MESHMAKE" }, "-",
@@ -86,7 +86,7 @@ export const MENUS = [
     { l: "3B Ölç", c: "MEASURE3D" }, { l: "Kütle Özellikleri", c: "MASSPROP", strong: true }, { l: "Kesit Özellikleri", c: "SECTIONPROP" }, { l: "3B Kesit Görünüşü Aç / Kapat", c: "SECTION3D" }, { l: "Algılayıcı Ekle / Listele", c: "SENSOR" }, "-",
     { l: "Katı Denetimi", c: "CHECK3D" }, { l: "Simetri Denetimi", c: "SYMMETRYCHECK" }, { l: "İki Gövdeyi Karşılaştır", c: "COMPAREBODIES" }, { l: "Üretilebilirlik", c: "DFMCHECK" }, { l: "Hesaplama Süreleri", c: "FEATURETIMES" }, "-",
     { l: "Et Kalınlığı", c: "THICKNESSANALYSIS" }, { l: "Eğim Analizi", c: "DRAFTANALYSIS" }, { l: "Ters Açı ve Ayırma Çizgisi", c: "UNDERCUTANALYSIS" }, { l: "Eğrilik", c: "CURVATUREANALYSIS" }, { l: "Zebra Çizgileri Aç / Kapat", c: "ZEBRA" }, { l: "Yüzler Arası Sapma", c: "DEVIATIONANALYSIS" }, "-",
-    { l: "Tasarım Çalışması", c: "DESIGNSTUDY" },
+    { l: "Tasarım Çalışması", c: "DESIGNSTUDY" }, { l: "Maliyet ve Çevre Etkisi...", c: "COSTING", strong: true },
   ] },
   { id: "mbd", label: "3B Ölçü", items: [
     { l: "Otomatik Ölçülendir", c: "PMIAUTO", strong: true }, { l: "3B Ölçü Ver", c: "PMIDIM", strong: true }, "-", { l: "Referans (Datum)...", c: "PMIDATUM" }, { l: "Geometrik Tolerans...", c: "PMIGTOL" }, { l: "Yüzey Dokusu...", c: "PMIROUGH" }, "-",
@@ -94,7 +94,7 @@ export const MENUS = [
   ] },
   { id: "montaj", label: "Montaj", items: [
     { l: "Bu Modeli Montaja Çevir", c: "ASSEMBLY" }, { l: "Yeni Parça", c: "NEWPART" }, { l: "Parça Ekle (kopya veya dosya)", c: "INSERTPART", strong: true }, { l: "Parçayı Aç", c: "EDITPART" }, { l: "Montaja Dön", c: "CLOSEPART" }, "-",
-    { l: "İlişki Kur", c: "MATE", strong: true }, { l: "Bileşeni Sürükle", c: "DRAGPART" }, { l: "Bileşeni Taşı", c: "MOVE3D" }, { l: "Bileşeni Döndür", c: "ROTATE3D" }, { l: "Sabitle / Serbest Bırak", c: "FIXCOMPONENT" }, { l: "Bileşen Deseni", c: "COMPONENTPATTERN" }, "-",
+    { l: "İlişki Kur", c: "MATE", strong: true }, { l: "Bileşeni Sürükle", c: "DRAGPART" }, { l: "Bileşeni Taşı", c: "MOVE3D" }, { l: "Bileşeni Döndür", c: "ROTATE3D" }, { l: "Sabitle / Serbest Bırak", c: "FIXCOMPONENT" }, { l: "Bileşen Deseni", c: "COMPONENTPATTERN" }, { l: "Bileşeni Aynala", c: "COMPONENTMIRROR" }, "-",
     { l: "Girişim Denetimi", c: "INTERFERE" }, { l: "Patlatılmış Görünüş", c: "EXPLODEVIEW" }, { l: "Parça Sayıları ve Kütle", c: "ASMLIST" },
   ] },
   { id: "analiz", label: "Analiz", items: [
@@ -266,9 +266,10 @@ export const RIBBON = {
   ] },
   sac: { label: "Sac Levha", d3: 1, panels: [
     { title: "Taslak", tools: [["SKETCH3D", "Taslak", "PencilRuler", 1], ["SKETCHEDIT", "Taslağı Düzenle", "PencilLine"], ["PLANE", "Düzlem", "SquareDashed"]] },
-    { title: "Sac", tools: [["SHEETBASE", "Sac Taban", "Square", 1], ["SHEETCONVERT", "Saca Çevir", "PackageOpen", 1]] },
+    { title: "Sac", tools: [["SHEETBASE", "Sac Taban", "Square", 1], ["SHEETCONVERT", "Saca Çevir", "PackageOpen", 1], ["SHEETLOFT", "Loft Büküm", "Combine", 1]] },
     { title: "Bük", tools: [["SHEETFLANGE", "Kenar Bük", "CornerDownRight", 1], ["SHEETHEM", "Kıvır", "CornerLeftUp", 1], ["SHEETBEND", "Taslaktan Bük", "CornerRightUp", 1], ["SHEETJOG", "Basamak", "ChartNoAxesGantt", 1]] },
-    { title: "Köşe ve Kesim", tools: [["SHEETCORNER", "Köşeyi Kapat", "SquareDashedBottom", 1], ["EXTRUDECUT", "Kes", "SquaresSubtract"], ["HOLE", "Delik", "CircleDot"], ["FILLETEDGE", "Köşe Yuvarla", "CornerDownRight"], ["CHAMFEREDGE", "Köşe Kır", "TriangleRight"], ["LINEARPATTERN", "Desen", "Grid2x2"], ["MIRRORFEATURE", "Ayna", "FlipHorizontal2"]] },
+    { title: "Şekillendir", tools: [["SHEETFORM", "Şekillendirme", "Stamp", 1]] },
+    { title: "Köşe ve Kesim", tools: [["SHEETCORNER", "Köşeyi Kapat", "SquareDashedBottom", 1], ["SHEETRELIEF", "Köşe Boşalt", "CircleDashed"], ["EXTRUDECUT", "Kes", "SquaresSubtract"], ["HOLE", "Delik", "CircleDot"], ["FILLETEDGE", "Köşe Yuvarla", "CornerDownRight"], ["CHAMFEREDGE", "Köşe Kır", "TriangleRight"], ["LINEARPATTERN", "Desen", "Grid2x2"], ["MIRRORFEATURE", "Ayna", "FlipHorizontal2"]] },
     { title: "Açınım", tools: [["SHEETFLAT", "Açınım", "Maximize", 1], ["VIEWBASE", "Teknik Resim", "FileText"], ["MEASURE3D", "Ölç", "Ruler"]] },
   ] },
   profil: { label: "Yapı ve Profil", d3: 1, panels: [
@@ -292,11 +293,11 @@ export const RIBBON = {
     { title: "Denetle", tools: [["CHECK3D", "Katı Denetimi", "ShieldCheck", 1], ["SYMMETRYCHECK", "Simetri", "FlipHorizontal2"], ["COMPAREBODIES", "Karşılaştır", "Diff"], ["DFMCHECK", "Üretilebilirlik", "Wrench"], ["INTERFERE", "Girişim", "TriangleAlert"], ["FEATURETIMES", "Süreler", "Timer"]] },
     { title: "Yüzey", tools: [["CURVATUREANALYSIS", "Eğrilik", "Rainbow", 1], ["ZEBRA", "Zebra", "AlignJustify", 1], ["DEVIATIONANALYSIS", "Sapma", "Triangle", 1]] },
     { title: "Kalıp ve Döküm", tools: [["THICKNESSANALYSIS", "Et Kalınlığı", "Layers", 1], ["DRAFTANALYSIS", "Eğim", "TriangleRight", 1], ["UNDERCUTANALYSIS", "Ters Açı", "CornerDownLeft", 1]] },
-    { title: "Tasarım", tools: [["DESIGNSTUDY", "Tasarım Çalışması", "FlaskConical", 1], ["CONFIGS", "Çeşitler", "TableProperties"]] },
+    { title: "Tasarım", tools: [["DESIGNSTUDY", "Tasarım Çalışması", "FlaskConical", 1], ["COSTING", "Maliyet ve Çevre", "Coins", 1], ["CONFIGS", "Çeşitler", "TableProperties"]] },
   ] },
   montaj: { label: "Montaj", d3: 1, panels: [
     { title: "Parça", tools: [["INSERTPART", "Parça Ekle", "PackagePlus", 1], ["NEWPART", "Yeni Parça", "Package", 1], ["EDITPART", "Parçayı Aç", "PackageOpen"], ["CLOSEPART", "Montaja Dön", "Undo2"], ["ASSEMBLY", "Montaja Çevir", "Boxes"]] },
-    { title: "Yerleştir", tools: [["MATE", "İlişki", "Link2", 1], ["DRAGPART", "Sürükle", "Hand", 1], ["MOVE3D", "Taşı", "Move3d"], ["ROTATE3D", "Döndür", "Rotate3d"], ["FIXCOMPONENT", "Sabitle", "Anchor"], ["COMPONENTPATTERN", "Desen", "Grid2x2"]] },
+    { title: "Yerleştir", tools: [["MATE", "İlişki", "Link2", 1], ["DRAGPART", "Sürükle", "Hand", 1], ["MOVE3D", "Taşı", "Move3d"], ["ROTATE3D", "Döndür", "Rotate3d"], ["FIXCOMPONENT", "Sabitle", "Anchor"], ["COMPONENTPATTERN", "Desen", "Grid2x2"], ["COMPONENTMIRROR", "Aynala", "FlipHorizontal2"]] },
     { title: "Denetle", tools: [["INTERFERE", "Girişim", "TriangleAlert", 1], ["MEASURE3D", "Ölç", "Ruler"], ["SECTION3D", "Kesit", "SquareSplitHorizontal"], ["ASMLIST", "Parça Sayıları", "List"]] },
     { title: "Görünüm", tools: [["EXPLODEVIEW", "Patlat", "Expand", 1], ["VSEDGES", "Kenarlı", "BoxSelect"], ["VSWIRE", "Tel Kafes", "Grid3x3"], ["ISO", "İzometrik", "Axis3d"]] },
     { title: "Çıktı", tools: [["EXPORTSTEP", "STEP (.stp)", "PackageCheck", 1], ["VIEWBASE", "Teknik Resim", "FileText"]] },

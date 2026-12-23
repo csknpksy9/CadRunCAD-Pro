@@ -10,10 +10,10 @@ import { namesOf, payload, rewrite } from "./solid";
 import { renameInConfs } from "./configs";
 import { isPar, swapName, usedNames } from "./constrain";
 import { outOfSpace, pack } from "./spaces";
-import { MATES, ONE, inverse, kindsFor, motion, moveBy, mul, placesOf, proposal, turnBy } from "./mates";
+import { MATES, ONE, inverse, kindsFor, motion, moveBy, mul, placesOf, proposal, reflection, turnBy } from "./mates";
 import { API, readSolid } from "./io";
 import { OPENS } from "./formats";
-import { pick } from "./commandsSketch";
+import { choose, pick } from "./commandsSketch";
 import { isComp, patchComp } from "./placing";
 
 const doc = () => getState().doc;
@@ -152,7 +152,7 @@ async function addPartFile(file, beside = []) {
     else {
       const got = await readSolid(file, beside);
       if (got.notes.length) log(got.notes.join(", "), "warn");
-      data = got.one ? { features: [{ id: "i", type: "imported", name: base, params: got.one }] } : { features: got.components, parts: got.parts };
+      data = got.one ? { ...got.own, features: [{ id: got.own.features[0].id, type: "imported", name: base, params: got.one }] } : { features: got.components, parts: got.parts };
     }
     if (!data.features?.length) throw new Error("dosyada 3B model yok");
     const d = outOfSpace(doc()), start = loosePart(d) ? toAssembly(d, "Parça1") : d, r = asPart(start, data, data.name || base);
@@ -199,11 +199,39 @@ register("COMPONENTPATTERN", function* () {
   log(`${born.length} bileşen eklendi`, "result");
 }, { alias: ["BILESENDESENI"], mode: "3d" });
 
+// The other hand of a component, or the same part put where its mirror image would be
+register("COMPONENTMIRROR", function* () {
+  const had = getState().selectedFeature && byId(getState().selectedFeature), q = had && isComponent(had) ? [{ ref: { feature: had.id } }] : yield* pick("Aynalanacak bileşenleri seçin, sonra Enter", ["feature"], { multi: true });
+  const L = [...new Map((q || []).map((x) => byId(x.ref.feature)).filter((f) => f && isComponent(f)).map((f) => [f.id, f])).values()];
+  if (!q) return;
+  if (!L.length) return log("Bileşen seçilmedi", "err");
+  const r = yield* pick("Ayna düzlemini seçin: düzlem veya düz yüz", ["plane", "face"], { fresh: true, options: [{ key: "X", label: "Sağ düzlem (YZ)" }, { key: "Y", label: "Ön düzlem (XZ)" }, { key: "Z", label: "Üst düzlem (XY)" }] });
+  if (!r) return;
+  const F = typeof r === "string" ? { o: [0, 0, 0], n: ["X", "Y", "Z"].map((k) => (k === r ? 1 : 0)) } : r.flat !== false && r.frame;
+  if (!F) return log("Düz bir yüz veya düzlem seçin", "err");
+  const how = yield* choose("Kopya", [["T", "Ters el: biçimi de aynalı", "hand"], ["A", "Aynı parça, simetrik konumda", "same"]]);
+  if (!how) return;
+  const S = reflection(F.o, F.n), names = new Set(doc().features.map((x) => x.name)), next = (n) => { let k = 1, s = `${n}_ayna`; while (names.has(s)) s = `${n}_ayna${++k}`; names.add(s); return s; };
+  const born = L.map((f) => {
+    const m = f.params.m || ONE, { fixed, ...p } = f.params;
+    let back = ONE;
+    if (how === "same") { // turned round once more about the middle of the part, along its side that lies nearest to the mirror's direction
+      const B = getState().bodies.filter((b) => b.id.split("/")[0] === f.id), n = turnBy(inverse(m), F.n), i = [0, 1, 2].reduce((a, k) => (Math.abs(n[k]) > Math.abs(n[a]) + 1e-9 ? k : a), 0), P = B.flatMap((b) => Array.from({ length: b.positions.length / 3 }, (_, k) => moveBy(inverse(m), b.positions.slice(3 * k, 3 * k + 3))[i])), at = P.length ? (P.reduce((a, b) => Math.min(a, b), Infinity) + P.reduce((a, b) => Math.max(a, b), -Infinity)) / 2 : 0;
+      back = reflection([0, 1, 2].map((k) => (k === i ? at : 0)), [0, 1, 2].map((k) => (k === i ? 1 : 0)));
+    }
+    return { id: uid("f"), type: "component", name: next(f.name), suppressed: false, params: { ...p, ...(fixed ? { fixed } : {}), m: mul(mul(S, m), back) } };
+  });
+  commit((d) => ({ ...d, features: [...d.features, ...born] }));
+  shown();
+  log(`${born.length} aynalı bileşen eklendi`, "result");
+}, { alias: ["BILESENAYNALA", "MIRRORCOMPONENT"], mode: "3d" });
+
 // ---------- mates ----------
 const KEY = { coincident: "C", concentric: "E", distance: "M", angle: "A", parallel: "P", perpendicular: "D", tangent: "T", lock: "K" };
 // What a pick is for a mate, in the space of its component; null when nothing can hold on to it
 export function sideOf(q, P) {
   const r = q.ref, c = isComp((r.f || r.e?.find(Boolean) || "").split("/")[0])?.id || r.c || null, i = c ? inverse(P.get(c).m) : ONE;
+  if (q.corner) return { c, t: "point", p: moveBy(i, q.p) };
   const F = q.shape ? q.ax : q.frame || q.ax;
   if (!F) return null;
   const t = q.kind === "sphere" ? "point" : q.shape || q.round ? "axis" : "plane", n = turnBy(i, F.n);
@@ -211,12 +239,12 @@ export function sideOf(q, P) {
 }
 register("MATE", function* () {
   if (!doc().features.some(isComponent)) return log("Önce montajı başlatın: MONTAJ veya PARCAEKLE", "warn");
-  const acc = ["face", "edge", "plane"], had = getState().pick3d, P = placesOf(doc());
+  const acc = ["corner", "face", "edge", "plane"], had = getState().pick3d, P = placesOf(doc());
   let q = had.length === 2 ? [...had] : null;
   if (!q) {
-    const a = yield* pick("Bir bileşenin yüzünü veya kenarını seçin (ilişkiye bu bileşen gelir)", acc);
+    const a = yield* pick("Bir bileşenin yüzünü, kenarını veya köşesini seçin (ilişkiye bu bileşen gelir)", acc);
     if (!a) return;
-    const b = yield* pick("Öbür bileşenin yüzünü, kenarını veya bir düzlemi seçin", acc, { fresh: true, start: [a] });
+    const b = yield* pick("Öbür bileşenin yüzünü, kenarını, köşesini veya bir düzlemi seçin", acc, { fresh: true, start: [a] });
     if (!b) return;
     q = [a, b];
   }
@@ -265,10 +293,10 @@ register("EXPLODEVIEW", function* () {
 // Rows for the parts list: name, count, material and mass (g) of one piece
 export function billOf(d, bodies) {
   const all = new Map(bodies.map((b) => [b.src, b]));
-  return countParts(d).map(({ id, n, cfg }) => {
+  return countParts(d).map(({ id, n, cfg, flip }) => {
     const p = d.parts[id], c = d.features.find((f) => isComponent(f) && f.params.part === id && (f.params.cfg || p.conf?.on) === (cfg || p.conf?.on)), mine = c && bodies.filter((b) => b.id.split("/")[0] === c.id), src = mine?.length ? new Map(mine.map((b) => [b.src, b])) : all, row = p.conf?.rows.find((r) => r.id === (cfg || p.conf.on));
     const own = p.features.filter((f) => src.has(f.id)), mats = [...new Set(own.map((f) => d.mats?.[f.id]).filter(Boolean))], known = own.length && own.every((f) => densityOf(d, d.mats?.[f.id]));
-    return { id, name: row && p.conf.rows.length > 1 ? `${p.name} (${row.name})` : p.name, n, material: mats.join(", "), mass: known ? own.reduce((s, f) => s + (src.get(f.id).volume * densityOf(d, d.mats[f.id])) / 1000, 0) : null };
+    return { id, name: `${row && p.conf.rows.length > 1 ? `${p.name} (${row.name})` : p.name}${flip ? " (aynalı)" : ""}`, n, material: mats.join(", "), mass: known ? own.reduce((s, f) => s + (src.get(f.id).volume * densityOf(d, d.mats[f.id])) / 1000, 0) : null };
   });
 }
 register("ASMLIST", () => {
