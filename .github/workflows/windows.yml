@@ -1,10 +1,9 @@
 name: windows
 on:
   push:
-    branches: [main, claude/masaustu, claude/project-thread-816ee8]
+    branches: [main, claude/masaustu]
 permissions:
   contents: read
-  actions: read
 jobs:
   package:
     runs-on: windows-latest
@@ -46,39 +45,6 @@ jobs:
           cd desktop; npm install --no-save --no-package-lock puppeteer-core@24
           node smoke.mjs "$env:RUNNER_TEMP\app\CADRUN.exe" ..\smoke
           if ($LASTEXITCODE) { Get-Content "$env:LOCALAPPDATA\CADRUN\cadrun.log"; exit 1 }
-      - name: Upgrade trial
-        timeout-minutes: 12
-        shell: pwsh
-        env: { GH_TOKEN: "${{ github.token }}" }
-        run: |
-          $q = "/VERYSILENT","/SUPPRESSMSGBOXES","/TASKS=desktopicon"
-          $new = (Get-ChildItem dist\CADRUN-Kurulum-*.exe).FullName
-          Start-Process "$env:RUNNER_TEMP\app\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait; Start-Sleep 15
-          Remove-Item "$env:LOCALAPPDATA\CADRUN","$env:RUNNER_TEMP\app" -Recurse -Force -ErrorAction SilentlyContinue
-          gh run download 51425025381 -n OpenCAD-Pro-Windows -D old1
-          gh run download 51454111122 -n KadranCAD-Windows -D old2
-          function Look($t) {
-            Write-Host "== $t"
-            Get-ChildItem "$env:LOCALAPPDATA\Programs" | ForEach-Object { "folder $($_.Name) $((Get-ChildItem $_.FullName -Recurse -File).Count) files" }
-            Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs","$env:USERPROFILE\Desktop","C:\Users\Public\Desktop" -Recurse -Filter *CAD* | ForEach-Object { $_.FullName }
-            Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -like "*CAD*" | ForEach-Object { "app $($_.DisplayName) $($_.InstallLocation)" }
-            Get-ChildItem HKCU:\Software\Classes | Where-Object PSChildName -match "cad|kadran" | ForEach-Object { "class $($_.PSChildName) = $($_.GetValue(''))" }
-          }
-          function Try-One($olds, $data) {
-            foreach ($o in $olds) { Start-Process (Get-ChildItem "$o\*.exe").FullName -ArgumentList $q -Wait }
-            mkdir "$env:LOCALAPPDATA\$data" -Force | Out-Null; Set-Content "$env:LOCALAPPDATA\$data\marker.txt" x
-            Look "$olds"
-            Start-Process $new -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait; Look "now"
-            Push-Location desktop; node smoke.mjs "$env:LOCALAPPDATA\Programs\CADRUN\CADRUN.exe" "..\smoke-$data"; $bad = $LASTEXITCODE; Pop-Location
-            if ($bad) { exit 1 }
-            $left = Get-ChildItem "$env:LOCALAPPDATA","$env:LOCALAPPDATA\Programs","$env:APPDATA\Microsoft\Windows\Start Menu\Programs","$env:USERPROFILE\Desktop" | Where-Object Name -match "OpenCAD|Kadran"
-            if ($left -or -not (Test-Path "$env:LOCALAPPDATA\CADRUN\marker.txt")) { "$left"; Write-Host "UPGRADE FAILED"; exit 1 }
-            Write-Host "UPGRADE OK $olds"
-          }
-          Try-One @("old1","old2") "KadranCAD"
-          Start-Process "$env:LOCALAPPDATA\Programs\CADRUN\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait; Start-Sleep 15
-          Remove-Item "$env:LOCALAPPDATA\CADRUN" -Recurse -Force
-          Try-One @("old1") "OpenCAD Pro"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: smoke, path: smoke, if-no-files-found: ignore }
