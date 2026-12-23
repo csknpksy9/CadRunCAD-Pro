@@ -77,7 +77,7 @@ function seatTolerances(id, seats = []) {
   }
   if (!L.length && !old.length) return;
   updateDoc({ pmi: [...(s.doc.pmi || []).filter((p) => p.mech?.[0] !== id), ...L] });
-  if (L.length) { setState({ showPmi: true }); log(`${L.length} yüzün geçme toleransı modele yazıldı; CAM planı bunları kullanır`, "result"); }
+  if (L.length) { setState({ showPmi: true }); log(`${L.length} yüzün geçme toleransı modele yazıldı; CAM sekmesindeki Toleranslı Plan bunları okur`, "result"); }
 }
 function sizeOn(f, tol, old, mech) {
   const out = unit(sub(sub(f.p, f.ax.o), f.ax.n.map((n) => n * dot(sub(f.p, f.ax.o), f.ax.n)))), way = Number.isFinite(out[0]) && Math.hypot(...out) > 0.5 ? out : [0, 0, 1];
@@ -107,7 +107,7 @@ register("MACHSETFIT", function* () {
   const old = (doc().pmi || []).find((e) => e.k === "dia" && e.refs?.length === 1 && e.refs[0].f === f.f), e = sizeOn({ ...f, p: p.p || f.p }, tol, old);
   updateDoc({ pmi: old ? doc().pmi.map((x) => (x.id === old.id ? { ...e, id: old.id } : x)) : [...(doc().pmi || []), e] });
   setState({ pick3d: [], showPmi: true });
-  log(`${name} modele yazıldı; CAM planı bunu kullanır`, "result");
+  log(`${name} modele yazıldı; CAM sekmesindeki Toleranslı Plan bunu okur`, "result");
 });
 
 // The tolerances of the model's diameters, written on the sizes of a drawing that show the same diameter
