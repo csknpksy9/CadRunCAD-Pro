@@ -92,11 +92,11 @@ def catproduct(components):
 
 def catproduct_2011(components, before=4):
     """The same in the layout of V5R21: every text is named by its number in a table that stands after the components"""
-    texts = ["ASMPRODUCT", "Product1", "_InstanceName", "_Position"]
+    texts = ["ASMPRODUCT", "Product1", "_InstanceName", "_Position", "CtorToProd:Product!" + 40 * "ProdToRep:Shape!"]
     texts += [t for t in dict.fromkeys(t for part, own, *_ in components for t in (part, own))]
 
     def number(n):
-        return bytes([n]) if n < 0x80 else bytes([0xD0 | n >> 8, n & 0xFF])
+        return bytes([n]) if n < 0xC0 else bytes([0xD0 | n >> 8, n & 0xFF])
 
     def of(t):
         return number(0x34 + before + texts.index(t))
@@ -105,12 +105,15 @@ def catproduct_2011(components, before=4):
         return b"\0\0\0\0\x08" + of("ASMPRODUCT") + of(part) + b"\xea" + struct.pack("<I", i) + b"\x80\xd0\x83\xae\x9f\0"
     out = bytearray(b"V5_CFV2\0CATProdCont\0" + head("Product1", 2))
     for i, (part, own, turn, move) in enumerate(components):
-        out += head(part, 4 + 3 * i) + b"\xfe\xfe" + of("_InstanceName") + b"\x82\xe8\xc0\x12\x37" + of(own) + b"\xfe\x40\x81\xe9"
+        out += head(part, 4 + 3 * i) + b"\xfe\xfe" + of("_InstanceName") + number(0x82 + i % 2) + b"\xe8\xc0\x12\x37" + of(own) + b"\xfe\x40\x81\xe9"
+        if turn is None:  # never moved: only the place of the assembly itself comes after it
+            out += of("_Position") + b"\xe2\xd5\xe9\xf4\x07\x04\x37\x8d\x81" + b"\xe7\xe8\xe8\xe8\xe7\xe8\xe8\xe8\xe7\xe8\xe8\xe8\xfe\xfe"
+            continue
         out += b"\0\0\0" + of("_Position") + b"\x80\x19\x28\0\0\xe8\xf4\x07\x37\x8d\x81"
         for v in (*turn, *move):
             out += {1: b"\xe7", 0: b"\xe8", -1: b"\xe9"}.get(v) or b"\xe6" + struct.pack("<d", v)
         out += b"\xfe\xfe"
     out += b"\x0fcatalogManager\x0dcatalogLinks\x01"
     for t in texts:
-        out += bytes([len(t) + 1]) + t.encode()
+        out += (bytes([len(t) + 1]) if len(t) < 100 else b"\0" + struct.pack("<I", len(t))) + t.encode()
     return bytes(out + b"\0\xb0\0\0\0")

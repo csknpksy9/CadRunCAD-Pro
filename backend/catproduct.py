@@ -1,7 +1,7 @@
 """Where the parts of a CATIA V5 assembly (CATProduct) stand.
 
-cadmpeg does not read these files. Two layouts were worked out, each from one assembly: that of 2002 (`_old`) and that of V5R21,
-2011 (`_new`). Others may well differ: everything is checked as it is read, and what does not fit is refused instead of guessed.
+cadmpeg does not read these files. Two layouts were worked out: that of 2002 (`_old`, from one assembly) and that of V5R21, 2011
+(`_new`, from two). Others may well differ: everything is checked as it is read, and what does not fit is refused instead of guessed.
 The file names no part files, only part numbers."""
 import re
 import struct
@@ -83,25 +83,34 @@ def _placed(name, own, v):
 
 def _number(n):
     """How a whole number stands in the newer layout"""
-    if n < 0x80:
+    if n < 0xC0:
         return bytes([n])
     return bytes([0xD0 | n >> 8, n & 0xFF]) if n < 0x1000 else b"\x80" + struct.pack("<I", n)
 
 
-NUMBER = rb"([\x00-\x7f]|[\xd0-\xdf][\s\S]|\x80[\s\S]{4})"
+NUMBER = rb"([\x00-\xbf]|[\xd0-\xdf][\s\S]|\x80[\s\S]{4})"
 
 
 def _value(b):
     return b[0] if len(b) == 1 else (b[0] & 0xF) << 8 | b[1] if len(b) == 2 else struct.unpack("<I", b[1:])[0]
 
 
+def _table(d, i):
+    """The texts of the table: a byte with the length and one more, or for a long one a zero and four bytes with the length"""
+    out = []
+    while 0 <= i < len(d) - 5:
+        a, b = (i + 1, i + d[i]) if d[i] else (i + 5, i + 5 + struct.unpack_from("<I", d, i + 1)[0])
+        if b > len(d) or not TEXT.fullmatch(d[a:b]):
+            break
+        out.append(d[a:b])
+        i = b
+    return out
+
+
 def _new(d):
     """The layout of V5R21: texts are named by their number in the table"""
     end = d.find(TABLE)
-    texts, i = [], end
-    while end >= 0 and i < len(d) and TEXT.fullmatch(s := d[i + 1:i + d[i]]) and len(s) == d[i] - 1:
-        texts.append(s)
-        i += len(s) + 1
+    texts = _table(d, end)
     if b"_InstanceName" not in texts or b"_Position" not in texts:
         return None
     d = d[:end]
@@ -114,10 +123,13 @@ def _new(d):
         out = []
         for h, after in zip(heads[1:], [*(h.start() for h in heads[2:]), len(d)]):  # the first is the assembly itself
             part = d[h.end():after]
-            i = re.search(own + rb"\x82\xe8\xc0\x12\x37" + NUMBER + rb"\xfe", part)
+            i = re.search(own + NUMBER + rb"\xe8\xc0\x12\x37" + NUMBER + rb"\xfe", part)
             at = re.search(place + NUMBER + rb"\xe8\xf4\x07\x37" + PLACE, part)
-            v = _numbers(part, at.end(), 12) if at else None
-            name, called = of(h[1]), of(i[1]) if i else None
+            if at:
+                v = _numbers(part, at.end(), 12)
+            else:  # one that was never moved has no place of its own, only the assembly's (e9 f4 07 04) may follow it
+                v = None if PLACE in part.replace(b"\xe9\xf4\x07\x04\x37" + PLACE, b"") else [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]
+            name, called = of(h[1]), of(i[2]) if i else None
             got = _placed(name, called, v) if v and name and called and not name.startswith(b"_") else None
             if not got:
                 return None

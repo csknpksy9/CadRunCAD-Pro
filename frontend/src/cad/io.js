@@ -338,6 +338,10 @@ export async function openFiles(files, open) {
     if (idle.length) log(`ZIP'teki ${idle.length} dosya bu montajda kullanılmıyor, eklenmedi: ${idle.slice(0, 5).map((f) => f.name).join(", ")}${idle.length > 5 ? " ..." : ""}`, "warn");
     // what else the assembly did not take in is opened on its own, but not the loose parts of one that could not be read
     rest = rest.filter((f) => !idle.includes(f));
+    // the same assembly saved as STEP beside it would come a second time
+    const twice = used && packed.has(main) ? rest.filter((f) => packed.has(f) && ["step", "stp"].includes(extOf(f.name))) : [];
+    if (twice.length) log(`${main.name} kendi parçalarından açıldı; ZIP'teki ${twice.map((f) => f.name).join(", ")} ayrıca eklenmedi`);
+    rest = rest.filter((f) => !twice.includes(f));
     rest = rest.filter((f) => f !== main && (used ? !used.includes(f.name) : extOf(main.name) === "prt" || !isNative(f.name)));
   }
   for (const f of rest) { await importFile(f, open && first, pics); first = false; }
