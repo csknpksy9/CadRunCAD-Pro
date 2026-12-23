@@ -80,10 +80,13 @@ PRODUCT = catproduct(PLACED)
 def test_newer_catia_assembly_places():
     new = catproduct_2011(PLACED)
     assert catproduct_reader.read(new) == catproduct_reader.read(PRODUCT)
-    many = [(f"Parca {i}", f"Parca {i}.1", QUARTER, (i, 0.5, 0)) for i in range(60)]  # more texts than one byte can number
+    many = [(f"Parca {i}", f"Parca {i}.1", QUARTER, (i, 0.5, 0)) for i in range(150)]  # more texts than one byte can number
     assert [(a, b) for a, b, _ in catproduct_reader.read(catproduct_2011(many))] == [(a, b) for a, b, *_ in many]
     assert catproduct_reader.read(new.replace(b"\xe9\xe8\xe8\xe8\xe8\xe7", b"\xe7\xe8\xe8\xe8\xe8\xe7")) is None  # no turn at all
     assert catproduct_reader.read(new.replace(b"\x12\x37", b"\x12\x38", 1)) is None  # a component without its name
+    still = catproduct_2011([("Govde", "Govde.1", None, None), *PLACED[1:]])
+    assert catproduct_reader.read(still)[0] == ("Govde", "Govde.1", [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0])
+    assert catproduct_reader.read(new.replace(b"\xe8\xf4\x07\x37", b"\xe8\xf4\x08\x37", 1)) is None  # a place written in another way is not taken for none
 
 
 def test_catia_assembly_places():
