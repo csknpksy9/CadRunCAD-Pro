@@ -6,7 +6,7 @@ import { faceOf } from "./pmi";
 import { uid } from "./geom";
 import { addFeature, extrudeDrawing, revolveDrawing } from "./commands3d";
 import { makeCon } from "./constrain";
-import { SOLID, screwed } from "./featuredefs";
+import { CURVES, SOLID, screwed } from "./featuredefs";
 import { CONSTRUCTION, areasOf, extEntity, fromFrame, sketchLines, pointIn, isGuide, needs, payload, sameRef, sketchData, STD_FRAMES, toFrame } from "./solid";
 import { sketchOf } from "./spaces";
 import { API } from "./io";
@@ -269,8 +269,8 @@ const loft = (op) => function* () {
   if (L.length < 2) return log("Loft için en az iki taslak seçin", "err");
   const ids = L.map((q) => q.ref.sketch);
   let guides = [];
-  if (sketches().some((f) => !ids.includes(f.id))) { // another sketch may lead the sides
-    const r = yield { kind: "pick", msg: "Kılavuz eğri taslaklarını seçin, sonra Enter <kılavuzsuz>", accept: ["sketch"], multi: true, fresh: true };
+  if (doc().features.some((f) => (f.type === "sketch" || CURVES.has(f.type)) && !ids.includes(f.id))) { // another sketch may lead the sides
+    const r = yield { kind: "pick", msg: "Kılavuz eğri taslaklarını seçin, sonra Enter <kılavuzsuz>", accept: ["path"], multi: true, fresh: true };
     if (r.type === "cancel") return;
     guides = (r.picks || []).map((q) => q.ref.sketch).filter((g) => !ids.includes(g));
   }
@@ -331,21 +331,28 @@ register("DRAFT", function* () {
   const a = yield* number("Eğim açısı°", 3);
   if (a != null) addFeature("draft", { neutral: n.ref, refs: L.map((q) => q.ref), angle: Math.abs(a), flip: a < 0 ? 1 : 0 });
 }, { alias: ["EGIM"], mode: "3d" });
-register("HOLE", function* () {
+// Where a hole or a stud goes: points of a sketch, or a place on a face
+export function* holePlace(what) {
   const open = closeSketch(), sel = open || sketchOf(doc(), getState().selectedFeature)?.id;
   let where = null;
   if (sel && sketchData(sketchOf(doc(), sel).params.ents || []).points.length) where = { sketch: sel };
   while (!where) {
-    const q = yield* pick("Deliğin yerini düz bir yüzde tıklayın veya nokta çizili bir taslak seçin", ["plane", "sketch"], { fresh: true });
-    if (!q) return;
+    const q = yield* pick(`${what} yerini düz bir yüzde tıklayın veya nokta çizili bir taslak seçin`, ["plane", "sketch"], { fresh: true });
+    if (!q) return null;
     if (q.ref.sketch) where = { sketch: q.ref.sketch };
-    else if (!q.ref.f) log("Orada modelin bir yüzü yok; deliğin açılacağı yüze tıklayın", "warn");
+    else if (!q.ref.f) log("Orada modelin bir yüzü yok; bir yüze tıklayın", "warn");
     else { const [u, v] = toFrame(q.frame, q.p); where = { face: q.ref, u: +u.toFixed(2), v: +v.toFixed(2) }; }
   }
+  return where;
+}
+register("HOLE", function* () {
+  const where = yield* holePlace("Deliğin");
+  if (!where) return;
   const r = yield { kind: "text", msg: "Delik çapı veya vida (örn. 10 ya da M8) <10>" };
   const t = (r.s || "").trim().toUpperCase().replace(",", "."), size = SOLID.hole.params.find((p) => p.k === "size").o.some((o) => o[0] && o[0] === t) ? t : "";
   if (r.type === "cancel" || (t && !size && !(+t > 0))) return t && log(`"${t}" anlaşılamadı`, "err");
-  addFeature("hole", screwed({ ...where, kind: "simple", size, d: +t || 10, depth: 0 }));
+  const kind = size ? yield* choose(`${size} için delik`, [["G", "Geçiş deliği", "simple"], ["K", "Kılavuz (diş dibi)", "tap"], ["S", "Silindirik havşa", "cbore"], ["H", "Konik havşa", "csink"]]) : "simple";
+  if (kind) addFeature("hole", screwed({ ...where, kind, size, d: +t || 10, depth: 0 }));
 }, { alias: ["DELIK"], mode: "3d" });
 
 register("MOVEFACE", function* () {
@@ -378,7 +385,7 @@ register("SCALEBODY", function* () {
 }, { alias: ["GOVDEOLCEK"], mode: "3d" });
 
 // ---------- repeating ----------
-const seedOk = ["extrude", "revolve", "sweep", "loft", "hole", "rib", "wrap", "boss", "box", "cylinder", "sphere", "cone", "torus", "wedge"];
+const seedOk = ["extrude", "revolve", "sweep", "loft", "hole", "rib", "wrap", "boss", "stud", "advhole", "boundary", "box", "cylinder", "sphere", "cone", "torus", "wedge"];
 export function* seeds() {
   const f = doc().features.find((x) => x.id === getState().selectedFeature);
   if (f && seedOk.includes(f.type)) { log(`Çoğaltılacak: ${f.name}`); return { feats: [f.id] }; }

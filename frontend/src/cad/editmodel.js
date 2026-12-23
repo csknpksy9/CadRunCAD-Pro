@@ -73,6 +73,13 @@ function setParam(id, d, raw) {
   if (d.t === "len" && typeof v === "number" && !(v > 0)) return "Sıfırdan büyük olmalı";
   return setFeatures((l) => l.map((x) => (x.id !== id ? x : { ...x, params: x.type === "hole" && d.k === "size" ? screwed({ ...x.params, [d.k]: v }) : { ...x.params, [d.k]: v } })));
 }
+// The far face of an extrusion can be pulled: where from, which way, and how its height follows
+export function pullOf(s, f, q) {
+  const p = f?.params, end = p?.end || "blind";
+  if (f?.type !== "extrude" || !isSolid(f) || !q.flat || q.ref.f !== `${f.id}/end` || !q.nrm || !["blind", "sym"].includes(end) || typeof (p.h ?? 20) !== "number") return null;
+  const h = p.h ?? 20, k = (p.op === "cut" ? -1 : 1) * (end === "sym" ? 2 : 1);
+  return { h, to: (t) => +(h + k * t).toFixed(6), set: (v) => setParam(f.id, { k: "h", t: "len" }, String(v)) };
+}
 // Outlines of the sketches of a feature, in space
 export const editLines = (s, id) => { const f = s.doc.features.find((x) => x.id === id); return f ? sketchesOf(f, s.doc.features).flatMap((sk) => (s.frames[sk] ? sketchOf(s.doc, sk).params.ents.filter((e) => !["dim", "text", "mtext", "point"].includes(e.type) && !isGuide(e)).map((e) => samplePts(e).map((p) => fromFrame(s.frames[sk], p[0], p[1]))) : [])) : []; };
 

@@ -147,6 +147,8 @@ def make_feature(f, st, include_mesh=False):
     t, p, fid, bodies = f["type"], f.get("params", {}), f["id"], st.bodies
     if t == "part":
         return assembly.make_part(st, fid, p, lambda feats: build_state(feats, include_mesh))
+    if t == "varpat":  # makes any other feature again
+        return features.make_varpat(st, fid, p, make_feature)
     if t in features.MAKERS and features.handles(t, p):
         return features.MAKERS[t](st, fid, p)
     s = None

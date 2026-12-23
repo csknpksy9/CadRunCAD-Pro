@@ -216,3 +216,18 @@ def test_copies_of_different_sizes():
     B = block() + [s, e]
     assert vol(B + [F("w", "varpat", feats=["p"], inst=inst)]) == pytest.approx(80000 + PI * (9 * 5 + 16 * 6 + 25 * 7), rel=1e-6)
     assert "2. satır" in cad_engine.build(B + [F("w", "varpat", feats=["p"], inst=[inst[0], [s, F("p", "extrude", sketch="s2", h=-1)]])])["errors"][0]["message"]
+
+
+def test_a_projected_curve_lies_where_the_face_was_clicked():
+    S = [F("c", "cylinder", r=20, h=40), sketch("s", [line("l", -10, 10, 10, 30)], {"std": "XZ"})]
+    wall = round_wall(S)
+    for y in (-20, 20):
+        pts = built(S + [F("p", "projcurve", sketch="s", refs=[wall], near=[0, y, 20])])["paths"]["p"]
+        assert all(q[1] * y > 0 for q in pts)
+
+
+def test_holes_of_older_files_are_copied_with_other_sizes_too():
+    old = dict(x=10, y=10, z=20, nx=0, ny=0, nz=1, depth=0, target="b")
+    B = [F("b", "box", l=100, w=40, h=20), F("h", "hole", d=6, **old)]
+    r = B + [F("w", "varpat", feats=["h"], inst=[[F("h", "hole", d=10, **{**old, "x": 40})]])]
+    assert vol(r) == pytest.approx(80000 - PI * (9 + 25) * 20, rel=1e-6)

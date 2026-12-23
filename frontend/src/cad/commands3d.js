@@ -3,32 +3,12 @@ import { register } from "./engine";
 import { getState, setState, setFeatures, commit, log, tab3d } from "./store";
 import { uid, dist, fmt } from "./geom";
 import { profilesFrom } from "./modify";
-import { SOLID, isSolid } from "./featuredefs";
+import { FEATURES, POS, SOLID, isSolid } from "./featuredefs";
 import { isComp, moveComp } from "./placing";
 import { motion } from "./mates";
 import { isMesh, moveMesh } from "./meshes";
 
-const POS = [["x", "X", 0], ["y", "Y", 0], ["z", "Z", 0], ["rx", "Döndür X°", 0], ["ry", "Döndür Y°", 0], ["rz", "Döndür Z°", 0]];
-export const FEATURES = {
-  box: { label: "Kutu", params: [["l", "Uzunluk (X)", 50], ["w", "Genişlik (Y)", 40], ["h", "Yükseklik (Z)", 30]], pos: true },
-  cylinder: { label: "Silindir", params: [["r", "Yarıçap", 20], ["h", "Yükseklik", 50]], pos: true },
-  sphere: { label: "Küre", params: [["r", "Yarıçap", 25]], pos: true },
-  cone: { label: "Koni", params: [["r1", "Taban yarıçapı", 25], ["r2", "Üst yarıçap", 0], ["h", "Yükseklik", 50]], pos: true },
-  torus: { label: "Torus", params: [["R", "Ana yarıçap", 40], ["r", "Boru yarıçapı", 10]], pos: true },
-  wedge: { label: "Kama", params: [["l", "Uzunluk (X)", 60], ["w", "Genişlik (Y)", 40], ["h", "Yükseklik (Z)", 30]], pos: true },
-  extrude: { label: "Extrude", params: [["h", "Yükseklik", 20], ["z", "Taslak Z ofseti", 0], ["taper", "Eğim açısı°", 0], ["symmetric", "Simetrik (0/1)", 0], ["op", "İşlem (new/add/cut)", "new"]] },
-  revolve: { label: "Revolve", params: [["angle", "Açı°", 360]] },
-  fillet: { label: "Fillet", params: [["r", "Yarıçap", 2], ["edges", "Kenarlar (all, |Z, >Z, <Z)", "all"]], modifier: true },
-  chamfer: { label: "Chamfer", params: [["d", "Mesafe", 2], ["edges", "Kenarlar (all, |Z, >Z, <Z)", "all"]], modifier: true },
-  hole: { label: "Delik", params: [["d", "Çap", 10], ["depth", "Derinlik (0=boydan boya)", 0], ["x", "X", 0], ["y", "Y", 0], ["z", "Z", 0], ["nx", "Normal X", 0], ["ny", "Normal Y", 0], ["nz", "Normal Z", 1]], modifier: true },
-  shell: { label: "Kabuk", params: [["t", "Et kalınlığı", 2], ["faces", "Açık yüz (>Z, <Z, >X...)", ">Z"]], modifier: true },
-  boolean: { label: "Boolean", params: [["op", "İşlem (union/subtract/intersect)", "union"]], modifier: true },
-  move: { label: "Taşı/Döndür", params: [...POS, ["copy", "Kopyası taşınsın (0/1)", 0]], modifier: true },
-  mirror: { label: "Ayna", params: [["plane", "Düzlem (XY/YZ/XZ)", "YZ"], ["x", "Orijin X", 0], ["y", "Orijin Y", 0], ["z", "Orijin Z", 0]], modifier: true },
-  pattern: { label: "Desen", params: [["kind", "Tür (linear/polar)", "linear"], ["count", "Adet", 3], ["dx", "ΔX", 60], ["dy", "ΔY", 0], ["dz", "ΔZ", 0], ["cx", "Merkez X", 0], ["cy", "Merkez Y", 0], ["angle", "Toplam açı°", 360]], modifier: true },
-  imported: { label: "İçe aktarılan", params: [] },
-  mesh: { label: "Mesh", params: [] },
-};
+export { FEATURES };
 export const labelOf = (f) => (isSolid(f) ? SOLID[f.type] : FEATURES[f.type])?.label || f.type;
 export const paramsOf = (type) => [...(FEATURES[type]?.params || []), ...(FEATURES[type]?.pos ? POS : [])];
 

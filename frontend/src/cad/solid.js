@@ -9,6 +9,8 @@ import { everyFeature, isComponent, mapFeatures } from "./parts";
 import { calc } from "./calc";
 import { variant } from "./configs";
 import { sectionFor } from "./profiles";
+import { densityOf } from "./materials";
+import { instances } from "./varpat";
 
 // ---------- sketches ----------
 export const CONSTRUCTION = "Konstrüksiyon";
@@ -103,12 +105,14 @@ function listed(doc, features, names, o) {
   return [...[...used].map(([key, { part, cfg }]) => {
     const own = variant(doc, part, cfg) || doc;
     return { id: key, type: "part", name: doc.parts[part].name, params: { features: listed(own, own.parts[part].features, own === doc ? names : namesOf(own), o) } };
-  }), ...L.map((f) => {
+  }), ...L.map(function send(f) {
     if (isComponent(f)) return { id: f.id, type: f.type, name: f.name, params: { part: partKey(doc, f), m: f.params.m } };
     if (f.type === "mate") return { id: f.id, type: f.type, name: f.name, params: { a: f.params.a, b: f.params.b } };
     const { src, link, ents, ...p } = f.params;
     if (f.type === "sketch") return { id: f.id, type: f.type, name: f.name, params: { plane: deep(p.plane, names), ...sketchData(ents || []) } };
     if (["member", "subs"].includes(f.type)) return { id: f.id, type: f.type, name: f.name, params: { ...deep(p, names), sec: sectionFor(p, doc) } };
+    if (f.type === "com") return { id: f.id, type: f.type, name: f.name, params: { rho: Object.fromEntries(Object.entries(doc.mats || {}).map(([k, m]) => [k, densityOf(doc, m)]).filter(([, r]) => r > 0)) } };
+    if (f.type === "varpat") return { id: f.id, type: f.type, name: f.name, params: { feats: p.feats, inst: instances(doc, features, p, names).map((r) => (r.error ? r : r.map(send))) } };
     if (p.profiles) p.profiles = liveProfiles(doc, f.params);
     if (["mesh", "imported"].includes(f.type)) return { id: f.id, type: f.type, name: f.name, params: p };
     return { id: f.id, type: f.type, name: f.name, params: deep(p, names) };
@@ -229,6 +233,7 @@ export function refName(ref, doc) {
   if (ref.std) return PLANES[ref.std] + (ref.d ? ` + ${ref.d}` : "");
   if (ref.area) return "Bölge";
   if (ref.ax) return by(ref.ax);
+  if (ref.pt) return by(ref.pt);
   if (ref.axis) return `${ref.axis} ekseni`;
   if (ref.plane) return by(ref.plane);
   if (ref.line) return `${by(ref.sketch)} çizgisi`;
@@ -238,4 +243,4 @@ export function refName(ref, doc) {
   if (ref.f) return `Yüz (${from(ref.f)})`;
   return "?";
 }
-export const sameRef = (a, b) => JSON.stringify([a.std, a.axis, a.ax, a.plane, a.sketch, a.line, a.area, a.e, a.f, a.i, a.x]) === JSON.stringify([b.std, b.axis, b.ax, b.plane, b.sketch, b.line, b.area, b.e, b.f, b.i, b.x]);
+export const sameRef = (a, b) => JSON.stringify([a.std, a.axis, a.ax, a.plane, a.sketch, a.line, a.area, a.e, a.f, a.i, a.x, a.pt]) === JSON.stringify([b.std, b.axis, b.ax, b.plane, b.sketch, b.line, b.area, b.e, b.f, b.i, b.x, b.pt]);

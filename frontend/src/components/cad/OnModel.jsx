@@ -1,8 +1,8 @@
 // What floats over the 3D view: the sizes of the feature that is being edited, and the buttons beside a clicked face.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useStore, getState, runtime } from "@/cad/store";
+import { useStore, getState, setState, runtime } from "@/cad/store";
 import { fits, run } from "@/cad/engine";
-import { editFeature, editItems, editLines, endEdit, sketchesOf } from "@/cad/editmodel";
+import { editFeature, editItems, editLines, endEdit, pullOf, sketchesOf } from "@/cad/editmodel";
 import { openSketch } from "@/cad/commandsSketch";
 import { isComponent } from "@/cad/parts";
 import { Icon } from "./Icon";
@@ -39,7 +39,7 @@ const Size = ({ q, set, open, onOpen }) => {
   );
 };
 
-const Edit3D = ({ id }) => {
+const Edit3D = ({ id, light }) => {
   const doc = useStore((s) => s.doc), frames = useStore((s) => s.frames), bodies = useStore((s) => s.bodies), [open, setOpen] = useState(null), boxes = useRef(new Map()), svg = useRef(null);
   const f = doc.features.find((x) => x.id === id), { items, lines } = useMemo(() => ({ items: editItems(getState(), id), lines: editLines(getState(), id) }), [doc, frames, bodies, id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!f) endEdit(); }, [f]);
@@ -55,13 +55,52 @@ const Edit3D = ({ id }) => {
     <div className="pointer-events-none absolute inset-0 overflow-hidden" data-testid="edit3d">
       <svg ref={svg} className="absolute inset-0 h-full w-full"><path fill="none" stroke="#00E5FF" strokeWidth="2" /><path fill="none" stroke="#FFB300" strokeWidth="1" /></svg>
       {items.map((q) => <Size key={q.key} q={q} open={open === q.key} onOpen={setOpen} set={(el) => (el ? boxes.current.set(q.key, el) : boxes.current.delete(q.key))} />)}
-      <div className="pointer-events-auto absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-2 rounded border border-[#2F3746] bg-[#1B1F28]/95 px-3 py-1.5 text-[12px] text-[#C9D1D9] shadow-lg">
+      {!light && <div className="pointer-events-auto absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-2 rounded border border-[#2F3746] bg-[#1B1F28]/95 px-3 py-1.5 text-[12px] text-[#C9D1D9] shadow-lg">
         <span><b className="text-white">{f.name}</b> düzenleniyor. Bir ölçüye tıklayın.</span>
         {sk && <button data-testid="edit3d-sketch" onClick={() => openSketch(sk)} className="rounded border border-[#5AB0FF]/50 px-2 py-0.5 text-[#5AB0FF] hover:bg-[#5AB0FF]/15">Taslağı aç</button>}
         <button data-testid="edit3d-done" onClick={endEdit} className="rounded bg-[#0A84FF] px-2 py-0.5 text-white hover:bg-[#2B95FF]">Bitti</button>
-      </div>
+      </div>}
     </div>
   );
+};
+
+// An arrow on the end of an extrusion: pulling it changes the height
+const Pull = ({ q, pull }) => {
+  const box = useRef(null), axis = useRef([0, -1]), hold = useRef(null), [now, setNow] = useState(null);
+  useEachFrame((at) => {
+    const t = getState().drag3d && getState().pull3d ? getState().drag3d : 0, p = q.p.map((v, i) => v + q.nrm[i] * t), a = at(p), k = 1e-2 * Math.max(1, Math.abs(pull.h)), b = at(p.map((v, i) => v + q.nrm[i] * k)), d = [(b[0] - a[0]) / k, (b[1] - a[1]) / k];
+    if (!hold.current) axis.current = d;
+    if (box.current) { box.current.style.transform = `translate(${a[0].toFixed(1)}px, ${a[1].toFixed(1)}px) rotate(${((Math.atan2(d[1], d[0]) * 180) / Math.PI + 90).toFixed(1)}deg)`; box.current.style.visibility = Math.hypot(...d) > 1e-6 ? "visible" : "hidden"; }
+  });
+  const down = (e) => { e.stopPropagation(); e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); hold.current = [e.clientX, e.clientY]; setState({ pull3d: { p: q.p, n: q.nrm, faces: [q.ref] }, drag3d: 0 }); };
+  const move = (e) => {
+    if (!hold.current) return;
+    const d = axis.current, l2 = d[0] ** 2 + d[1] ** 2;
+    if (l2 < 1e-9) return;
+    const raw = 4 / Math.sqrt(l2), m = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 5, 10].find((k) => k * m >= raw) * m, t = +(Math.round((((e.clientX - hold.current[0]) * d[0] + (e.clientY - hold.current[1]) * d[1]) / l2) / step) * step).toFixed(6);
+    if (pull.to(t) > 0) { setState({ drag3d: t }); setNow(pull.to(t)); }
+  };
+  const up = () => {
+    if (!hold.current) return;
+    const t = getState().drag3d;
+    hold.current = null; setNow(null); setState({ pull3d: null, drag3d: null });
+    if (t && !pull.set(pull.to(t))) setState((s) => ({ pick3d: s.pick3d.map((x) => (x.ref.f === q.ref.f ? { ...x, p: q.p.map((v, i) => v + q.nrm[i] * t) } : x)) }));
+  };
+  return (
+    <div ref={box} className="absolute left-0 top-0 z-20 h-0 w-0" style={{ visibility: "hidden" }}>
+      <button data-testid="pull-arrow" title="Boyu değiştirmek için çekin" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} className="absolute -left-[13px] -top-[58px] h-[58px] w-[26px] cursor-grab touch-none active:cursor-grabbing">
+        <svg viewBox="0 0 26 58" className="h-full w-full"><path d="M13 58 L13 22" stroke="#FFB300" strokeWidth="4" /><path d="M13 2 L24 25 L2 25 Z" fill="#FFB300" stroke="#12161F" strokeWidth="1.5" /></svg>
+      </button>
+      {now != null && <span className="absolute left-4 top-[-74px] whitespace-nowrap rounded bg-[#FFB300] px-1.5 font-mono text-[12px] font-semibold text-black" data-testid="pull-value">{now}</span>}
+    </div>
+  );
+};
+
+// The sizes of the feature of a clicked face, a moment later so that a double click still reaches the model
+const Instant = ({ q, f }) => {
+  const [on, setOn] = useState(false), key = `${q.ref.f}/${f.id}`, pull = pullOf(getState(), f, q);
+  useEffect(() => { setOn(false); const t = setTimeout(() => setOn(true), 350); return () => clearTimeout(t); }, [key]);
+  return on ? <><Edit3D id={f.id} light />{pull && <Pull q={q} pull={pull} />}</> : null;
 };
 
 const FaceBar = ({ q }) => {
@@ -78,7 +117,9 @@ const FaceBar = ({ q }) => {
 
 export const OnModel = () => {
   const edit = useStore((s) => s.edit3d), picks = useStore((s) => s.pick3d), free = useStore((s) => s.mode === "3d" && !s.prompt && !s.markup && !s.lookPanel && !s.sim.view && !["cam", "sim", "hazirlik"].includes(s.ribbon));
+  const instant = useStore((s) => s.instant), feats = useStore((s) => s.doc.features);
   if (!free) return null;
   if (edit) return <Edit3D id={edit} />;
-  return picks.length === 1 && picks[0].p && fits(picks[0], ["plane"]) ? <FaceBar q={picks[0]} /> : null;
+  const q = picks.length === 1 && picks[0].p ? picks[0] : null, f = instant && q?.ref.f && feats.find((x) => x.id === q.ref.f.split("/")[0]);
+  return q && <>{f && !isComponent(f) && <Instant q={q} f={f} />}{fits(q, ["plane"]) && <FaceBar q={q} />}</>;
 };

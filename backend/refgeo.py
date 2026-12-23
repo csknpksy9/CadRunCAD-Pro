@@ -242,8 +242,9 @@ def make_projcurve(st, fid, p):
         q.Next()
     if not hits:
         raise ValueError("Taslak, düzlemine dik yönde bu yüzlere düşmüyor")
-    high = lambda w: abs(fr.local(w.Center())[2])  # noqa: E731
-    hits.sort(key=high, reverse=bool(p.get("flip")))
+    seen = p.get("near")  # where the face was clicked: the line on that side is meant
+    far = lambda w: (w.Center() - cq.Vector(*seen)).Length if seen else abs(fr.local(w.Center())[2])  # noqa: E731
+    hits.sort(key=far, reverse=bool(p.get("flip")))
     E = [e for w in hits for e in w.Edges()]
     try:
         return keep(st, fid, joined(E, "Yansıtma"))

@@ -6,6 +6,7 @@ import { cornerPlace, cornerRef } from "@/cad/bodyfaces";
 import { fits, isActive, respond, run, submitText } from "@/cad/engine";
 import { openSketch } from "@/cad/commandsSketch";
 import { samplePts } from "@/cad/geom";
+import { CURVES } from "@/cad/featuredefs";
 import { PLANES, STD_FRAMES, areasOf, fromFrame, needs, sameRef, sketchLines, toFrame } from "@/cad/solid";
 import { lookOf, placeOn, strip } from "@/cad/analysis";
 import { SectionBar } from "./SectionBar";
@@ -248,7 +249,7 @@ export const Viewport3D = () => {
       }
     };
     // ---------- a size pulled with the mouse ----------
-    const pulled = () => getState().prompt?.drag || null;
+    const pulled = () => getState().prompt?.drag || getState().pull3d;
     const buildDrag = () => {
       clear(dragG);
       const q = pulled(), t = getState().drag3d;
@@ -324,6 +325,36 @@ export const Viewport3D = () => {
         l.computeLineDistances(); l.userData = { ref }; t.position.copy(at(R * 1.03));
         planeG.add(l, t);
       }
+      buildRefs(b, R);
+    };
+    // Points, coordinate systems, the centre of mass and boxes round the model
+    const dot = (p, color, mark) => {
+      const c = document.createElement("canvas"); c.width = c.height = 64;
+      const x = c.getContext("2d"); x.fillStyle = color; x.strokeStyle = "#12161f"; x.lineWidth = 5;
+      if (mark) { x.beginPath(); x.arc(32, 32, 26, 0, 7); x.fillStyle = "#ffffff"; x.fill(); x.fillStyle = color; for (const a of [0, Math.PI]) { x.beginPath(); x.moveTo(32, 32); x.arc(32, 32, 26, a, a + Math.PI / 2); x.fill(); } x.strokeStyle = color; x.beginPath(); x.arc(32, 32, 26, 0, 7); x.stroke(); } else { x.beginPath(); x.arc(32, 32, 24, 0, 7); x.fill(); x.stroke(); }
+      const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: false, sizeAttenuation: false })), k = mark ? 0.024 : 0.014;
+      m.scale.set(k, k, 1); m.position.set(...p); m.renderOrder = 8; return m;
+    };
+    const buildRefs = (b, R) => {
+      const s = getState(), acc = s.prompt?.kind === "pick" ? s.prompt.accept : [];
+      for (const f of s.doc.features) {
+        const q = !f.suppressed && s.refs3d[f.id], ref = f.type === "csys" ? { plane: f.id } : { pt: f.id }, mine = (x) => x.ref.pt === f.id || x.ref.plane === f.id, on = s.selectedFeature === f.id || s.pick3d.some(mine), hot = s.hover3d && mine(s.hover3d), col = on ? "#00e5ff" : hot ? "#ffb300" : "#ff9f0a";
+        if (!q || (!on && !s.showPlanes && !acc.includes("pt") && !acc.includes("plane"))) continue;
+        const name = (p, w = R * 0.42, dy = 0.03) => { const t = label(f.name, col, w); t.position.set(p[0], p[1], p[2] + R * dy); planeG.add(t); };
+        if (q.p) { planeG.add(dot(q.p, col, q.k === "com")); name([q.p[0] + R * 0.24, q.p[1], q.p[2]]); }
+        if (q.at && q.k === "box") {
+          const E = [0, 1, 2, 3, 4, 5, 6, 7].flatMap((i) => [1, 2, 4].filter((k) => !(i & k)).flatMap((k) => [q.at[i], q.at[i | k]])).map((p) => new THREE.Vector3(...p)), l = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(E), new THREE.LineDashedMaterial({ color: col, dashSize: R / 24, gapSize: R / 48 }));
+          l.computeLineDistances(); planeG.add(l);
+          if (on) q.size.forEach((v, i) => { const t = label(`${+v.toFixed(2)} mm`, "#ffd27a", R * 0.34), e = [q.at[0], q.at[1 << i]]; t.position.set(...[0, 1, 2].map((k) => (e[0][k] + e[1][k]) / 2)); planeG.add(t); }); else name(q.at[4]);
+        }
+        const F = q.k === "csys" && s.frames[f.id];
+        if (F) {
+          const L = R * 0.2, o = new THREE.Vector3(...F.o), hue = on || hot ? [col, col, col] : ["#ff5a52", "#30d158", "#5ab0ff"];
+          [F.x, F.y, F.n].forEach((v, i) => { const e = o.clone().addScaledVector(new THREE.Vector3(...v), L), l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([o, e]), new THREE.LineBasicMaterial({ color: hue[i], depthTest: false })), t = label("XYZ"[i], hue[i], R * 0.3); l.renderOrder = 8; t.material.depthTest = false; t.position.copy(o).addScaledVector(new THREE.Vector3(...v), L * 1.1); t.position.x += R * 0.12; planeG.add(l, t); });
+          const P = [[0, 0], [L, 0], [L, L], [0, L]].map(([u, v]) => new THREE.Vector3(...fromFrame(F, u * 0.7, v * 0.7))), m = new THREE.Mesh(new THREE.BufferGeometry().setFromPoints([P[0], P[1], P[2], P[0], P[2], P[3]]), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: on || hot ? 0.4 : 0.2, side: THREE.DoubleSide, depthWrite: false }));
+          m.userData = { ref, F }; planeG.add(m, dot(F.o, col)); name(F.o, R * 0.42, -0.04);
+        }
+      }
     };
     const label = (text, color, w) => {
       const c = document.createElement("canvas"); c.width = 256; c.height = 40;
@@ -356,7 +387,7 @@ export const Viewport3D = () => {
         }
       }
       for (const f of F) {
-        const P = ["helix", "path3d"].includes(f.type) && !f.suppressed && s.paths[f.id], on = s.selectedFeature === f.id || s.pick3d.some((q) => q.ref.sketch === f.id);
+        const P = CURVES.has(f.type) && !f.suppressed && s.paths[f.id], on = s.selectedFeature === f.id || s.pick3d.some((q) => q.ref.sketch === f.id);
         if (!P || (used.has(f.id) && !on && !(s.prompt?.kind === "pick" && s.prompt.accept.includes("path")))) continue;
         const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(P.map((p) => new THREE.Vector3(...p))), new THREE.LineBasicMaterial({ color: s.hover3d?.ref.sketch === f.id ? 0xffb300 : on ? 0x00e5ff : 0x5ab0ff }));
         l.userData = { sketch: f.id, path: 1 };
@@ -483,6 +514,7 @@ export const Viewport3D = () => {
       if (accept.includes("area")) { const h = hits(ev, [cellG]).list[0]; return h ? { ref: { area: h.object.userData.area } } : null; }
       const { list } = hits(ev, [bodiesG, sketchG, planeG]), tol = pixel() * 7, out = [];
       const solid = list.find((h) => h.object.isMesh && h.object.userData.b), near = solid ? solid.distance : Infinity;
+      if (accept.includes("pt")) { const c = pointNear(ev); if (c) return c; }
       if (accept.includes("corner")) { const c = cornerAt(ev, true); if (c) return c; }
       if (accept.includes("edge") || accept.includes("axis")) {
         const L = list.filter((h) => h.object.isLineSegments && h.object.userData.b && h.distance < near + tol * 3).map((h) => { const o = h.object.userData.b, i = h.index / 2, q = o.edgeGroups?.find((g) => i >= g.s && i < g.s + g.c); return q && { q, o, h, off: h.distanceToRay ?? hitGap(h) }; }).filter(Boolean).sort((a, b) => a.off - b.off);
@@ -507,6 +539,11 @@ export const Viewport3D = () => {
     const hitGap = (h) => ray.ray.distanceToPoint(h.point);
     // Whether nothing of the model stands before a place
     const inSight = (p) => { const v = new THREE.Vector3(...p), d = v.clone().sub(camera.position), l = d.length(), was = ray.ray.clone(); ray.ray.set(camera.position, d.normalize()); const h = ray.intersectObjects(bodiesG.children.filter((m) => m.isMesh), false)[0]; ray.ray.copy(was); return !h || h.distance > l - 1e-3 * l; };
+    // A reference point close to the cursor
+    const pointNear = (ev) => {
+      const r = renderer.domElement.getBoundingClientRect(), s = getState(), L = s.doc.features.map((f) => [f, !f.suppressed && (s.refs3d[f.id]?.p || (f.type === "csys" && s.frames[f.id]?.o))]).filter(([, p]) => p).map(([f, p]) => { const q = new THREE.Vector3(...p).project(camera); return { off: Math.hypot(((q.x + 1) / 2) * r.width - (ev.clientX - r.left), ((1 - q.y) / 2) * r.height - (ev.clientY - r.top)), f, p }; }).sort((a, b) => a.off - b.off);
+      return L[0]?.off < 11 ? { ref: { pt: L[0].f.id }, p: [...L[0].p] } : null;
+    };
     // A corner of the model close to the cursor
     const cornerAt = (ev, named) => {
       const r = renderer.domElement.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
@@ -642,7 +679,7 @@ export const Viewport3D = () => {
       if (hold) return haul(ev);
       const pl = getState().prompt;
       if (pl?.kind === "place3d" && !ev.buttons) { setState({ draft3d: pl.preview(overlay.beside(...spot(ev), pl.from)) }); return; }
-      const pull = !ev.buttons && pulled();
+      const pull = !ev.buttons && getState().prompt?.drag;
       if (pull) { const v = pullAt(ev, pull); if (v !== getState().drag3d) setState({ drag3d: v }); }
       onHover(ev);
       const r = renderer.domElement.getBoundingClientRect();
@@ -688,17 +725,17 @@ export const Viewport3D = () => {
     const sync = () => {
       const s = getState();
       if (s.mode !== "3d") return; // caught up with when the 3D view is opened
-      const now = { lk: s.doc.looks, pn: s.doc.paint, mt: s.doc.mats, sc: s.doc.scene, lp: s.lookPanel, b: s.bodies, v: s.visual, h: s.hlBodies, sb: s.selectedBody, sf: s.selectedFeature, f: s.doc.features, e: modelEnts(s.doc), s: s.selection, l: s.doc.layers, vr: s.viewReq, zf: s.zoomFit3d, p: s.pick3d, o: s.hover3d, pr: s.prompt, fr: s.frames, sp: s.showPlanes, pa: s.paths, ax: s.axes, c: s.cells, d: s.drag3d, lv: s.live, ex: s.explode, pt: s.doc.parts, sec: s.section, an: s.analysis, sv: s.sim.view, sr: s.sim.results, sq: s.sim.probes, su: s.sim.cut, si: s.sim.item, sa: s.sim.active, st: s.doc.studies, rb: s.ribbon };
+      const now = { lk: s.doc.looks, pn: s.doc.paint, mt: s.doc.mats, sc: s.doc.scene, lp: s.lookPanel, b: s.bodies, v: s.visual, h: s.hlBodies, sb: s.selectedBody, sf: s.selectedFeature, f: s.doc.features, e: modelEnts(s.doc), s: s.selection, l: s.doc.layers, vr: s.viewReq, zf: s.zoomFit3d, p: s.pick3d, o: s.hover3d, pr: s.prompt, fr: s.frames, sp: s.showPlanes, pa: s.paths, ax: s.axes, rf: s.refs3d, px: s.pull3d, c: s.cells, d: s.drag3d, lv: s.live, ex: s.explode, pt: s.doc.parts, sec: s.section, an: s.analysis, sv: s.sim.view, sr: s.sim.results, sq: s.sim.probes, su: s.sim.cut, si: s.sim.item, sa: s.sim.active, st: s.doc.studies, rb: s.ribbon };
       const changed = (...k) => k.some((x) => now[x] !== last[x]), first = !last.b?.length && s.bodies.length;
       if (changed("b", "v", "h", "sb", "f", "pt", "lk", "pn", "mt", "lp")) buildBodies();
       if (changed("b", "v", "h", "sb", "f", "pt", "lv", "ex", "lk", "pn", "mt", "lp")) placeBodies();
       if (changed("b", "v", "f", "lv", "ex", "sc", "pr", "lp")) furnish();
       if (changed("b", "p", "sf", "lv", "ex")) buildMarks();
       if (changed("b", "p", "o", "lv", "ex")) buildHover();
-      if (changed("b", "f", "p", "o", "pr", "fr", "sf", "sp", "ax")) buildPlanes();
+      if (changed("b", "f", "p", "o", "pr", "fr", "sf", "sp", "ax", "rf")) buildPlanes();
       if (changed("e", "s", "l", "f", "fr", "sf", "p", "o", "pr", "pa")) buildSketch();
       if (changed("c", "p", "o", "fr")) buildCells();
-      if (changed("d", "pr")) buildDrag();
+      if (changed("d", "pr", "px")) buildDrag();
       if (changed("sec", "lv", "ex", "pt", "b", "v", "h", "sb", "f", "p", "sf", "o", "lk", "pn", "mt", "lp")) buildSection();
       if (changed("an", "sec", "lv", "ex", "b", "v", "h", "sb", "f", "pt", "lk", "pn", "mt")) buildLook();
       if (changed("sv", "sr", "sq")) results.build(s.sim); else if (changed("su")) results.capped(s.sim.cut);

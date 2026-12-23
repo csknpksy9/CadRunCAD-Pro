@@ -1073,8 +1073,8 @@ def make_tablepat(st, fid, p):
     repeat(st, fid, p, moves)
 
 
-def make_varpat(st, fid, p):
-    """Copies that differ: every one is the feature built again with its own sizes."""
+def make_varpat(st, fid, p, make):
+    """Copies that differ: every one is the feature built again (with make) with its own sizes."""
     rows, seeds = p.get("inst") or [], p.get("feats") or []
     if not seeds or not rows:
         raise ValueError("Çoğaltılacak özellik veya tablo satırı yok")
@@ -1082,11 +1082,13 @@ def make_varpat(st, fid, p):
         raise ValueError("En çok 200 satır olabilir")
     base, all_ = st.copy(), {}
     for i, defs in enumerate(rows, 1):
+        if isinstance(defs, dict):
+            raise ValueError(f"{i}. satır: {defs.get('error')}")
         new, name = base.copy(), {d["id"]: f"{fid}/{i}/{d['id']}" for d in defs}
         try:
             for d in defs:
                 q = {k: name.get(v, v) if isinstance(v, str) else [name.get(x, x) if isinstance(x, str) else x for x in v] if k in ("sketches", "guides") else v for k, v in d["params"].items()}
-                MAKERS[d["type"]](new, name[d["id"]], q)
+                make({"id": name[d["id"]], "type": d["type"], "params": q}, new)
         except Exception as e:
             raise ValueError(f"{i}. satır: {e if isinstance(e, ValueError) else 'bu ölçülerle geometri oluşturulamadı'}") from None
         for x in seeds:
@@ -1130,7 +1132,7 @@ MAKERS = {
     "fillet": make_fillet, "chamfer": make_chamfer, "shell": make_shell, "draft": make_draft, "hole": make_hole,
     "linear": make_linear, "circular": make_circular, "mirror": make_mirror,
     "moveface": make_moveface, "delface": make_delface, "rib": make_rib, "helix": make_helix, "path3d": make_path3d, "split": make_split, "scale": make_scale,
-    "tablepat": make_tablepat, "varpat": make_varpat, "point": refgeo.make_point, "csys": refgeo.make_csys, "com": refgeo.make_com, "bbox": refgeo.make_bbox, "materef": refgeo.make_materef,
+    "tablepat": make_tablepat, "point": refgeo.make_point, "csys": refgeo.make_csys, "com": refgeo.make_com, "bbox": refgeo.make_bbox, "materef": refgeo.make_materef,
     "projcurve": refgeo.make_projcurve, "compcurve": refgeo.make_compcurve, "refcurve": refgeo.make_refcurve, "boundary": surfaces.make_boundary, "intersect": parted.make_intersect, "stud": parted.make_stud, "advhole": parted.make_advhole,
     "curvepat": make_curvepat, "pointpat": make_pointpat,
     "patch": surfaces.make_patch, "offsurf": surfaces.make_offsurf, "knit": surfaces.make_knit, "trim": surfaces.make_trim, "thicken": surfaces.make_thicken,

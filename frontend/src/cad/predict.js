@@ -2,7 +2,7 @@
 import { getState, runtime, setState } from "./store";
 import { log } from "./store";
 import { register, resolveName } from "./engine";
-import { MENUS, RIBBON } from "./menus";
+import { MENUS, RIBBON, toolsOf } from "./menus";
 
 const KEY = "ocad.next", ON = "ocad.predict";
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
@@ -32,7 +32,7 @@ runtime.ran = (name) => {
   if (getState().predict) setState({ predicted: name });
 };
 const face = new Map(); // command → [label, icon] as on the ribbon, or its words in a menu
-for (const r of Object.values(RIBBON)) for (const p of r.panels) for (const [c, l, icon] of p.tools) if (!face.has(c)) face.set(c, [l, icon]);
+for (const r of Object.values(RIBBON)) for (const p of r.panels) for (const [c, l, icon] of toolsOf(p)) if (!face.has(c)) face.set(c, [l, icon]);
 for (const m of MENUS) for (const i of m.items) if (i.c && !face.has(i.c)) face.set(i.c, [i.l.replace(/\s*\(.*\)|\.\.\.$/g, ""), "ChevronRight"]);
 
 // The likely next commands, best first: [[command, label, icon]]

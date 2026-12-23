@@ -1,9 +1,9 @@
 import { idSet, entById } from "@/cad/lookup";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { RIBBON } from "@/cad/menus";
 import { setPredict } from "@/cad/predict";
 import { setTab, tabOn } from "@/cad/tabs";
-import { isActive, run } from "@/cad/engine";
+import { isActive, run, submitText } from "@/cad/engine";
 import { useStore, setState, getState, setEntities } from "@/cad/store";
 import { Icon } from "./Icon";
 
@@ -52,32 +52,56 @@ const PropSelects = () => {
   );
 };
 
+// "CIRCLE 3P" runs CIRCLE and answers its first question with 3P
+const start = (cmd) => { const [name, ...more] = cmd.split(" "); run(name); if (more.length && getState().activeCmd === name) submitText(more.join(" ")); };
+const slug = (t) => t.toLowerCase().replace(/\s+/g, "-");
+const useLit = (cmds) => useStore((s) => cmds.some((c) => (c === "INSTANT3D" ? s.instant : c && s.activeCmd === c.split(" ")[0])));
+const useAway = (inside, close) => useEffect(() => {
+  const out = (e) => { if (!e.target.closest?.(inside)) close(); }, key = (e) => e.key === "Escape" && close();
+  window.addEventListener("mousedown", out); window.addEventListener("keydown", key); window.addEventListener("resize", close);
+  return () => { window.removeEventListener("mousedown", out); window.removeEventListener("keydown", key); window.removeEventListener("resize", close); };
+}, [inside, close]);
+
+// The related tools of one button
+const Drop = ({ at, items, close }) => {
+  const now = useStore((s) => s.activeCmd);
+  useAway("[data-testid=ribbon-drop],[data-drop=open]", close);
+  return (
+    <div data-testid="ribbon-drop" role="menu" className="fixed z-50 w-max min-w-[170px] overflow-y-auto rounded-md border border-[#2F3746] bg-[#1E222B] py-1 text-[12px] text-[#D1D7E0] shadow-2xl shadow-black/60"
+      style={{ left: Math.max(4, Math.min(at.left, window.innerWidth - 260)), top: at.bottom + 2, maxHeight: window.innerHeight - at.bottom - 10 }}>
+      {items.map((t, i) => (t === "-" ? <div key={i} className="my-1 border-t border-[#2F3746]" /> : (
+        <button key={t[0]} role="menuitem" data-testid={`ribbon-item-${slug(t[0])}`} title={t[0]} onClick={() => { close(); start(t[0]); }}
+          className={`flex w-full items-center gap-2 whitespace-nowrap px-3 py-[5px] text-left hover:bg-[#00E5FF]/15 hover:text-white ${now === t[0] ? "text-[#00E5FF]" : ""}`}>
+          <Icon name={t[2]} size={15} />{t[1]}
+        </button>
+      )))}
+    </div>
+  );
+};
+
 const Tool = ({ t }) => {
-  const [cmd, label, icon, big] = t;
-  const active = useStore((s) => s.activeCmd === cmd);
-  return big ? (
-    <button data-testid={`ribbon-${cmd.toLowerCase()}`} onClick={() => run(cmd)} title={cmd}
-      className={`flex min-w-[52px] flex-col items-center justify-center gap-1 rounded px-1.5 py-1 text-[10.5px] leading-tight transition-colors hover:bg-[#343D4E] ${active ? "bg-[#00E5FF]/20 text-[#00E5FF]" : "text-[#E0E6ED]"}`}>
-      <Icon name={icon} size={22} />
-      <span className="max-w-[70px] text-center">{label}</span>
-    </button>
-  ) : (
-    <button data-testid={`ribbon-${cmd.toLowerCase()}`} onClick={() => run(cmd)} title={cmd}
-      className={`flex h-[22px] items-center gap-1.5 whitespace-nowrap rounded px-1.5 text-[10.5px] transition-colors hover:bg-[#343D4E] ${active ? "bg-[#00E5FF]/20 text-[#00E5FF]" : "text-[#D0D7DE]"}`}>
-      <Icon name={icon} size={14} />
-      <span>{label}</span>
-    </button>
+  const [cmd, label, icon, big, items] = t, [at, setAt] = useState(null), box = useRef(null), close = useCallback(() => setAt(null), []);
+  const lit = useLit([cmd, ...(items || []).filter((x) => x !== "-").map((x) => x[0])]);
+  const flip = () => setAt(at ? null : box.current.getBoundingClientRect()), id = slug(cmd || label);
+  const look = at ? "bg-[#343D4E] text-white" : lit ? "bg-[#00E5FF]/20 text-[#00E5FF]" : big ? "text-[#E0E6ED]" : "text-[#D0D7DE]", hover = "transition-colors hover:bg-[#343D4E]";
+  const arrow = <Icon name="ChevronDown" size={11} className="shrink-0 opacity-70" />;
+  return (
+    <div ref={box} data-drop={at ? "open" : undefined} className={`flex rounded ${big ? "h-[66px]" : "h-[22px]"} ${look}`}>
+      <button data-testid={cmd ? `ribbon-${id}` : `ribbon-menu-${id}`} onClick={() => (cmd ? (close(), start(cmd)) : flip())} title={cmd || label} aria-haspopup={cmd ? undefined : "menu"}
+        className={`flex items-center gap-1 rounded px-1.5 text-[10.5px] ${big ? "min-w-[52px] justify-center py-1 leading-tight" : "whitespace-nowrap"} ${hover}`}>
+        <span className={`flex items-center ${big ? "max-w-[76px] flex-col gap-1 text-center" : "gap-1.5"}`}><Icon name={icon} size={big ? 22 : 14} className="shrink-0" />{label}</span>
+        {!cmd && arrow}
+      </button>
+      {cmd && items && <button data-testid={`ribbon-menu-${id}`} onClick={flip} title={`${label}: diğer seçenekler`} aria-label={`${label}: diğer seçenekler`} aria-haspopup="menu" className={`grid w-[15px] place-items-center rounded ${hover}`}>{arrow}</button>}
+      {at && <Drop at={at} items={items} close={close} />}
+    </div>
   );
 };
 
 // Which tabs are shown
 const TabMenu = ({ x, own, tab, close }) => {
   const predict = useStore((s) => s.predict);
-  useEffect(() => {
-    const out = (e) => { if (!e.target.closest?.("[data-testid=tab-menu],[data-testid=ribbon-tabs-menu]")) close(); }, key = (e) => e.key === "Escape" && close();
-    window.addEventListener("mousedown", out); window.addEventListener("keydown", key);
-    return () => { window.removeEventListener("mousedown", out); window.removeEventListener("keydown", key); };
-  }, [close]);
+  useAway("[data-testid=tab-menu],[data-testid=ribbon-tabs-menu]", close);
   const flip = (k) => { const on = !tabOn(k, own); setTab(k, on); if (!on && k === tab) setState({ ribbon: RIBBON[k].d3 ? "3b" : "giris" }); };
   return (
     <div data-testid="tab-menu" className="fixed top-[60px] z-50 max-h-[80vh] w-[230px] overflow-y-auto rounded-md border border-[#2F3746] bg-[#1E222B] py-1 text-[12px] text-[#D1D7E0] shadow-2xl shadow-black/60" style={{ left: Math.max(4, Math.min(x, window.innerWidth - 240)) }}>
@@ -98,7 +122,7 @@ export const Ribbon = () => {
     setState({ ribbon: k, mode: RIBBON[k].d3 ? "3d" : "2d", ...(RIBBON[k].d3 ? { ghost: null } : {}) });
     if (k === "teknik" && !isActive()) run("DRAWINGTAB");
   };
-  const own = useStore((s) => s.ribbonTabs), [menu, setMenu] = useState(null);
+  const own = useStore((s) => s.ribbonTabs), [menu, setMenu] = useState(null), hide = useCallback(() => setMenu(null), []);
   return (
     <div className="z-20 flex select-none flex-col border-b border-[#1A1D24] bg-[#252B37] shadow-md" data-testid="ribbon">
       <div className="flex h-[28px] items-end gap-0.5 overflow-x-auto overflow-y-hidden bg-[#1E222B] px-2 [scrollbar-width:none]" onContextMenu={(e) => { e.preventDefault(); setMenu(e.clientX); }}>
@@ -110,20 +134,20 @@ export const Ribbon = () => {
         ))}
         <button data-testid="ribbon-tabs-menu" title="Sekmeleri göster veya gizle" onClick={(e) => setMenu(menu == null ? e.clientX : null)} className="mb-[3px] ml-1 flex h-[18px] shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 text-[11px] text-[#9DA7B3] hover:bg-[#343D4E] hover:text-white"><Icon name="ListChecks" size={13} />Sekmeler</button>
       </div>
-      {menu != null && <TabMenu x={menu} own={own} tab={tab} close={() => setMenu(null)} />}
+      {menu != null && <TabMenu x={menu} own={own} tab={tab} close={hide} />}
       <div className="flex h-[92px] items-stretch overflow-x-auto px-1">
         {panels.map((p) => {
           const big = p.tools.filter((t) => t[3]), small = p.tools.filter((t) => !t[3]);
           return (
             <div key={p.title} className="flex flex-col border-r border-[#323A4A] px-1.5 pt-1" data-testid={`ribbon-panel-${p.title.toLowerCase().replace(/\s+/g, "-")}`}>
               <div className="flex flex-1 items-start gap-0.5">
-                {big.map((t) => <Tool key={t[0] + t[1]} t={t} />)}
-                {small.length > 0 && (
+                {big.map((t) => <Tool key={tab + t[0] + t[1]} t={t} />)}
+                {small.length > 0 && !p.layers && (
                   <div className="grid grid-flow-col grid-rows-3 gap-x-0.5">
-                    {small.map((t) => <Tool key={t[0] + t[1]} t={t} />)}
+                    {small.map((t) => <Tool key={tab + t[0] + t[1]} t={t} />)}
                   </div>
                 )}
-                {p.layers && <div className="flex flex-col gap-1 pt-1"><LayerSelect /></div>}
+                {p.layers && <div className="flex flex-col gap-1 pt-1"><LayerSelect />{small.map((t) => <Tool key={t[0] + t[1]} t={t} />)}</div>}
                 {p.props && <PropSelects />}
               </div>
               <div className="pb-0.5 text-center text-[10px] font-medium uppercase tracking-wider text-[#6B7585]">{p.title}</div>

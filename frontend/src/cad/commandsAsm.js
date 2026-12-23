@@ -97,7 +97,35 @@ function besides(id) {
 function place(id, m) {
   const d = doc();
   if (wouldLoop(d, id)) return void log("Bir montaj kendi içine konamaz", "err");
-  return addFeature("component", { part: id, m, ...(d.features.some(isComponent) ? {} : { fixed: 1 }) }, d.parts[id].name);
+  const f = addFeature("component", { part: id, m, ...(d.features.some(isComponent) ? {} : { fixed: 1 }) }, d.parts[id].name);
+  const made = f && seats(doc(), f.id);
+  if (made?.length) { commit((q) => ({ ...q, features: [...q.features, ...made] })); log(`${f.name}, aynı adlı montaj referansıyla yerine bağlandı (${made.length} ilişki)`, "result"); }
+  return f;
+}
+// ---------- parts that find their place by themselves ----------
+const refsIn = (d, c) => (d.parts?.[c.params.part]?.features || []).filter((f) => f.type === "materef" && !f.suppressed);
+const inPart = (c, r) => (r.f ? { ...r, f: `${c}/${r.f}` } : r.e ? { ...r, e: r.e.map((x) => (x ? `${c}/${x}` : x)), ...(r.x ? { x: `${c}/${r.x}` } : {}) } : { ...r, c });
+// Mates between a new component and the first other one that has a mate reference of the same name
+export function seats(d, id) {
+  const c = d.features.find((f) => f.id === id), key = (f) => f.name.trim().toLocaleLowerCase("tr").replace(/_\d+$/, "");
+  for (const a of refsIn(d, c)) for (const o of d.features.filter((f) => isComponent(f) && f.id !== id && !f.suppressed)) {
+    const b = refsIn(d, o).find((x) => key(x) === key(a));
+    if (b) return ["a", "b", "c"].filter((k) => a.params[k] && b.params[k]).map((k, i) => { const kind = a.params[`k${k}`] || "coincident"; return { id: uid("f"), type: "mate", name: `${MATES[kind]} (${a.name}) ${i + 1}`, suppressed: false, params: { k: kind, a: inPart(id, a.params[k]), b: inPart(o.id, b.params[k]), flip: 0, seat: id } }; });
+  }
+  return [];
+}
+// Which way round such mates go is known once the geometry is there: flat faces come to lie on each other, and axes follow them.
+export function seated(d, geo) {
+  const L = d.features.filter((f) => f.type === "mate" && f.params.seat && geo[f.id]);
+  if (!L.length) return d;
+  const P = placesOf(d), dir = (g) => g.n || g.d, along = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], turn = new Map();
+  for (const f of L) {
+    const [a, b] = geo[f.id], lie = L.map((x) => geo[x.id]).find((g) => g[0].t === "plane" && g[1].t === "plane"), flat = a.t === "plane" && b.t === "plane", k = kindsFor(a, b);
+    let flip = flat ? 1 : 0;
+    if (!flat && dir(a) && dir(b)) { const way = lie && -along(dir(a), lie[0].n) * along(dir(b), lie[1].n); flip = way && Math.abs(way) > 0.01 ? (way < 0 ? 1 : 0) : proposal("concentric", [a, b], P).flip; }
+    turn.set(f.id, { k: k.includes(f.params.k) ? f.params.k : k[0] || f.params.k, flip });
+  }
+  return { ...d, features: d.features.map((f) => { if (!turn.has(f.id)) return f; const { seat, ...p } = f.params; return { ...f, params: { ...p, ...turn.get(f.id) } }; }) };
 }
 export function insertPart(id) { setState({ inserting: id }); run("INSERTPART"); }
 register("INSERTPART", function* () {

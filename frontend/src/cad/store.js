@@ -40,7 +40,7 @@ let state = {
   osnap: true, ortho: false, grid: true, polar: false, snap: false, otrack: true, dyn: true, polarInc: 15,
   snaps: { end: true, mid: true, cen: true, quad: true, int: true, perp: true, tan: true, node: true, ins: true, ext: true, gcen: false, near: false, par: false },
   snapOnce: null, angleLock: null, removing: false,
-  bodies: [], buildErrors: [], building: false, frames: {}, owners: {}, pick3d: [], before3d: null, hover3d: null, ghost: null, edit3d: null, turning: false, showPlanes: true, paths: {}, axes: {}, cells: null, drag3d: null, section: null, analysis: null, live: null, built: null, explode: 0, mates: {}, freedom: null, inserting: null, profSet: { prof: { k: "SHS", s: "40x40x3" }, angle: 0, at: "c", corner: "miter", mirror: 0 }, profFor: null,
+  bodies: [], buildErrors: [], building: false, frames: {}, owners: {}, pick3d: [], before3d: null, hover3d: null, ghost: null, edit3d: null, turning: false, showPlanes: true, paths: {}, axes: {}, refs3d: {}, table3d: null, instant: true, pull3d: null, cells: null, drag3d: null, section: null, analysis: null, live: null, built: null, explode: 0, mates: {}, freedom: null, inserting: null, profSet: { prof: { k: "SHS", s: "40x40x3" }, angle: 0, at: "c", corner: "miter", mirror: 0 }, profFor: null,
   camRes: {}, camSel: null, camFound: {}, camBusy: false, camShow: { paths: true, rapid: true, stock: true }, camSim: null, camInfo: null, camTbm: null, camCode: null,
   sim: { active: null, item: null, jobs: {}, results: {}, failed: {}, view: null, probes: [], cut: null, pickFor: null }, checked: null, // analyses: what is shown and what runs; the studies themselves are in doc.studies
   log: [{ t: "OpenCAD Pro hazır. Komut yazın veya menüden seçin (YARDIM için ?).", k: "info" }],

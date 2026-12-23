@@ -20,6 +20,7 @@ import { SheetSetDialog } from "./SheetSetDialog";
 import { ParamDialog } from "./ParamDialog";
 import { MaterialDialog, StudyDialog } from "./SimDialogs";
 import { ConfigDialog } from "./ConfigDialog";
+import { GridDialog } from "./GridDialog";
 import { CostDialog } from "./CostDialog";
 import { ProfileDialog } from "./ProfileDialog";
 import { CamDialog } from "./CamDialogs";
@@ -297,7 +298,8 @@ const HELP = [
   ["3B ölçü (MBD)", "PMIAUTO (otomatik), PMIDIM (3B ölçü), PMIDATUM (referans), PMIGTOL (geometrik tolerans), PMIROUGH (yüzey), PMIEDIT (çift tık), PMIDELETE, PMISHOW · yazıları fareyle sürükleyin · MARKUP (görünüşün üzerine not ve çizim)"],
   ["Doğrudan", "ROUNDSIZE (çap değiştir), DELETEHOLE (delik sil), COPYBODY (gövde kopyala), MOVEFACE, REPLACEFACE, DELETEFACE"],
   ["Hesapla", "MASSPROP, SECTIONPROP, SENSOR, CHECK3D, DFMCHECK, THICKNESSANALYSIS, DRAFTANALYSIS, DESIGNSTUDY, COSTING (MALIYET: imalat maliyeti ve karbon ayak izi)"],
-  ["Unsur", "DOME (kubbe), WRAP (sarma), THREAD3D (gerçek diş), FLEX (esnetme), MOUNTBOSS (vida göbeği), LIP (dudak, oluk), FILLPATTERN (doldurma deseni), SPLITLINE (ayırma çizgisi), DELETEBODY, REFAXIS (eksen), PATH3D (3B çizgi) · taslakta SLOT (kanal), SKETCHTEXT (yazı)"],
+  ["Referans", "PLANE (düzlem), REFAXIS (eksen), CSYS (koordinat sistemi), REFPOINT (nokta), CENTEROFMASS (kütle merkezi), BOUNDINGBOX (sınırlandırıcı kutu), MATEREFERENCE (montaj ilişkisi referansı) · eğriler: PROJECTCURVE (yansıt), COMPOSITECURVE (kompozit), CURVEXYZ, CURVEREFPOINTS, HELIX, SPIRAL"],
+  ["Unsur", "DOME (kubbe), WRAP (sarma), THREAD3D (gerçek diş), FLEX (esnetme), MOUNTBOSS (vida göbeği), LIP (dudak, oluk), FILLPATTERN (doldurma deseni), SPLITLINE (ayırma çizgisi), DELETEBODY, PATH3D (3B çizgi), BOUNDARYBOSS / BOUNDARYCUT (sınır), INTERSECTREGIONS (kesişme), ADVANCEDHOLE (gelişmiş delik), STUD (saplama), TABLEPATTERN (tablo ile), VARIABLEPATTERN (değişken çoğaltma), INSTANT3D (Anında3B) · taslakta SLOT (kanal), SKETCHTEXT (yazı)"],
   ["Yüzey", "SURFEXTRUDE, SURFREVOLVE, SURFSWEEP, SURFLOFT, SURFPATCH (YAMA: kenar halkasını kapatır), SURFOFFSET, SURFTRIM (tıklanan taraf kalır; katıyı da yüzeyle böler), SURFRULED (cetvel yüzey), SURFEXTEND (yüzeyi uzatma), MIDSURFACE (orta yüzey), REPLACEFACE (yüzü değiştirme), MOLDSPLIT (kalıp), MOLDCORE (maça), SURFKNIT (dikme; kapanınca katı olur), THICKEN (KALINLASTIR) · LOFT kılavuz eğri de sorar"],
   ["Sac ve çeşitler", "SHEETBASE (SAC: kapalı taslak düz, açık taslak bükümlü sac), SHEETFLANGE (SACBUK: kenar bükme), SHEETHEM (kıvırma), SHEETBEND (taslaktan büküm), SHEETJOG (basamak), SHEETCORNER (köşe kapatma), SHEETCONVERT (katıyı saca çevirme), SHEETFORM (SEKILLENDIR: kabartma, panjur, köprü, boyunlu delik, kendi biçiminiz), SHEETRELIEF (KOSEBOSALT), SHEETLOFT (LOFTBUKUM: iki taslak arasında sac), SHEETFLAT (ACINIM: 2B çizime veya modelde), CONFIGS (CESITLER: aynı parçanın farklı ölçüleri)"],
   ["Profil", "PROFILE (PROFIL: hazır veya kendi profilinizi taslak çizgileri ve kenarlar boyunca ya da tek boy olarak yerleştirir), PROFILENEW (PROFILOLUSTUR: kapalı bir şekli profil olarak kaydeder), PROFILESECTION (PROFILKESIT: kesiti çizime koyar), PROFILKIRP, SECONDARYMEMBER (ara eleman), BASEPLATE (bağlantı levhası), ENDCAP (UCKAPAGI), GUSSET (BERKITME), CUTLIST (KESIMLISTESI)"],
@@ -347,6 +349,7 @@ export const Dialogs = () => {
       {d === "export" && <ExportDialog />}
       {d === "configs" && <ConfigDialog />}
       {d === "cost" && <CostDialog />}
+      {d === "grid" && <GridDialog />}
       <CamDialog d={d} />
       {d === "help" && <HelpDialog />}
       {d === "about" && <AboutDialog />}

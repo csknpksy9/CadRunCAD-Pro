@@ -4,7 +4,7 @@ import { MATERIALS } from "./featuredefs";
 import { FIXES, LOADS, OPTS, TYPES, freshStudy, itemName, loadFits, missing, patchItem, sameStamp, stampOf, studiesOf, toSolver } from "./studies";
 import { at, autoScale, fieldsOf, firstFrame, follows, frameName, part, ramp, read, scaleOf, show, shown, valuesOfField } from "./results";
 import { headline } from "./simreport";
-import { RIBBON, MENUS } from "./menus";
+import { RIBBON, MENUS, toolsOf } from "./menus";
 import { newDoc } from "./store";
 import { resolveName } from "./engine";
 import "./commandsApp";
@@ -16,7 +16,7 @@ const send = (d, only) => toSolver(d, BODIES, d.studies[0], only);
 
 test("every material has values and every command of the tabs exists", () => {
   for (const n of Object.keys(MATERIALS)) { expect(MECH[n]?.E).toBeGreaterThan(0); expect(material(null, n).rho).toBe(MATERIALS[n]); }
-  for (const t of ["sim", "hazirlik"]) for (const p of RIBBON[t].panels) for (const [c] of p.tools) expect([c, resolveName(c)]).toEqual([c, c]);
+  for (const t of ["sim", "hazirlik"]) for (const p of RIBBON[t].panels) for (const [c] of toolsOf(p)) expect([c, resolveName(c)]).toEqual([c, c]);
   for (const i of MENUS.find((m) => m.id === "analiz").items) if (i !== "-") expect(resolveName(i.c)).toBe(i.c);
   for (const D of [...Object.values(FIXES), ...Object.values(LOADS)]) expect(resolveName(D.cmd)).toBe(D.cmd);
   expect(Object.keys(OPTS).sort()).toEqual(Object.keys(TYPES).sort());
