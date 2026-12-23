@@ -10,7 +10,7 @@ import requests
 sys.path.insert(0, os.path.dirname(__file__))
 import clerk_helper  # noqa: E402
 
-BASE_URL = os.environ.get("OPENCAD_URL", "http://localhost:8001").rstrip("/")
+BASE_URL = os.environ.get("KADRANCAD_URL", "http://localhost:8001").rstrip("/")
 S = requests.Session()
 
 
@@ -228,4 +228,4 @@ class TestNative:
         r = S.get(f"{BASE_URL}/api/native/zip")
         assert r.status_code == 200
         z = zipfile.ZipFile(io.BytesIO(r.content))
-        assert any(n.startswith("opencad-native/") and n.endswith(".cpp") for n in z.namelist())
+        assert any(n.startswith("kadrancad-native/") and n.endswith(".cpp") for n in z.namelist())

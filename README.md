@@ -29,14 +29,14 @@ Kendiniz derlemek için, `frontend` klasöründe `yarn build` çalıştırdıkta
 
 ```bash
 pip install -r desktop/requirements.txt
-pyinstaller desktop/opencad.spec      # sonuç: dist/KadranCAD
+pyinstaller desktop/kadrancad.spec      # sonuç: dist/KadranCAD
 ```
 
 ## Dosya türleri
 
 | | Açar | Kaydeder |
 | --- | --- | --- |
-| 2B | OCAD, DWG, DXF, DWT, DWS, yedekler (BAK, SV$), PDF, AI (PDF uyumlu), SVG, PLT/HPGL, nokta listesi (CSV, TXT, XYZ), PNG/JPG/BMP/GIF/WebP | OCAD, DWG ve DWT (2000-2018), DXF (R12-2018), PDF, SVG, PLT, PNG |
+| 2B | KADRAN (eski OCAD), DWG, DXF, DWT, DWS, yedekler (BAK, SV$), PDF, AI (PDF uyumlu), SVG, PLT/HPGL, nokta listesi (CSV, TXT, XYZ), PNG/JPG/BMP/GIF/WebP | KADRAN, DWG ve DWT (2000-2018), DXF (R12-2018), PDF, SVG, PLT, PNG |
 | 3B | STEP (parça ve montaj), IGES, BREP, FreeCAD (FCStd) | STEP, IGES, BREP |
 | Başka programların 3B dosyaları | SolidWorks (SLDPRT, SLDASM), CATIA V5 (CATPart, CATProduct), NX (PRT), Parasolid (X_T, X_B), Inventor, Solid Edge, Rhino, ACIS | |
 | Üçgen ağ | STL, 3MF, OBJ, PLY, GLTF/GLB, AMF, DAE, FBX, 3DS, WRL, VTK, OFF | STL, 3MF, OBJ, PLY, GLB |
@@ -83,11 +83,11 @@ Hesaplar yayımlanmış bağıntılardan yazılmıştır ve tasarım tahminidir;
 
 ## İsteğe bağlı bulut kaydı
 
-Program bu ayarlar olmadan da çalışır; çizimler tarayıcıda saklanır ve `.ocad` olarak indirilir. Google ile giriş ve bulut projeleri için `backend/.env` dosyasına şunlar yazılır:
+Program bu ayarlar olmadan da çalışır; çizimler tarayıcıda saklanır ve `.kadran` olarak indirilir. Google ile giriş ve bulut projeleri için `backend/.env` dosyasına şunlar yazılır:
 
 ```
 MONGO_URL=...
-DB_NAME=opencad
+DB_NAME=kadrancad
 CLERK_PUBLISHABLE_KEY=...
 CLERK_SECRET_KEY=...
 ```

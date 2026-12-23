@@ -1,5 +1,5 @@
 //! dwgconv in.dwg out.dxf | dwgconv in.dxf out.dwg
-use opencad_dwg::{dwg_to_dxf, dxf_to_dwg};
+use kadrancad_dwg::{dwg_to_dxf, dxf_to_dwg};
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();

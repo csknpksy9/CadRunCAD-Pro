@@ -57,7 +57,7 @@ class Api:
     def save_file(self, name, content):
         import webview
         try:
-            test_dir = os.environ.get("OPENCAD_TEST_SAVE_DIR")  # automated tests cannot click a dialog
+            test_dir = os.environ.get("KADRANCAD_TEST_SAVE_DIR")  # automated tests cannot click a dialog
             if test_dir:
                 path = os.path.join(test_dir, os.path.basename(name))
             else:
@@ -82,7 +82,7 @@ def main():
     sock = listen()
     url = f"http://127.0.0.1:{sock.getsockname()[1]}"
     os.environ["CORS_ORIGINS"] = url
-    os.environ["OPENCAD_WEB_DIR"] = str(BUNDLE / "frontend" / "build")
+    os.environ["KADRANCAD_WEB_DIR"] = str(BUNDLE / "frontend" / "build")
     if not FROZEN:
         sys.path.insert(0, str(BUNDLE / "backend"))
 
@@ -98,7 +98,7 @@ def main():
             raise RuntimeError("The local engine did not start")
         time.sleep(0.05)
 
-    debug_port = os.environ.get("OPENCAD_DEBUG_PORT")
+    debug_port = os.environ.get("KADRANCAD_DEBUG_PORT")
     if debug_port:
         webview.settings["REMOTE_DEBUGGING_PORT"] = int(debug_port)
     webview.create_window("KadranCAD", url, js_api=Api(sys.argv[1:]), width=1440, height=900, min_size=(1000, 640), maximized=not debug_port, background_color="#0B0D10")

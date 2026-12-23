@@ -43,7 +43,7 @@ export const SheetSetDialog = () => {
             ))}
           </tbody>
         </table>
-        {!set.sheets.length && <p className="px-3 py-4 text-[11.5px] text-[#8C97A7]">Sette pafta yok. Açık çizimi veya bir DWG, DXF ya da .ocad dosyasını ekleyin.</p>}
+        {!set.sheets.length && <p className="px-3 py-4 text-[11.5px] text-[#8C97A7]">Sette pafta yok. Açık çizimi veya bir DWG, DXF ya da .kadran dosyasını ekleyin.</p>}
       </div>
       <div className="grid grid-cols-4 gap-2">
         {PROJECT.map(([k, l]) => <label key={k} className="flex flex-col gap-0.5 text-[10.5px] text-[#8C97A7]">{l}<input data-testid={`ss-f-${k}`} value={set.fields[k] || ""} placeholder="çizimdeki gibi" onChange={(e) => putSet({ ...set, fields: { ...set.fields, [k]: e.target.value } })} className={inputCls} /></label>)}

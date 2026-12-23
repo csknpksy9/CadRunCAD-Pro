@@ -53,7 +53,7 @@ register("EXPORT", () => setState({ dialog: "export" }), { alias: ["EXP", "DISAA
 // Saves in one of the formats of the export dialog
 export async function saveAs(fmt, version) {
   const { doc } = getState();
-  if (fmt === "ocad") return run("SAVEAS");
+  if (fmt === "kadran") return run("SAVEAS");
   if (fmt === "pdf") return run("EXPORTPDF");
   if (fmt === "png") return run("EXPORTPNG");
   if (fmt === "svg") return run("EXPORTSVG");
@@ -62,9 +62,9 @@ export async function saveAs(fmt, version) {
 }
 register("SAVEAS", async () => {
   const d = getState().doc;
-  if (!(await download(JSON.stringify(projectData()), `${d.name}.ocad`, "application/json"))) return;
+  if (!(await download(JSON.stringify(projectData()), `${d.name}.kadran`, "application/json"))) return;
   if (getState().doc === d) setState({ dirty: false });
-  log(`${d.name}.ocad kaydedildi`, "result");
+  log(`${d.name}.kadran kaydedildi`, "result");
 }, { alias: ["FARKLIKAYDET"] });
 register("QSAVE", async () => {
   if (!runtime.signedIn) {

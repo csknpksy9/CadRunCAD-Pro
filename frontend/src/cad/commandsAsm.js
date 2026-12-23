@@ -134,7 +134,7 @@ register("INSERTPART", function* () {
   if (!doc().parts?.[id]) {
     const r = yield* pick("Kopyası eklenecek bileşeni seçin", ["feature"], { options: [{ key: "D", label: "Dosyadan" }] });
     if (!r) return;
-    if (r === "D") return void import("./io").then(async (io) => { const F = await io.pickFiles([".ocad", ".json", ...OPENS.filter((o) => o.kind === "brep").flatMap((o) => o.ext).map((e) => `.${e}`)].join(",")), asm = F.find((f) => /\.(sldasm|iam|asm)$/i.test(f.name)); // an assembly takes its part files with it
+    if (r === "D") return void import("./io").then(async (io) => { const F = await io.pickFiles([".kadran", ".ocad", ".json", ...OPENS.filter((o) => o.kind === "brep").flatMap((o) => o.ext).map((e) => `.${e}`)].join(",")), asm = F.find((f) => /\.(sldasm|iam|asm)$/i.test(f.name)); // an assembly takes its part files with it
       if (asm) await addPartFile(asm, F.filter((f) => f !== asm)); else for (const f of F) await addPartFile(f); });
     const f = byId(r.ref.feature);
     if (!f || !isComponent(f)) return log("Bu bir bileşen değil", "err");
@@ -176,7 +176,7 @@ async function addPartFile(file, beside = []) {
   setState({ building: true });
   try {
     let data;
-    if (["ocad", "json"].includes(ext)) data = JSON.parse(await file.text());
+    if (["kadran", "ocad", "json"].includes(ext)) data = JSON.parse(await file.text());
     else {
       const got = await readSolid(file, beside);
       if (got.notes.length) log(got.notes.join(", "), "warn");

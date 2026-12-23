@@ -1,9 +1,10 @@
 name: windows
 on:
   push:
-    branches: [main, claude/masaustu]
+    branches: [main, claude/masaustu, claude/project-thread-816ee8]
 permissions:
   contents: read
+  actions: read
 jobs:
   package:
     runs-on: windows-latest
@@ -28,7 +29,7 @@ jobs:
       - run: yarn install --frozen-lockfile && yarn build
         working-directory: frontend
         shell: bash
-      - run: pyinstaller --noconfirm desktop/opencad.spec
+      - run: pyinstaller --noconfirm desktop/kadrancad.spec
       - name: Installer
         shell: pwsh
         run: |
@@ -45,6 +46,34 @@ jobs:
           cd desktop; npm install --no-save --no-package-lock puppeteer-core@24
           node smoke.mjs "$env:RUNNER_TEMP\app\KadranCAD.exe" ..\smoke
           if ($LASTEXITCODE) { Get-Content "$env:LOCALAPPDATA\KadranCAD\kadrancad.log"; exit 1 }
+      - name: Upgrade trial
+        timeout-minutes: 12
+        shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          $q = "/VERYSILENT","/SUPPRESSMSGBOXES","/TASKS=desktopicon"
+          $new = (Get-ChildItem dist\KadranCAD-Kurulum-*.exe).FullName
+          $un = Get-ChildItem "$env:RUNNER_TEMP\app\unins000.exe"; Start-Process $un.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait; Start-Sleep 15
+          Remove-Item "$env:LOCALAPPDATA\KadranCAD","$env:RUNNER_TEMP\app" -Recurse -Force -ErrorAction SilentlyContinue
+          gh run download 51425025381 -n OpenCAD-Pro-Windows -D old1
+          gh run download 51442711261 -n KadranCAD-Windows -D old2
+          function Look($t) {
+            Write-Host "== $t"
+            Get-ChildItem "$env:LOCALAPPDATA\Programs" | ForEach-Object { "folder $($_.Name) $((Get-ChildItem $_.FullName -Recurse -File).Count) files" }
+            Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs","$env:USERPROFILE\Desktop","C:\Users\Public\Desktop" -Recurse -Filter *CAD* | ForEach-Object { $_.FullName }
+            Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -like "*CAD*" | ForEach-Object { "app $($_.DisplayName) $($_.InstallLocation)" }
+            Get-ChildItem HKCU:\Software\Classes | Where-Object PSChildName -match "cad|kadran" | ForEach-Object { "class $($_.PSChildName) = $($_.GetValue(''))" }
+          }
+          Start-Process (Get-ChildItem old1\*.exe).FullName -ArgumentList $q -Wait; Look "first version"
+          mkdir "$env:LOCALAPPDATA\OpenCAD Pro" -Force | Out-Null; Set-Content "$env:LOCALAPPDATA\OpenCAD Pro\marker.txt" x
+          Start-Process (Get-ChildItem old2\*.exe).FullName -ArgumentList $q -Wait; Look "yesterday"
+          Start-Process $new -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/LOG=up.log" -Wait; Look "now"
+          Start-Process $new -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait; Look "now, twice"
+          Select-String up.log -Pattern "uninst|error|OpenCAD" | Select-Object -First 30 | ForEach-Object { $_.Line }
+          cd desktop; node smoke.mjs "$env:LOCALAPPDATA\Programs\KadranCAD\KadranCAD.exe" ..\smoke2
+          if ($LASTEXITCODE) { exit 1 }
+          if ((Test-Path "$env:LOCALAPPDATA\Programs\OpenCAD Pro") -or -not (Test-Path "$env:LOCALAPPDATA\KadranCAD\marker.txt")) { Write-Host "UPGRADE FAILED"; exit 1 }
+          Write-Host "UPGRADE OK"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: smoke, path: smoke, if-no-files-found: ignore }

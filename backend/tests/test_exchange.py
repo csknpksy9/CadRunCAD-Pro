@@ -16,7 +16,7 @@ import exchange  # noqa: E402
 import pdf_read  # noqa: E402
 
 DATA = os.path.join(os.path.dirname(__file__), "data")
-API = os.environ.get("OPENCAD_URL", "http://localhost:8001").rstrip("/") + "/api"
+API = os.environ.get("KADRANCAD_URL", "http://localhost:8001").rstrip("/") + "/api"
 
 
 def shapes(flat):

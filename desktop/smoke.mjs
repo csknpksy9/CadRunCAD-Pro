@@ -17,7 +17,7 @@ async function until(fn, what, ms = 60000) {
 
 async function start(...files) {
   const t0 = Date.now();
-  const proc = spawn(exe, files, { env: { ...process.env, OPENCAD_DEBUG_PORT: "9222", OPENCAD_TEST_SAVE_DIR: out }, stdio: "inherit" });
+  const proc = spawn(exe, files, { env: { ...process.env, KADRANCAD_DEBUG_PORT: "9222", KADRANCAD_TEST_SAVE_DIR: out }, stdio: "inherit" });
   const browser = await until(() => puppeteer.connect({ browserURL: "http://127.0.0.1:9222", defaultViewport: null }), "program window", 120000);
   const page = await until(async () => (await browser.pages()).find((p) => p.url().startsWith("http://127.0.0.1")), "program page");
   await page.waitForSelector("[data-testid=cmd-input]", { timeout: 60000 });
