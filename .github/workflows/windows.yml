@@ -1,7 +1,7 @@
 name: windows
 on:
   push:
-    branches: [main, claude/masaustu]
+    branches: [main, claude/masaustu, claude/project-thread-816ee8]
 permissions:
   contents: read
 jobs:
