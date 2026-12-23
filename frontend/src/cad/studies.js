@@ -126,7 +126,7 @@ export const defaults = (def) => Object.fromEntries(def.params.filter((d) => d.d
 // What is still missing before a study can run, in words
 export function missing(doc, bodies, s) {
   const out = [], here = bodiesIn(doc, bodies, s);
-  if (!here.length) return [bodies.some((b) => !b.solid && b.faces?.length) ? "Modelde katı gövde yok. Yüzeyler için Seçenekler bölümünden kabuğu açın" : "Modelde katı gövde yok"];
+  if (!here.length) return [bodies.some((b) => !b.solid && b.faces?.length) ? "Modelde katı gövde yok (yüzeyler için seçeneklerden kabuğu açın)" : "Modelde katı gövde yok"];
   if (here.some((q) => !q.mat)) out.push("Malzeme seçin");
   if (["static", "buckling", "fatigue"].includes(s.type) && !s.fixtures.some((q) => !q.skip)) out.push("Mesnet ekleyin");
   const L = s.loads.filter((q) => !q.skip && loadFits(s.type, q.kind));
