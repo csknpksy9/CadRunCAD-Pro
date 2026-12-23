@@ -1,0 +1,112 @@
+// A technical drawing of the 3D model: paper, title block, scale and views, with the sheet as it will be.
+import { useEffect, useMemo, useRef, useState } from "react";
+import { DialogContent } from "@/components/ui/dialog";
+import { getState, useStore } from "@/cad/store";
+import { FIELDS, PAPERS, SCALES, scaleLabel } from "@/cad/sheet";
+import { VIEW_NAMES, drawingSheet, offSheet } from "@/cad/views";
+import { newName, openDrawing, projectViews } from "@/cad/commandsView";
+import { layoutSheet, layoutsOf, pack } from "@/cad/spaces";
+import { densityOf } from "@/cad/materials";
+import { renderSheet } from "@/cad/plot";
+import { fmt, uid } from "@/cad/geom";
+import { DLG, Head, MAIN, inputCls } from "./DraftDialogs";
+import { Icon } from "./Icon";
+
+const KEY = "ocad.titleblock", KEPT = ["owner", "dept", "creator", "approver", "tol", "paper", "orient", "projection"];
+const kept = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+// Material and mass of the model, where they are known
+function facts(doc, bodies) {
+  const B = bodies.filter((b) => b.solid), mats = B.map((b) => doc.mats?.[b.src]), one = [...new Set(mats)];
+  if (!B.length || mats.some((m) => !m)) return {};
+  const g = B.reduce((s, b, i) => s + (b.volume * (densityOf(doc, mats[i]) || NaN)) / 1000, 0);
+  return { ...(one.length === 1 ? { material: one[0] } : {}), ...(g > 0 ? { mass: g >= 1000 ? `${fmt(g / 1000, 2)} kg` : `${fmt(g, 1)} g` } : {}) };
+}
+const Lab = ({ label, children }) => <label className="flex flex-col gap-0.5 text-[10.5px] text-[#8C97A7]">{label}{children}</label>;
+const Pick = ({ id, value, options, onChange }) => <select data-testid={id} value={value} onChange={(e) => onChange(e.target.value)} className={inputCls}>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>;
+const Tick = ({ id, on, set, children }) => <label className="flex items-center gap-1.5 text-[11.5px]"><input type="checkbox" data-testid={id} checked={on} onChange={(e) => set(e.target.checked)} />{children}</label>;
+
+export const DrawingDialog = () => {
+  const doc = useStore((s) => s.doc), cv = useRef(null);
+  const [o, setO] = useState(() => ({ id: uid("L"), name: newName(doc), front: "front", turns: 0, scale: null, hidden: true, smooth: true, centers: true }));
+  const [sheet, setSheet] = useState(() => {
+    const { scale, sheetNo, ...own } = doc.sheet || {}, mine = kept(), part = doc.name && !/^(Çizim|cizim)\d*$/i.test(doc.name) ? doc.name : "";
+    return { paper: "A3", orient: "landscape", projection: 1, mono: true, frame: true, docType: "Teknik resim", lang: "tr", rev: "A", tol: "ISO 2768-m", ...mine, ...facts(doc, getState().bodies), ...own, title: own.title || part, sheetNo: "1/1", date: today() };
+  });
+  const [views, setViews] = useState(() => ["front", "top", sheet.projection === 3 ? "right" : "left", "iso"]);
+  const [got, setGot] = useState(null), [error, setError] = useState(null);
+  const put = (p) => setO((x) => ({ ...x, ...p })), upd = (p) => setSheet((x) => ({ ...x, ...p })), { front, turns, hidden, smooth } = o, list = views.join();
+  useEffect(() => {
+    let live = true;
+    setGot(null); setError(null);
+    projectViews(list.split(","), { front, turns, hidden, smooth }).then((v) => live && setGot(v)).catch((e) => live && setError(e.message));
+    return () => { live = false; };
+  }, [list, front, turns, hidden, smooth]);
+  const made = useMemo(() => { if (!got) return null; const base = pack(doc), r = drawingSheet({ ...o, sheet }, got, base), d = { ...base, layouts: [r.layout] }; return { ...r, doc: d, tight: !r.fits && offSheet(r.layout.entities, layoutSheet(d, r.layout)) }; }, [doc, got, o, sheet]);
+  useEffect(() => {
+    let live = true;
+    const draw = () => {
+      const c = cv.current;
+      if (!live || !c) return;
+      const r = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight, ctx = c.getContext("2d");
+      c.width = w * r; c.height = h * r; ctx.scale(r, r);
+      if (made) renderSheet(ctx, w, h, made.doc, layoutSheet(made.doc, made.layout), made.layout);
+      else { ctx.fillStyle = "#3A3F4B"; ctx.fillRect(0, 0, w, h); }
+    };
+    draw(); document.fonts.load("10px osifont").then(draw);
+    return () => { live = false; };
+  }, [made]);
+  const flip = (v) => setViews((L) => (L.includes(v) ? L.filter((x) => x !== v) : [...L, v]));
+  const project = (p) => { upd({ projection: p }); setViews((L) => { const a = p === 3 ? "left" : "right", b = p === 3 ? "right" : "left"; return L.includes(a) && !L.includes(b) ? L.map((x) => (x === a ? b : x)) : L; }); };
+  const taken = layoutsOf(doc).some((l) => l.name === o.name.trim());
+  const create = () => {
+    try { localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(KEPT.filter((k) => sheet[k]).map((k) => [k, sheet[k]])))); } catch { /* asked again next time */ }
+    openDrawing({ ...made.layout, name: o.name.trim() || made.layout.name });
+  };
+  return (
+    <DialogContent className={`${DLG} max-w-[1140px]`} data-testid="drawing-modal">
+      <Head title="Teknik Resim">Görünüşler ayrı bir paftaya konur, model ve taslak yerinde kalır. Buradaki her şey sonradan da değiştirilebilir.</Head>
+      <div className="grid grid-cols-[1fr_430px] gap-4">
+        <div className="min-w-0">
+          <div className="relative">
+            <canvas ref={cv} className="h-[480px] w-full rounded border border-[#2F3746]" data-testid="drawing-preview" />
+            {!got && !error && <div className="absolute inset-0 grid place-items-center text-[12px] text-[#D1D7E0]" data-testid="drawing-busy">Görünüşler hesaplanıyor...</div>}
+          </div>
+          {error && <p className="mt-2 rounded bg-[#3A1518] px-2 py-1 text-[11.5px] text-[#FFB4B4]" data-testid="drawing-error">Görünüş alınamadı: {error}</p>}
+          {made?.tight && <p className="mt-2 rounded border border-[#FFB300]/40 bg-[#FFB300]/10 px-2 py-1 text-[11.5px] text-[#FFB300]" data-testid="drawing-warning">Görünüşler bu ölçekte paftaya sığmıyor. Daha büyük kâğıt, daha küçük ölçek ya da daha az görünüş seçin.</p>}
+        </div>
+        <div className="space-y-3">
+          <div className="grid grid-cols-3 gap-2">
+            <Lab label="Pafta adı"><input data-testid="drawing-name" value={o.name} onChange={(e) => put({ name: e.target.value })} className={inputCls} /></Lab>
+            <Lab label="Kâğıt"><Pick id="drawing-paper" value={sheet.paper} options={PAPERS.map((p) => [p, p])} onChange={(v) => upd({ paper: v })} /></Lab>
+            <Lab label="Yön"><Pick id="drawing-orient" value={sheet.orient} options={[["landscape", "Yatay"], ["portrait", "Dikey"]]} onChange={(v) => upd({ orient: v })} /></Lab>
+            <Lab label="Ölçek"><Pick id="drawing-scale" value={o.scale || ""} options={[["", made && !o.scale ? `Otomatik (${scaleLabel(made.scale)})` : "Otomatik"], ...SCALES.map((s) => [s, scaleLabel(s)])]} onChange={(v) => put({ scale: v ? +v : null })} /></Lab>
+            <Lab label="İzdüşüm"><Pick id="drawing-projection" value={sheet.projection} options={[[1, "Birinci açı"], [3, "Üçüncü açı"]]} onChange={(v) => project(+v)} /></Lab>
+            <div className="mt-[18px]"><Tick id="drawing-frame" on={sheet.frame !== false} set={(v) => upd({ frame: v })}>Çerçeve ve antet</Tick></div>
+          </div>
+          <div className="border-t border-[#2F3746] pt-2">
+            <div className="mb-1.5 grid grid-cols-[1fr_auto] items-end gap-2">
+              <Lab label="Modelin ön yüzü"><Pick id="drawing-front" value={o.front} options={["front", "back", "left", "right", "top", "bottom"].map((v) => [v, `${VIEW_NAMES[v]} taraf`])} onChange={(v) => put({ front: v })} /></Lab>
+              <button data-testid="drawing-turn" onClick={() => put({ turns: (o.turns + 1) % 4 })} title="Ön görünüşü 90° döndür" className="flex h-7 items-center gap-1 rounded border border-[#3E485C] px-2 text-[11.5px] hover:border-[#00E5FF]"><Icon name="RotateCw" size={13} />90° döndür</button>
+            </div>
+            <div className="flex flex-wrap gap-x-3 gap-y-1">
+              {Object.entries(VIEW_NAMES).map(([v, l]) => <label key={v} className="flex items-center gap-1.5 text-[11.5px]"><input type="checkbox" data-testid={`drawing-view-${v}`} disabled={v === "front"} checked={views.includes(v)} onChange={() => flip(v)} />{l}</label>)}
+            </div>
+            <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[#B8C2CF]">
+              <Tick id="drawing-hidden" on={o.hidden} set={(v) => put({ hidden: v })}>Görünmeyen kenarlar</Tick>
+              <Tick id="drawing-centers" on={o.centers} set={(v) => put({ centers: v })}>Eksen çizgileri</Tick>
+              <Tick id="drawing-smooth" on={o.smooth} set={(v) => put({ smooth: v })}>Teğet kenarlar (ince)</Tick>
+            </div>
+          </div>
+          <div className="border-t border-[#2F3746] pt-2">
+            <p className="mb-1 text-[11px] text-[#D1D7E0]">Antet bilgileri</p>
+            <div className="grid max-h-[250px] grid-cols-3 gap-x-2 gap-y-1.5 overflow-y-auto pr-1">
+              {FIELDS.map(([k, l]) => <Lab key={k} label={l}><input data-testid={`drawing-f-${k}`} value={sheet[k] ?? ""} onChange={(e) => upd({ [k]: e.target.value })} className={inputCls} /></Lab>)}
+            </div>
+          </div>
+          <div className="flex justify-end"><button data-testid="drawing-create" disabled={!made || taken} onClick={create} className={MAIN}>{taken ? "Bu adda bir pafta var" : "Paftayı oluştur"}</button></div>
+        </div>
+      </div>
+    </DialogContent>
+  );
+};

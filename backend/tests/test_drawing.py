@@ -69,3 +69,25 @@ def test_cylinder_from_the_side_and_oblique():
 def test_no_bodies():
     with pytest.raises(ValueError):
         drawing.drawing([], [FRONT])
+
+
+def test_rounded_corner_beside_a_chamfer():
+    import cadquery as cq
+    b = cq.Workplane().box(190, 15, 35, centered=False).edges("|X and <Y and >Z").chamfer(2)
+    s = b.edges("<X").edges("not(>Y or <Z)").fillet(3).val()
+    f = drawing.project([s], FRONT["n"], FRONT["x"], smooth=True)
+    # the rounding is one arc of the right size, and nothing dashed runs over it
+    arc = [c for c in f["visible"] if c["t"] == "arc"]
+    assert len(arc) == 1 and arc[0]["r"] == 3 and arc[0]["c"] == [3, 32]
+    assert f["hidden"] == []
+    # where the rounding runs out is drawn thin, up to the chamfer
+    assert any(c["p1"] == [3, 0] and c["p2"] == [3, 35] for c in f["smooth"])
+    assert drawing.project([s], FRONT["n"], FRONT["x"])["smooth"] == []
+
+
+def test_hidden_part_of_a_curve_stays():
+    vis = [{"t": "arc", "c": [0.0, 0.0], "r": 5.0, "a0": 0.0, "a1": math.pi}]
+    left = drawing._uncovered([{"t": "circle", "c": [0.0, 0.0], "r": 5.0}], vis)
+    assert len(left) == 1 and left[0]["t"] == "arc" and abs(math.sin(left[0]["a0"])) < 0.01 and math.sin((left[0]["a0"] + left[0]["a1"]) / 2) < -0.99
+    line = {"t": "line", "p1": [0.0, 0.0], "p2": [30.0, 0.0]}
+    assert drawing._uncovered([line], [{"t": "line", "p1": [0.0, -5.0], "p2": [0.0, 5.0]}]) == [line]

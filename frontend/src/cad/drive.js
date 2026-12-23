@@ -287,7 +287,9 @@ export function drive(d, shown, ents, locked = () => false) {
     return { map: new Map([[e.id, n]]), dim: d };
   }
   const by = new Map(ents.map((e) => [e.id, e])), live = d.ref && Object.keys(d.ref).length && [d.ref.src, d.ref.p1?.[0], d.ref.p2?.[0]].every((i) => !i || by.has(i));
-  const ref = live ? { ...d.ref } : findRefs(d, ents), pool = ents.filter((e) => FEATURES.has(e.type)), D = { ...d, ref };
+  const ref = live ? { ...d.ref } : findRefs(d, ents);
+  if ([ref.src, ref.p1?.[0], ref.p2?.[0]].some((i) => by.get(i)?.view)) return { error: "Bu ölçü 3B modeli gösteriyor. Boyutu modelde değiştirin, görünüş kendiliğinden yenilenir" };
+  const pool = ents.filter((e) => FEATURES.has(e.type)), D = { ...d, ref };
   // a point that is no snap point of anything may still lie on an object
   const lying = (p) => pool.find((e) => pieces(e).some((s) => onPiece(p, s)) || (e.type === "circle" && Math.abs(dist(p, e.c) - e.r) < T));
   const owner = (r, p) => by.get(r?.[0]) || (p && lying(p));

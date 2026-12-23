@@ -161,6 +161,7 @@ const SpaceTabs = () => {
           <select data-testid="layout-paper-select" value={layoutSheet(doc, layout).paper} onChange={(e) => setSheet({ paper: e.target.value })} className={SMALL}>
             {[...new Set([...PAPERS, layoutSheet(doc, layout).paper])].map((p) => <option key={p}>{p}</option>)}
           </select>
+          <button data-testid="space-titleblock" onClick={() => run("PLOT")} className="hover:text-[#00E5FF]" title="Kâğıt, çerçeve, ölçek ve antet bilgileri">Antet ve çerçeve...</button>
           <button data-testid="space-paper-toggle" onClick={() => run(vp ? "PSPACE" : "MSPACE")} className="hover:text-[#00E5FF]" title="Kâğıtta çalış veya görünüm penceresinden modele gir">{vp ? "MODEL (pencere içi)" : "KÂĞIT"}</button>
           {vp && <>
             <select data-testid="vp-scale" value={vp.scale} disabled={vp.locked} onChange={(e) => setState((s) => ({ doc: patchVp(s.doc, { scale: +e.target.value }), dirty: true }))} className={SMALL}>
