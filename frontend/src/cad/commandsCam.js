@@ -6,7 +6,7 @@ import { API, download, pickFile } from "./io";
 import { payload } from "./solid";
 import { number, pick } from "./commandsSketch";
 import { Crib, OPS, autoValues, camOf, featureText, mapSetup, newCam, newOp, newSetup, newTilt, opName, plan, postName, putTilt, ready, suits, toolName } from "./cam";
-import { asks, demands, feedForRa, turnedTo } from "./tbm";
+import { asks, demands, feedForRa, sizesOn, turnedTo } from "./tbm";
 
 // every command of CAM opens its tab: paths and simulation are only shown there
 const register = (name, fn, o) => add(name, (api) => { if (getState().ribbon !== "cam" || getState().mode !== "3d") setState({ mode: "3d", ribbon: "cam" }); return fn(api); }, o);
@@ -107,6 +107,8 @@ register("CAMFEATURES", async () => {
   } catch (e) { log(`Özellikler tanınamadı: ${why(e)}`, "err"); }
 }, { alias: ["OZELLIKTANI", "EMF"] });
 
+// a hole in the middle is turned on a lathe, whatever a mill would do with it
+const withTurned = (table, T) => [...table.filter((q) => !T.some((t) => t.id === q.id)), ...T];
 const facesNow = () => getState().bodies.flatMap((b) => b.faces || []);
 export async function makePlan(sid, tbm) {
   const s = cam().setups.find((q) => q.id === sid), rows = await find(s), c = cam(), d = doc();
@@ -117,11 +119,11 @@ export async function makePlan(sid, tbm) {
     if (t.dir?.f) o.square.push(t.dir);
     for (const r of R) { if (r.k === "hole") o.square.push(...r.refs); if (r.k === "pocket") o.square.push(...r.refs, ...r.refs.map((q) => q.f.split("/")[0]).filter((q) => q !== slope).map((all) => ({ all }))); }
   }
-  let table = null, extra = [];
+  let table = null;
   if (tbm) {
     const D = demands(rows, d.pmi, c, facesNow(), s.kind === "turn" ? null : rows.frame);
     Object.assign(o, { ways: D.ways, walls: D.walls, surface: D.surface, floor: D.floor, top: D.top, outside: s.kind === "turn" ? undefined : D.outside() });
-    if (s.kind === "turn") { const t = turnedTo(d.pmi, c, facesNow()); D.table.push(...t.table); o.turned = { ...(t.out.allow ? { allow: t.out.allow } : {}), ...(t.out.ra ? { f: feedForRa(t.out.ra, 0.4) } : {}) }; o.tight = [...D.ways.keys()].some((h) => !h.off); if (t.clash) extra.push("Çaplardaki toleransların ortaları farklı; finiş anma ölçüsüne tornalanır"); }
+    if (s.kind === "turn") { const t = turnedTo(d.pmi, c, facesNow(), rows); D.table = withTurned(D.table, t.table); o.turned = { ...sizesOn(t.out.sizes), ...(t.out.ra ? { f: feedForRa(t.out.ra, 0.4) } : {}) }; o.tight = [...D.ways.keys()].some((h) => !h.off); o.bore = sizesOn(t.out.bore); o.grooves = t.out.sizes; }
     table = D.table;
   }
   const { ops, tools, notes } = plan(rows, s, c, o);
@@ -129,7 +131,7 @@ export async function makePlan(sid, tbm) {
   selCam(sid);
   log(`${s.name}: ${ops.length} işlem oluşturuldu`, "result");
   ops.forEach((q, i) => log(`${i + 1}. ${opName(q)}: ${toolName(tools.find((t) => t.id === q.tool))}`));
-  [...notes, ...extra].forEach((n) => log(n, "warn"));
+  notes.forEach((n) => log(n, "warn"));
   if (table) setState({ camTbm: { setup: sid, table, left: (d.pmi || []).filter(asks).length - new Set(table.map((q) => q.id)).size } });
   return { ops, table };
 }
@@ -247,7 +249,7 @@ register("CAMTBMLIST", async () => {
   if (!s) return;
   try {
     const rows = await find(s), c = cam(), d = doc(), D = demands(rows, d.pmi, c, facesNow(), s.kind === "turn" ? null : rows.frame);
-    if (s.kind === "turn") D.table.push(...turnedTo(d.pmi, c, facesNow()).table); else { const W = rows.filter((r) => r.k === "pocket" || r.k === "step"); D.walls(W); W.forEach(D.floor); D.outside(); const f = rows.find((r) => r.k === "surface"); if (f) D.surface(f, new Crib(c.tools, ownTools()).most("ball", (t) => t.d <= 10)); }
+    if (s.kind === "turn") D.table = withTurned(D.table, turnedTo(d.pmi, c, facesNow(), rows).table); else { const W = rows.filter((r) => r.k === "pocket" || r.k === "step"); D.walls(W); W.forEach(D.floor); D.outside(); const f = rows.find((r) => r.k === "surface"); if (f) D.surface(f, new Crib(c.tools, ownTools()).most("ball", (t) => t.d <= 10)); }
     const left = (d.pmi || []).filter((q) => asks(q) && !D.table.some((t) => t.id === q.id)).length;
     setState({ camTbm: { setup: s.id, table: D.table, left }, dialog: "camtbm" });
   } catch (e) { log(`Toleranslar okunamadı: ${why(e)}`, "err"); }

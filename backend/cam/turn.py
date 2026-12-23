@@ -9,7 +9,10 @@ import shapely
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from shapely.ops import substring
 
+from kernel import find_face
+
 from .geom import EMPTY, LineString, Point, edge_points, fit, grow, lines, polys, union
+from .holes import refs, rounds
 from .path import Path
 
 FAR = 400.0
@@ -63,8 +66,9 @@ def upper(g, z):
 
 
 def features(job, g):
+    names, S = refs(job), seats(job)
     out = [{"k": "front", "z": job.part_top, "h": job.top - job.part_top}] if job.top > job.part_top + 1e-3 else []
-    out.append({"k": "outside", "d": round(2 * g.bounds[3], 3), "l": round(job.part_top - job.part_bottom, 3)})
+    out.append({"k": "outside", "d": round(2 * g.bounds[3], 3), "l": round(job.part_top - job.part_bottom, 3), "rounds": [names[q["k"]] for q in S if not q["hollow"] and names[q["k"]]]})
     for z0, z1, r, top in grooves(g):
         out.append({"k": "groove", "z0": round(z0, 4), "z1": round(z1, 4), "d": round(2 * r, 4), "h": round(top - r, 4), "w": round(z1 - z0, 4)})
     # a hole in the middle
@@ -75,7 +79,7 @@ def features(job, g):
         thru = z < job.part_bottom - 0.5
         z = max(z, job.part_bottom)
         r = min(lower(g, t) for t in np.linspace(z + 0.05, job.part_top - 0.05, 200))
-        out.append({"k": "inside", "d": round(2 * r, 4), "big": round(2 * max(lower(g, t) for t in np.linspace(z + 0.05, job.part_top - 0.05, 200)), 4), "z": round(z, 4), "l": round(job.part_top - z, 4), "through": thru})
+        out.append({"k": "inside", "d": round(2 * r, 4), "big": round(2 * max(lower(g, t) for t in np.linspace(z + 0.05, job.part_top - 0.05, 200)), 4), "z": round(z, 4), "l": round(job.part_top - z, 4), "through": thru, "rounds": [names[q["k"]] for q in S if q["hollow"] and names[q["k"]]]})
     return out
 
 
@@ -102,6 +106,64 @@ def grooves(g):
     return sorted(out, reverse=True)
 
 
+def seats(job):
+    """The cylinders around the axis itself: the diameters that can be turned."""
+    return [q for q in rounds(job) if math.hypot(q["x"], q["y"]) < 1e-3 and abs(q["r0"] - q["r1"]) < 1e-6]
+
+
+def sized(job, sizes):
+    """The turned shape with every diameter that has a tolerance at its own size → (shape, whether all were found).
+    sizes: [{refs, a}], a: how much larger the radius is to be. Shoulders stay where they are; what lies between two
+    diameters (chamfers, roundings) goes along with both."""
+    g, S, all_ = job.turned()["g"], [], True
+    around = {q["k"]: q for q in seats(job)}
+    for s in sizes or []:
+        hit = []
+        for ref in s.get("refs") or []:
+            try:
+                q = around.get(job.mesh.number(find_face(job.bodies, ref)[1]))
+            except ValueError:
+                q = None
+            if q:
+                hit.append((q["z0"], q["z1"], q["r0"], float(s.get("a") or 0)))
+        S += hit
+        all_ = all_ and bool(hit)
+    if not S:
+        return g, all_
+
+    def ring_of(C):
+        L = []  # (start, end, shift or None) of every edge, level ones cut where a tolerance begins or ends
+        for a, b in zip(C, C[1:]):
+            if abs(a[1] - b[1]) > 1e-6 or abs(a[0] - b[0]) < 1e-6:
+                L.append((a, b, None))
+                continue
+            here = [q for q in S if abs(q[2] - a[1]) < 1e-3]
+            lo, hi = sorted((a[0], b[0]))
+            Z = sorted({lo, hi, *(z for q in here for z in q[:2] if lo + 1e-4 < z < hi - 1e-4)}, reverse=bool(a[0] > b[0]))
+            for u, v in zip(Z, Z[1:]):
+                L.append(((u, a[1]), (v, a[1]), next((q[3] for q in here if q[0] - 1e-3 < (u + v) / 2 < q[1] + 1e-3), 0.0)))
+        i = next((i for i, e in enumerate(L) if e[2] is not None), None)
+        if i is None:
+            return C
+        L, out, k = L[i:] + L[:i], [], 0
+        while k < len(L):
+            a, b, d = L[k]
+            if d is not None:
+                out += [(a[0], a[1] + d), (b[0], b[1] + d)]
+                k += 1
+                continue
+            n = k
+            while n < len(L) and L[n][2] is None:
+                n += 1
+            run, d0, d1 = L[k:n], L[k - 1][2], L[n % len(L)][2]
+            way = np.cumsum([math.dist(p, q) for p, q, _ in run])
+            out += [(q[0], q[1] + d0 + (d1 - d0) * w / way[-1]) for (_, q, _), w in zip(run[:-1], way)]
+            k = n
+        return out
+
+    return union([shapely.Polygon(ring_of(list(q.exterior.coords)), [ring_of(list(r.coords)) for r in q.interiors]).buffer(0) for q in polys(g)]), all_
+
+
 # ---------- operations ----------
 
 def fnum(p, k, d=0.0):
@@ -113,7 +175,8 @@ class Turn:
     def __init__(self, job, op, tool):
         self.job, self.op, self.tool = job, op, tool
         self.s = -1 if op.get("inside") or op["k"] in ("bore", "borefin") else 1  # radius counted downwards when working inside
-        g = job.turned()["g"]
+        g, found = sized(job, op.get("sizes"))
+        self.g = g
         self.part = self.filled(g)
         self.f = self.more("f", 0.2, "İlerleme")
         self.rn = max(0.0, fnum(tool, "rc", 0.4))
@@ -122,6 +185,8 @@ class Turn:
         self.path = Path(job.clear)
         self.out = self.R + 2 if self.s > 0 else -max(0.0, self.pilot - 0.5)  # radius for moving along the part
         self.allow = fnum(op, "allow")
+        if not found:
+            self.path.note("Toleranslı bir çap modelde bulunamadı; orası anma ölçüsüne işlenir. Toleranslı planı yenileyin")
 
     def filled(self, g):
         """The part as the side being worked on sees it: solid behind the surface, and going on at the back where it is held."""
@@ -138,7 +203,7 @@ class Turn:
         hit = LineString([(z + 2e-3, -FAR * 2), (z + 2e-3, FAR)]).intersection(g)
         g = union([g, shapely.box(z - 50, b, z + 1e-3, hit.bounds[3])]) if not hit.is_empty else g
         if s > 0 and self.op["k"] in ("trough", "tfinish") and not self.op.get("into"):
-            for z0, z1, _r, top in grooves(self.job.turned()["g"]):  # left to a grooving tool
+            for z0, z1, _r, top in grooves(self.g):  # left to a grooving tool
                 g = union([g, shapely.box(z0 - 0.3, 0, z1 + 0.3, top)])
         return g
 

@@ -124,14 +124,27 @@ export function demands(rows, sizes, cam, faces = [], frame = null) {
   };
   return { ways, walls, outside, surface, floor, top: upper, table, used };
 }
-// Outside diameters when turning: one allowance for the whole shape, when their tolerances agree on one
-export function turnedTo(sizes, cam, faces) {
-  const pmi = onFaces(sizes, faces);
-  const R = rulesOf(cam), L = (pmi || []).filter((q) => q.k === "dia" && q.tol).map((q) => ({ q, z: zone(q, q.v, false), f: faces.find((f) => (q.refs || []).some((r) => same(f, r))) })).filter((x) => x.z), M = L.map((x) => middle(x.z) / 2), ra = (pmi || []).filter((q) => q.k === "rough" && q.ra > 0).sort((a, b) => a.ra - b.ra)[0];
-  const alike = M.length && Math.max(...M) - Math.min(...M) < 1e-3, out = {};
-  if (R.mid && alike && Math.abs(M[0]) > 5e-4) out.allow = +M[0].toFixed(4);
+// Diameters when turning: each goes to the middle of its own tolerance. rows: recognised features; those of the outside and of the
+// hole in the middle name the faces that a lathe can turn (rounds). a: how much larger the radius is made
+export function turnedTo(sizes, cam, faces, rows = []) {
+  const pmi = onFaces(sizes, faces), R = rulesOf(cam), out = {}, table = [];
+  const inner = rows.find((r) => r.k === "inside")?.rounds || [], outer = rows.find((r) => r.k === "outside")?.rounds;
+  const lists = { sizes: [], bore: [] };
+  for (const q of (pmi || []).filter((x) => (x.k === "dia" || x.k === "rad") && x.tol)) {
+    const hole = touches(q, inner), k = q.k === "rad" ? 2 : 1;
+    if (!hole && outer && !touches(q, outer)) continue; // a hole beside the axis, a rounding
+    const z = zone(q, q.v, hole);
+    if (!z) continue;
+    const a = R.mid ? (middle(z) * k) / 2 : 0, d = q.v * k, sign = k === 2 ? "R" : "Ø", to = `${sign}${mm((d + 2 * a) / k, 4)}`, on = hole ? "bore" : "sizes";
+    table.push({ id: q.id, what: `${hole ? "Delik" : "Çap"} ${sign}${mm(q.v)}`, tol: say(q, z), way: !R.mid ? "Anma ölçüsüne tornalanır" : `Toleransın ortasına tornalanır (${to})` });
+    if (Math.abs(a) > 5e-5) lists[on].push({ refs: q.refs.filter((r) => r.f).map(({ f, i, n, p }) => ({ f, i, n, p })), a: +a.toFixed(5), d, note: `${sign}${mm(q.v)} ${tolText(q.tol) || ""}: ${to}` });
+  }
+  for (const [k, L] of Object.entries(lists)) if (L.length) out[k] = L;
+  const ra = (pmi || []).filter((q) => q.k === "rough" && q.ra > 0).sort((a, b) => a.ra - b.ra)[0];
   if (ra) out.ra = ra.ra;
-  return { out, clash: M.length > 1 && !alike, table: L.map(({ q, z }) => ({ id: q.id, what: `Çap Ø${mm(q.v)}`, tol: say(q, z), way: !R.mid ? "Anma ölçüsüne tornalanır" : alike ? "Toleransın ortasına tornalanır" : "Ortalar farklı: anma ölçüsüne tornalanır" })) };
+  return { out, table };
 }
+// What such a list puts on an operation
+export const sizesOn = (L) => (L?.length ? { sizes: L.map(({ refs, a }) => ({ refs, a })), note: L.map((s) => s.note).join("; ") } : {});
 // Feed per turn that leaves a finish with a nose radius: Ra ≈ f² / (32 r) · 1000 (µm)
 export const feedForRa = (ra, rn) => +Math.max(0.03, Math.min(0.3, Math.sqrt((ra * 32 * rn) / 1000) * 0.8)).toFixed(3);

@@ -248,6 +248,7 @@ def rows_of(P, s, end, tol):
 
 def write(cam, setup, r, job):
     """→ (bytes, notes)"""
+    from .turn import sized
     tools, L, notes, stop = {t["id"]: t for t in cam["tools"]}, [], [], "işlemi kapatın ve kumandada elle ekleyin"
     if setup.get("kind") != "turn":
         raise ValueError(f"{setup.get('name')}: Mazatrol dosyası yalnızca torna bağlaması için. Freze için Mazak (EIA/ISO) seçin")
@@ -279,7 +280,7 @@ def write(cam, setup, r, job):
             R, F = (o, mate) if k == pair[0] else (None, o)
             if mate:
                 done.add(mate["id"])
-            P, end, left = outline(g, s, z1, float((F or {}).get("allow") or 0)), z1 - float(o["bot"]) if o.get("bot") not in (None, "") else None, float((R or {}).get("allow") or 0)
+            P, end, left = outline(sized(job, (F or {}).get("sizes"))[0], s, z1, float((F or {}).get("allow") or 0)), z1 - float(o["bot"]) if o.get("bot") not in (None, "") else None, float((R or {}).get("allow") or 0)
             for tol in (0.01, 0.02, 0.05):
                 rows, arcs = rows_of(P, s, end, tol)
                 if len(rows) <= 25:
@@ -301,7 +302,8 @@ def write(cam, setup, r, job):
             L += [rec_face(unit, 0), tool(o, FCE, 1, 0, dep=float(o.get("ap") or 1)), rec_face_fig(1, od, job.top - z1, hole, 0)]
         elif k == "groove" and not o.get("inside"):
             a, b = sorted((float(o["z0"]), float(o["z1"])))
-            top, low = min(across(g, a - 0.3), across(g, b + 0.3)), across(g, (a + b) / 2)
+            h = sized(job, o.get("sizes"))[0]
+            top, low = min(across(h, a - 0.3), across(h, b + 0.3)), across(h, (a + b) / 2)
             L += [rec_groove(unit, 1, 2, 1, min(b - a, float(tools[o["tool"]].get("w") or b - a)), b - a), tool(o, GRV, 1, 1, 0x22, dep=float(o.get("q") or 0) or 99, pat=0), rec_groove_fig(1, 2 * top, depth(b), 2 * low, depth(b))]
             notes.append(f"UNo. {unit}: kanalın resmini (#2) ve Z yerini kumandada denetleyin; Z, kanalın alına yakın kenarı olarak yazıldı")
         elif k == "tdrill":
