@@ -86,7 +86,7 @@ export const MENUS = [
     { l: "3B Ölç", c: "MEASURE3D" }, { l: "Kütle Özellikleri", c: "MASSPROP", strong: true }, { l: "Kesit Özellikleri", c: "SECTIONPROP" }, { l: "3B Kesit Görünüşü Aç / Kapat", c: "SECTION3D" }, { l: "Algılayıcı Ekle / Listele", c: "SENSOR" }, "-",
     { l: "Katı Denetimi", c: "CHECK3D" }, { l: "Simetri Denetimi", c: "SYMMETRYCHECK" }, { l: "İki Gövdeyi Karşılaştır", c: "COMPAREBODIES" }, { l: "Üretilebilirlik", c: "DFMCHECK" }, { l: "Hesaplama Süreleri", c: "FEATURETIMES" }, "-",
     { l: "Et Kalınlığı", c: "THICKNESSANALYSIS" }, { l: "Eğim Analizi", c: "DRAFTANALYSIS" }, { l: "Ters Açı ve Ayırma Çizgisi", c: "UNDERCUTANALYSIS" }, { l: "Eğrilik", c: "CURVATUREANALYSIS" }, { l: "Zebra Çizgileri Aç / Kapat", c: "ZEBRA" }, { l: "Yüzler Arası Sapma", c: "DEVIATIONANALYSIS" }, "-",
-    { l: "Tasarım Çalışması", c: "DESIGNSTUDY" },
+    { l: "Tasarım Çalışması", c: "DESIGNSTUDY" }, { l: "Maliyet ve Çevre Etkisi...", c: "COSTING", strong: true },
   ] },
   { id: "mbd", label: "3B Ölçü", items: [
     { l: "Otomatik Ölçülendir", c: "PMIAUTO", strong: true }, { l: "3B Ölçü Ver", c: "PMIDIM", strong: true }, "-", { l: "Referans (Datum)...", c: "PMIDATUM" }, { l: "Geometrik Tolerans...", c: "PMIGTOL" }, { l: "Yüzey Dokusu...", c: "PMIROUGH" }, "-",
@@ -284,7 +284,7 @@ export const RIBBON = {
     { title: "Denetle", tools: [["CHECK3D", "Katı Denetimi", "ShieldCheck", 1], ["SYMMETRYCHECK", "Simetri", "FlipHorizontal2"], ["COMPAREBODIES", "Karşılaştır", "Diff"], ["DFMCHECK", "Üretilebilirlik", "Wrench"], ["INTERFERE", "Girişim", "TriangleAlert"], ["FEATURETIMES", "Süreler", "Timer"]] },
     { title: "Yüzey", tools: [["CURVATUREANALYSIS", "Eğrilik", "Rainbow", 1], ["ZEBRA", "Zebra", "AlignJustify", 1], ["DEVIATIONANALYSIS", "Sapma", "Triangle", 1]] },
     { title: "Kalıp ve Döküm", tools: [["THICKNESSANALYSIS", "Et Kalınlığı", "Layers", 1], ["DRAFTANALYSIS", "Eğim", "TriangleRight", 1], ["UNDERCUTANALYSIS", "Ters Açı", "CornerDownLeft", 1]] },
-    { title: "Tasarım", tools: [["DESIGNSTUDY", "Tasarım Çalışması", "FlaskConical", 1], ["CONFIGS", "Çeşitler", "TableProperties"]] },
+    { title: "Tasarım", tools: [["DESIGNSTUDY", "Tasarım Çalışması", "FlaskConical", 1], ["COSTING", "Maliyet ve Çevre", "Coins", 1], ["CONFIGS", "Çeşitler", "TableProperties"]] },
   ] },
   montaj: { label: "Montaj", d3: 1, panels: [
     { title: "Parça", tools: [["INSERTPART", "Parça Ekle", "PackagePlus", 1], ["NEWPART", "Yeni Parça", "Package", 1], ["EDITPART", "Parçayı Aç", "PackageOpen"], ["CLOSEPART", "Montaja Dön", "Undo2"], ["ASSEMBLY", "Montaja Çevir", "Boxes"]] },

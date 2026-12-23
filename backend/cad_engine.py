@@ -17,6 +17,7 @@ from OCP.IGESControl import IGESControl_Reader
 from OCP.IFSelect import IFSelect_RetDone
 
 import assembly
+import costing
 import evaluate
 import exchange
 import features
@@ -336,6 +337,8 @@ def evaluated(feats, kind, p):
         st = build_state(feats)
         if kind == "speed":
             return {"rows": _speeds(feats)}
+        if kind == "cost":
+            return costing.cost(st, p)
         return evaluate.evaluate(st, kind, p)
 
 

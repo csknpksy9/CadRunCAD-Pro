@@ -18,6 +18,7 @@ import { SheetSetDialog } from "./SheetSetDialog";
 import { ParamDialog } from "./ParamDialog";
 import { MaterialDialog, StudyDialog } from "./SimDialogs";
 import { ConfigDialog } from "./ConfigDialog";
+import { CostDialog } from "./CostDialog";
 import { ProfileDialog } from "./ProfileDialog";
 import { CamDialog } from "./CamDialogs";
 import { placeSymbol } from "@/cad/commandsIso";
@@ -341,6 +342,7 @@ export const Dialogs = () => {
       {d === "materials" && <MaterialDialog />}
       {d === "export" && <ExportDialog />}
       {d === "configs" && <ConfigDialog />}
+      {d === "cost" && <CostDialog />}
       <CamDialog d={d} />
       {d === "help" && <HelpDialog />}
       {d === "about" && <AboutDialog />}
