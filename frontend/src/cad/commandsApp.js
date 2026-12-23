@@ -55,7 +55,7 @@ register("EXPORT", () => setState({ dialog: "export" }), { alias: ["EXP", "DISAA
 // Saves in one of the formats of the export dialog
 export async function saveAs(fmt, version) {
   const { doc } = getState();
-  if (fmt === "ocad") return run("SAVEAS");
+  if (fmt === "kadran") return run("SAVEAS");
   if (fmt === "pdf") return run("EXPORTPDF");
   if (fmt === "png") return run("EXPORTPNG");
   if (fmt === "svg") return run("EXPORTSVG");

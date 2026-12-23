@@ -1,7 +1,7 @@
 name: windows
 on:
   push:
-    branches: [main, claude/masaustu]
+    branches: [main, claude/masaustu, claude/project-thread-agp8h3]
 permissions:
   contents: read
 jobs:
@@ -28,7 +28,7 @@ jobs:
       - run: yarn install --frozen-lockfile && yarn build
         working-directory: frontend
         shell: bash
-      - run: pyinstaller --noconfirm desktop/opencad.spec
+      - run: pyinstaller --noconfirm desktop/kadrancad.spec
       - name: Installer
         shell: pwsh
         run: |

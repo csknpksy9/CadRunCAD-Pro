@@ -14,7 +14,7 @@ git clone https://github.com/microsoft/vcpkg && ./vcpkg/bootstrap-vcpkg.sh
 cmake -B build -S . -DCMAKE_TOOLCHAIN_FILE=./vcpkg/scripts/buildsystems/vcpkg.cmake -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release -j
 ctest --test-dir build --output-on-failure
-./build/opencad
+./build/kadrancad
 ```
 İlk derlemede vcpkg Qt 6 ve OpenCASCADE'i kaynaktan derler (30–60 dk sürebilir).
 

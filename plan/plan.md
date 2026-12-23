@@ -1,4 +1,4 @@
-# OpenCAD Pro: Web CAD Studio + Minimal Native Sürüm
+# KadranCAD: Web CAD Studio + Minimal Native Sürüm
 
 Tarayıcıda çalışan, AutoCAD menü düzenini izleyen bir 2B çizim ve 3B katı modelleme programı.
 Pek çok CAD dosya biçimini açar; ana çıktısı STEP (.stp) dosyasıdır. Yanında DXF ve STL de dışa aktarılır. Aynı çekirdeği kullanan sade bir masaüstü (native) sürümü de kaynak kod olarak hazırlanır.
@@ -72,7 +72,7 @@ AutoCAD'e benzer koyu çalışma ortamı:
 - **Aşama 3:**
   - Montaj (birden çok parça ve bağlantı kısıtları)
   - 3B modelden teknik resim (görünüş ve ölçü) üretimi
-  - Makine elemanları hesap laboratuvarıyla bağlantı (hesaplanan mil, dişli ve benzeri parçaları OpenCAD'de açmak)
+  - Makine elemanları hesap laboratuvarıyla bağlantı (hesaplanan mil, dişli ve benzeri parçaları KadranCAD'de açmak)
   - Native sürümün genişletilmesi
 
 ## Varsayımlar
@@ -80,6 +80,6 @@ AutoCAD'e benzer koyu çalışma ortamı:
 - **Mesh dosyalarından STEP:** STL/OBJ gibi mesh dosyaları açılıp görüntülenebilir. STEP'e aktarıldıklarında yüzey parçalarından oluşan bir gövde olarak yazılırlar; düzgün katı geometri elde edilemez.
 - **Kayıt:** Giriş isteğe bağlıdır; programı herkes kayıt olmadan kullanabilir, kaydetme için Google ile giriş yapılır (iki seçenek birlikte sunulur).
 - **"Yalnızca STP" ile diğer biçimler:** Bu seçim diğer biçimlerle birlikte işaretlendiği için STP ana çıktı kabul edildi, DXF/STL/içe aktarma da eklendi.
-- **Kapsam:** Mevcut OpenCAD Pro web uygulamasının kodu yok; görülebilen arayüz (2B araçlar, Extrude/Revolve, komut satırı, /native sayfası) temel alınarak sıfırdan yeniden kurulur. Makine elemanları hesap laboratuvarı bu planın dışındadır.
+- **Kapsam:** Mevcut KadranCAD web uygulamasının kodu yok; görülebilen arayüz (2B araçlar, Extrude/Revolve, komut satırı, /native sayfası) temel alınarak sıfırdan yeniden kurulur. Makine elemanları hesap laboratuvarı bu planın dışındadır.
 - **Native sürüm:** Bu ortamda derlenip çalıştırılamaz. Kod yazılır ve indirilebilir; kullanıcı kendi bilgisayarında derler. Bu yüzden masaüstünde çalıştığı burada doğrulanamaz.
 - **Ölçüler ve dil:** Birim milimetredir. Arayüz Türkçedir; komut adları AutoCAD'deki İngilizce adlarıyla da çalışır.

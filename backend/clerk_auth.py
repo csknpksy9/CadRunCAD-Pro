@@ -103,7 +103,7 @@ def _jwks_client(secret_key: str) -> jwt.PyJWKClient:
     return jwt.PyJWKClient(
         f"{CLERK_BACKEND_API}/jwks",
         # Clerk's edge rejects urllib's default User-Agent (Cloudflare 1010).
-        headers={"Authorization": f"Bearer {secret_key}", "User-Agent": "opencad"},
+        headers={"Authorization": f"Bearer {secret_key}", "User-Agent": "kadrancad"},
         lifespan=3600,
         timeout=10,
     )

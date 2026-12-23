@@ -17,7 +17,7 @@
 #include <gp_Circ.hxx>
 #include <stdexcept>
 
-namespace opencad::geom {
+namespace kadrancad::geom {
 
 TopoDS_Face makeFace(const Profile& p) {
     if (p.kind == Profile::Kind::Circle) {
@@ -72,4 +72,4 @@ Profile circle(Point2 c, double r) {
     return p;
 }
 
-}  // namespace opencad::geom
+}  // namespace kadrancad::geom

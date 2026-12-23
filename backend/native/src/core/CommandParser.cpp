@@ -6,7 +6,7 @@
 #include <sstream>
 #include <vector>
 
-namespace opencad {
+namespace kadrancad {
 
 namespace {
 std::vector<std::string> split(const std::string& s) {
@@ -103,4 +103,4 @@ CommandResult CommandParser::execute(const std::string& line) {
     return {false, "Bilinmeyen komut veya eksik parametre: " + cmd};
 }
 
-}  // namespace opencad
+}  // namespace kadrancad

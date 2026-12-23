@@ -1,4 +1,4 @@
-// Drives the packaged program through its WebView: draw, build a solid, save files, restart, find the drawing again.
+// Drives the packaged program through its WebView: draw, build a solid, save files, restart, close with unsaved work, recover it after a crash.
 // Usage: node smoke.mjs <path to program> <output folder>      (needs puppeteer-core)
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -17,7 +17,7 @@ async function until(fn, what, ms = 60000) {
 
 async function start(...files) {
   const t0 = Date.now();
-  const proc = spawn(exe, files, { env: { ...process.env, OPENCAD_DEBUG_PORT: "9222", OPENCAD_TEST_SAVE_DIR: out }, stdio: "inherit" });
+  const proc = spawn(exe, files, { env: { ...process.env, KADRANCAD_DEBUG_PORT: "9222", KADRANCAD_TEST_SAVE_DIR: out }, stdio: "inherit" });
   const browser = await until(() => puppeteer.connect({ browserURL: "http://127.0.0.1:9222", defaultViewport: null }), "program window", 120000);
   const page = await until(async () => (await browser.pages()).find((p) => p.url().startsWith("http://127.0.0.1")), "program page");
   await page.waitForSelector("[data-testid=cmd-input]", { timeout: 60000 });
@@ -27,10 +27,19 @@ async function start(...files) {
 }
 const text = (page) => page.evaluate(() => document.body.innerText);
 // Closes the window as a user would (taskkill without /F sends WM_CLOSE). Closing the page over the debug port instead never returns.
-async function stop({ proc, browser }) {
+// With unsaved work the program asks first: answer is the button to press there.
+const closeWindow = (proc) => execFileSync("taskkill", ["/PID", String(proc.pid)], { stdio: "inherit" });
+async function stop({ proc, browser, page }, answer) {
   const done = new Promise((r) => proc.once("exit", r));
+  if (answer) {
+    closeWindow(proc);
+    await page.waitForSelector(`[data-testid=${answer}]`, { timeout: 10000 });
+    check(proc.exitCode === null, "closing with unsaved work asks first");
+    page.click(`[data-testid=${answer}]`).catch(() => {}); // the page may be gone before the click is answered
+    await Promise.race([done, sleep(1500)]);
+  }
   await browser.disconnect();
-  execFileSync("taskkill", ["/PID", String(proc.pid)], { stdio: "inherit" });
+  if (!answer) closeWindow(proc);
   const t0 = Date.now();
   const closed = await Promise.race([done.then(() => true), sleep(20000)]);
   console.log(`closed in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
@@ -46,6 +55,10 @@ try {
   page.on("request", (r) => { const u = new URL(r.url()); if (u.protocol.startsWith("http") && u.hostname !== "127.0.0.1") external.add(u.host); });
   await page.reload();
   await page.waitForSelector("[data-testid=cmd-input]");
+  await page.waitForSelector("[data-testid=start-flat]", { timeout: 10000 });
+  await page.screenshot({ path: path.join(out, "start.png") });
+  await page.click("[data-testid=start-flat]"); await sleep(300);
+  check(true, "the program asks what to start with");
   const cmd = async (...lines) => { for (const l of lines) { await page.click("[data-testid=cmd-input]"); await page.keyboard.type(l); await page.keyboard.press("Enter"); await sleep(250); } };
   await cmd("REC", "0,0", "100,50", "DXF");
   await until(async () => fs.readdirSync(out).some((f) => f.endsWith(".dxf")), "DXF file");
@@ -125,26 +138,59 @@ try {
   check(true, "a technical drawing of the solid on its own sheet");
   await sleep(1500);
   await page.screenshot({ path: path.join(out, "window.png") });
+  // saved where the user says, then again in the same place, and closed without a question
+  const own = () => fs.readdirSync(out).find((f) => f.endsWith(".kadran"));
+  await page.keyboard.down("Control"); await page.keyboard.press("s"); await page.keyboard.up("Control");
+  const file = path.join(out, await until(async () => own(), "saved drawing")), size = fs.statSync(file).size;
+  await until(async () => !(await page.$eval("[data-testid=doc-title]", (e) => e.textContent)).includes("*"), "no unsaved changes after saving");
+  await cmd("2D", "LINE", "0,0", "77,77", "", "QSAVE");
+  await until(async () => fs.statSync(file).size !== size, "saved again in the same file");
+  check(JSON.parse(fs.readFileSync(file, "utf8")).features.length > 0 && fs.readdirSync(out).filter((f) => f.endsWith(".kadran")).length === 1, "drawing saved, and saved again in its own place");
   await stop(app);
+  const fresh = async (what) => { await app.page.waitForSelector("[data-testid=start-modal]"); await sleep(2500); check(!(await text(app.page)).includes("Kutu1"), `${what}: the start screen, no old drawing`); };
+  const leftover = () => app.page.$$eval("[data-testid=left-row]", (l) => l.length);
   app = await start();
-  await until(async () => (await text(app.page)).includes("Kutu1"), "autosaved drawing after restart");
-  check(true, "drawing is still there after a restart");
+  await fresh("after a restart");
+  check((await leftover()) === 0, "nothing to recover after saving");
+  check((await text(app.page)).includes(path.basename(file)), "the saved file is in the list of recent files");
+  await app.page.screenshot({ path: path.join(out, "restart.png") });
+  await app.page.click("[data-testid=start-recent] button");
+  await until(async () => (await text(app.page)).includes("Kutu1"), "recent file opened");
+  check(true, "the saved file opens from the start screen");
+  const line = async () => { for (const l of ["2D", "LINE", "0,0", "33,44", ""]) { await app.page.click("[data-testid=cmd-input]"); await app.page.keyboard.type(l); await app.page.keyboard.press("Enter"); await sleep(250); } await sleep(1500); };
+  await line();
+  await stop(app, "ask-drop");
+  app = await start();
+  await fresh("after closing without saving");
+  check((await leftover()) === 0, "work thrown away on purpose does not come back");
+  // a crash: the work is offered, not opened
+  await app.page.click("[data-testid=start-flat]"); await line();
+  app.browser.disconnect().catch(() => {}); execFileSync("taskkill", ["/F", "/T", "/PID", String(app.proc.pid)], { stdio: "inherit" }); await sleep(2000);
+  app = await start();
+  await until(async () => (await leftover()) === 1, "unsaved work offered after a crash", 15000);
+  await app.page.screenshot({ path: path.join(out, "crash.png") });
+  await app.page.click("[data-testid=left-open]");
+  await until(async () => (await text(app.page)).includes("kurtarıldı"), "work recovered");
+  check(true, "work left by a crash is offered and recovered");
+  await stop(app, "ask-save");
+  const last = JSON.parse(fs.readFileSync(file, "utf8")); // the recovered drawing has the same name, and the test's "dialog" does not ask
+  check(last.entities.length === 1 && !last.features.length, "saved from the question before closing");
   // closing time varies between runs, so close and open a few more times
-  for (let i = 0; i < 3; i++) { await stop(app); app = await start(); }
-  await until(async () => (await text(app.page)).includes("Kutu1"), "autosaved drawing after quick restarts");
-  check(true, "drawing is still there after quick restarts");
-  // "open with": the file opens beside the drawing that was left there
-  await stop(app);
+  for (let i = 0; i < 3; i++) { app = await start(); await stop(app); }
+  app = await start();
+  await fresh("after quick restarts");
+  // "open with": the file opens instead of the start screen
+  await stop(app, (await app.page.$eval("[data-testid=doc-title]", (e) => e.textContent)).includes("*") ? "ask-drop" : undefined);
   app = await start(path.join(out, fs.readdirSync(out).find((f) => f.endsWith(".step"))));
-  await until(async () => /öbür sekmede/.test(await text(app.page)) && (await text(app.page)).includes("48000 mm³"), "STEP file the program was started with");
+  await until(async () => (await text(app.page)).includes("1 gövde"), "STEP file the program was started with");
   check(true, "a STEP file given at the start is opened");
-  await stop(app);
+  await stop(app, (await app.page.$eval("[data-testid=doc-title]", (e) => e.textContent)).includes("*") ? "ask-drop" : undefined);
   app = await start(path.join(out, fs.readdirSync(out).find((f) => f.endsWith(".pdf"))));
   await until(async () => /\.pdf açıldı/.test(await text(app.page)), "PDF file the program was started with");
   check(true, "a PDF given at the start is opened as a drawing");
   const data = path.join(import.meta.dirname, "..", "backend", "tests", "data");
   for (const f of ["plaka.sldprt", "pim.prt"]) {
-    await stop(app);
+    await stop(app, (await app.page.$eval("[data-testid=doc-title]", (e) => e.textContent)).includes("*") ? "ask-drop" : undefined);
     app = await start(path.join(data, f));
     await until(async () => (await text(app.page)).includes(`${f.split(".")[0]} oluşturuldu`), `${f} the program was started with`);
     check(true, `${f} is opened`);

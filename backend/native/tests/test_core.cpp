@@ -6,7 +6,7 @@
 #include "core/Geometry.h"
 #include "io/StepIO.h"
 
-using namespace opencad;
+using namespace kadrancad;
 
 TEST(Geometry, BoxVolume) {
     EXPECT_NEAR(geom::volume(geom::box(0, 0, 0, 10, 20, 30)), 6000.0, 1e-6);
@@ -53,7 +53,7 @@ TEST(StepIO, RoundTrip) {
     Document doc;
     CommandParser cp(doc);
     cp.execute("CYL 0,0,0 10 20");
-    const std::string path = "opencad_test_roundtrip.step";
+    const std::string path = "kadrancad_test_roundtrip.step";
     ASSERT_TRUE(io::exportStep(doc, path));
     Document back;
     ASSERT_TRUE(io::importStep(back, path));

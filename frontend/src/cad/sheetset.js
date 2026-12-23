@@ -36,7 +36,7 @@ export function addOpen() {
   });
 }
 export async function addFile() {
-  const { file, link } = await pickLinked(".dwg,.dxf,.ocad,.zip");
+  const { file, link } = await pickLinked(".dwg,.dxf,.kadran,.ocad,.zip");
   if (!file) return;
   const { doc } = await readDrawing(file);
   putSet((s) => addDrawing(s, { ...doc, name: file.name.replace(/\.[^.]+$/, "") }, link ? { link, stamp: file.lastModified } : {}));
@@ -80,9 +80,9 @@ export function openSheet(p) {
   goSpace({ kind: "layout", id: p.layout });
   setState({ zoomFit2d: Date.now() });
 }
-export function saveSet() { const s = getState().sheetset; return download(JSON.stringify({ app: "KadranCAD", kind: "sheetset", version: 1, ...s }), `${s.name.replace(/[^\wğüşöçıİĞÜŞÖÇ -]/g, "") || "set"}.ocset`, "application/json"); }
+export function saveSet() { const s = getState().sheetset; return download(JSON.stringify({ app: "KadranCAD", kind: "sheetset", version: 1, ...s }), `${s.name.replace(/[^\wğüşöçıİĞÜŞÖÇ -]/g, "") || "set"}.kadranset`, "application/json"); }
 export async function openSet() {
-  const f = await pickFile(".ocset");
+  const f = await pickFile(".kadranset,.ocset");
   if (!f) return;
   const { app, kind, version, ...s } = JSON.parse(await f.text());
   if (kind !== "sheetset") throw new Error("Bu dosya bir pafta seti değil");

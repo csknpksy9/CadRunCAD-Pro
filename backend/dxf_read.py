@@ -13,7 +13,7 @@ from ezdxf.lldxf.encoding import decode_dxf_unicode
 from ezdxf.math import Matrix44, Vec3
 from ezdxf.render.arrows import ARROWS as arrows
 
-from dxf_write import APP, FONTS, LTYPES, MARK
+from dxf_write import APP, BEFORE, FONTS, LTYPES, MARK
 
 NAMES = {v[0]: k for k, v in LTYPES.items()}
 ISO = {"02": "Dashed", "03": "DashedSpaced", "04": "LongDashDot", "05": "Phantom", "07": "Dot", "08": "LongShort", "10": "DashDot", "11": "DashDashDot", "12": "DashDotDot"}
@@ -51,10 +51,11 @@ def color_of(e):
 
 
 def own_data(e):
-    if not e.has_xdata(APP):
+    app = next((a for a in (APP, BEFORE) if e.has_xdata(a)), None)
+    if not app:
         return None
     try:
-        return json.loads("".join(t.value for t in e.get_xdata(APP) if t.code == 1000))
+        return json.loads("".join(t.value for t in e.get_xdata(app) if t.code == 1000))
     except ValueError:
         return None
 
@@ -679,9 +680,10 @@ class Reader:
         layouts = [self.layout(l) for l in (doc.layouts.get(n) for n in doc.layouts.names_in_taborder()) if l.name != "Model"]
         h = doc.header
         extra = {}
-        if APP in doc.rootdict:
+        app = APP if APP in doc.rootdict else BEFORE
+        if app in doc.rootdict:
             try:
-                extra = json.loads("".join(t.value for t in doc.rootdict[APP].tags if t.code == 1))
+                extra = json.loads("".join(t.value for t in doc.rootdict[app].tags if t.code == 1))
             except Exception:
                 extra = {}
         layers = []

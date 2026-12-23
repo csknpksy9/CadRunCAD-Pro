@@ -411,9 +411,9 @@ async def native_zip():
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for p in _native_files():
-            z.write(p, "opencad-native/" + str(p.relative_to(NATIVE_DIR)))
+            z.write(p, "kadrancad-native/" + str(p.relative_to(NATIVE_DIR)))
     return Response(buf.getvalue(), media_type="application/zip",
-                    headers={"Content-Disposition": 'attachment; filename="opencad-native.zip"'})
+                    headers={"Content-Disposition": 'attachment; filename="kadrancad-native.zip"'})
 
 
 app.include_router(api_router)
@@ -433,7 +433,7 @@ logging.basicConfig(level=logging.INFO)
 
 # ---------- built web app (frontend/build), so one process serves the whole program ----------
 
-WEB_DIR = Path(os.environ.get("OPENCAD_WEB_DIR") or ROOT_DIR.parent / "frontend" / "build")
+WEB_DIR = Path(os.environ.get("KADRANCAD_WEB_DIR") or ROOT_DIR.parent / "frontend" / "build")
 
 
 @app.get("/{path:path}", include_in_schema=False)

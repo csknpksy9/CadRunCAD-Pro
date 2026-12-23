@@ -9,7 +9,7 @@ class Viewer : public QWidget {
     Q_OBJECT
 public:
     explicit Viewer(QWidget* parent = nullptr);
-    void display(const opencad::Document& doc);
+    void display(const kadrancad::Document& doc);
     void fitAll();
 
 protected:

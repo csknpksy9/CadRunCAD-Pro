@@ -77,7 +77,7 @@
   "dialogs_and_routes": {
     "native_source_viewer": {
       "path": "/native",
-      "description": "C++ desktop OpenCAD engine source code explorer with syntax highlight, file tree (main.cpp, CadCanvas.cpp, StepExporter.cpp, GeometryEngine.hpp), and ZIP download button",
+      "description": "C++ desktop KadranCAD engine source code explorer with syntax highlight, file tree (main.cpp, CadCanvas.cpp, StepExporter.cpp, GeometryEngine.hpp), and ZIP download button",
       "styling": "Dark developer studio layout, dark slate editor theme, JetBrains Mono font, tabs with file extensions"
     },
     "projects_dialog": {

@@ -45,7 +45,7 @@ void Viewer::init() {
     view_->TriedronDisplay(Aspect_TOTP_LEFT_LOWER, Quantity_NOC_WHITE, 0.08);
 }
 
-void Viewer::display(const opencad::Document& doc) {
+void Viewer::display(const kadrancad::Document& doc) {
     if (ctx_.IsNull()) init();
     ctx_->RemoveAll(false);
     for (const auto& [a, b] : doc.lines()) {
