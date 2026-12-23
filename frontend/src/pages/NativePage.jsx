@@ -31,7 +31,7 @@ export default function NativePage() {
         <Link to="/" className="flex items-center gap-1.5 text-[12px] text-[#9DA7B3] hover:text-[#00E5FF]" data-testid="native-back-link"><Icon name="ArrowLeft" size={14} /> Web Studio</Link>
         <div className="h-5 w-px bg-[#2F3746]" />
         <div>
-          <div className="text-[14px] font-semibold text-white">KadranCAD Native <span className="ml-2 rounded bg-[#00E5FF]/15 px-1.5 py-0.5 font-mono text-[10px] text-[#00E5FF]">v0.1 minimum</span></div>
+          <div className="text-[14px] font-semibold text-white">CADRUN Native <span className="ml-2 rounded bg-[#00E5FF]/15 px-1.5 py-0.5 font-mono text-[10px] text-[#00E5FF]">v0.1 minimum</span></div>
           <div className="text-[11px] text-[#6B7585]">C++20 · Qt 6 · OpenCASCADE · CMake + vcpkg · GoogleTest</div>
         </div>
         <a href={`${API}/native/zip`} data-testid="native-download-zip" className="ml-auto flex h-8 items-center gap-2 rounded bg-[#00E5FF] px-4 text-[12px] font-semibold text-[#0B0D10] transition-colors hover:bg-[#5cefff]">

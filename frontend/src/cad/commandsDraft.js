@@ -350,7 +350,7 @@ export function putFile(d, b, name, more) {
   const m = mergeDefs({ ...d, blocks: { ...d.blocks, [name]: d.blocks[name] || {} } }, b, name);
   return { ...m.doc, blocks: { ...m.doc.blocks, [name]: { ...b.block, entities: m.fix(b.block.entities), ...more } } };
 }
-export async function blockFromFile(accept = ".kadran,.ocad,.dxf,.dwg") {
+export async function blockFromFile(accept = ".cadrun,.kadran,.ocad,.dxf,.dwg") {
   const { readDrawing } = await import("./io"), { pickLinked } = await import("./files"), { file: f, link } = await pickLinked(accept);
   return f ? { link, stamp: f.lastModified, name: f.name.replace(/\.[^.]+$/, ""), file: f.name, ...asBlock((await readDrawing(f)).doc) } : null;
 }
@@ -389,8 +389,8 @@ register("WBLOCK", function* () {
   let entities, base, name;
   if (o === "B") { name = (yield* txt("Blok adı", Object.keys(d.blocks)[0]))?.trim(); const b = d.blocks[name]; if (!b) return log("Blok bulunamadı", "err"); ({ entities, base } = b); }
   else { base = yield* pt("Taban noktası"); const ids = base && (yield* sel(undefined, { fresh: true })); if (!ids) return; entities = ids.map(byId); name = (yield* txt("Dosya adı", "blok"))?.trim(); }
-  const f = yield* pick("Biçim", "D:DWG X:DXF K:kadran", "D"), out = { ...d, name, base: [0, 0], features: [], cloudId: null, layouts: undefined, entities: entities.map((e) => transform(e, mTranslate(-base[0], -base[1]))) };
-  import("./io").then((io) => io.saveDrawing(out, { D: "dwg", X: "dxf", K: "kadran" }[f]));
+  const f = yield* pick("Biçim", "D:DWG X:DXF C:cadrun", "D"), out = { ...d, name, base: [0, 0], features: [], cloudId: null, layouts: undefined, entities: entities.map((e) => transform(e, mTranslate(-base[0], -base[1]))) };
+  import("./io").then((io) => io.saveDrawing(out, { D: "dwg", X: "dxf", C: "cadrun" }[f]));
 }, { alias: ["W", "BLOKYAZ"] });
 register("XCLIP", function* () {
   const r = yield* ent("Kırpılacak bloğu, referansı veya resmi seçin"), e = r?.e;

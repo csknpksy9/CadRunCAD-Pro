@@ -20,12 +20,12 @@ def api(tmp_path):
 
 
 def test_a_drawing_is_saved_again_where_it_was_opened(api, tmp_path):
-    f = tmp_path / "Parça 1.kadran"
+    f = tmp_path / "Parça 1.cadrun"
     f.write_text("old")
     assert api.save_to(str(f), b64("new"))["path"] is None  # nobody opened it
     api._files = [str(f)]
     got = api.start_files()
-    assert [g["name"] for g in got] == ["Parça 1.kadran"] and api.start_files() == []
+    assert [g["name"] for g in got] == ["Parça 1.cadrun"] and api.start_files() == []
     token = got[0]["url"].split("/")[-1]
     assert api.take(token) == str(f) and api.take(token) is None
     assert api.save_to(str(f), b64("yeni içerik")) == {"path": str(f)}
@@ -34,7 +34,7 @@ def test_a_drawing_is_saved_again_where_it_was_opened(api, tmp_path):
 
 
 def test_a_failed_save_keeps_the_old_file(api, tmp_path, monkeypatch):
-    f = tmp_path / "a.kadran"
+    f = tmp_path / "a.cadrun"
     f.write_text("old")
     api._give(str(f))
     monkeypatch.setattr(desktop.os, "replace", lambda *a: (_ for _ in ()).throw(PermissionError("locked")))
@@ -52,12 +52,12 @@ def test_other_kinds_of_files_are_never_overwritten(api, tmp_path):
 
 
 def test_recent_files(api, tmp_path):
-    names = [tmp_path / f"{i}.kadran" for i in range(20)]
+    names = [tmp_path / f"{i}.cadrun" for i in range(20)]
     for f in names:
         f.write_text("{}")
         api._give(str(f))
     os.remove(names[19])
-    assert [r["name"] for r in api.recent()][:2] == ["18.kadran", "17.kadran"] and len(api.recent()) == 14
+    assert [r["name"] for r in api.recent()][:2] == ["18.cadrun", "17.cadrun"] and len(api.recent()) == 14
     assert api.open_recent(str(names[18]))["path"] == str(names[18])
     assert api.open_recent(str(names[19])) is None and api.open_recent("/etc/passwd") is None
     assert api.save_to(str(names[0]), b64("{}"))["path"]  # off the list, but open in this session

@@ -51,7 +51,7 @@ def color_of(e):
 
 
 def own_data(e):
-    app = next((a for a in (APP, BEFORE) if e.has_xdata(a)), None)
+    app = next((a for a in (APP, *BEFORE) if e.has_xdata(a)), None)
     if not app:
         return None
     try:
@@ -680,8 +680,8 @@ class Reader:
         layouts = [self.layout(l) for l in (doc.layouts.get(n) for n in doc.layouts.names_in_taborder()) if l.name != "Model"]
         h = doc.header
         extra = {}
-        app = APP if APP in doc.rootdict else BEFORE
-        if app in doc.rootdict:
+        app = next((a for a in (APP, *BEFORE) if a in doc.rootdict), None)
+        if app:
             try:
                 extra = json.loads("".join(t.value for t in doc.rootdict[app].tags if t.code == 1))
             except Exception:

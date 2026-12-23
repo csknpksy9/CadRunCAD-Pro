@@ -1,6 +1,6 @@
 """Writes a drawing as DXF (AutoCAD 2010) with real hatches, dimensions, splines, blocks, attributes and layouts.
 
-What DXF cannot hold is kept beside the object as extended data (application KADRANCAD), so that our own files come back complete.
+What DXF cannot hold is kept beside the object as extended data (application CADRUN), so that our own files come back complete.
 """
 import io
 import json
@@ -14,8 +14,8 @@ from ezdxf.math import Vec2
 from ezdxf.render.arrows import ARROWS as arrows
 
 VERSIONS = {"12": "R12", "2000": "R2000", "2004": "R2004", "2007": "R2007", "2010": "R2010", "2013": "R2013", "2018": "R2018"}
-APP = "KADRANCAD"
-BEFORE = "OPENCAD"  # the name until December 2026, still read
+APP = "CADRUN"
+BEFORE = "KADRANCAD", "OPENCAD"  # the names until December 2026, still read
 MARK = "OC_"  # prefix of blocks that hold a symbol, leader, table or title block
 
 # Our line types as AutoCAD's own names, dash lengths in mm

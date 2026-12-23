@@ -9,7 +9,7 @@
 #include <QVBoxLayout>
 
 MainWindow::MainWindow() {
-    setWindowTitle("KadranCAD Native");
+    setWindowTitle("CADRUN Native");
     auto* central = new QWidget(this);
     auto* lay = new QVBoxLayout(central);
     lay->setContentsMargins(0, 0, 0, 0);

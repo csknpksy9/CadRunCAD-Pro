@@ -1,4 +1,4 @@
-# KadranCAD — Native (Masaüstü) Minimum Sürüm
+# CADRUN — Native (Masaüstü) Minimum Sürüm
 
 C++20 + Qt 6 + OpenCASCADE ile yazılmış, web sürümüyle aynı özellik modelini kullanan sade masaüstü uygulaması.
 
@@ -14,7 +14,7 @@ git clone https://github.com/microsoft/vcpkg && ./vcpkg/bootstrap-vcpkg.sh
 cmake -B build -S . -DCMAKE_TOOLCHAIN_FILE=./vcpkg/scripts/buildsystems/vcpkg.cmake -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release -j
 ctest --test-dir build --output-on-failure
-./build/kadrancad
+./build/cadrun
 ```
 İlk derlemede vcpkg Qt 6 ve OpenCASCADE'i kaynaktan derler (30–60 dk sürebilir).
 

@@ -1,4 +1,4 @@
-# Build: pyinstaller desktop/kadrancad.spec   (after `yarn build` in frontend/)
+# Build: pyinstaller desktop/cadrun.spec   (after `yarn build` in frontend/)
 import sys
 from importlib.metadata import files
 from pathlib import Path
@@ -18,5 +18,5 @@ a = Analysis(
     hiddenimports=["server", "cad_engine", "clerk_auth", *collect_submodules("uvicorn"), *collect_submodules("pyamg", filter=lambda n: ".tests" not in n)],
     excludes=["tkinter", "matplotlib", "IPython", "pytest", "PyQt5", "PyQt6", "PySide6"],
 )
-exe = EXE(PYZ(a.pure), a.scripts, exclude_binaries=True, name="KadranCAD", console=False, icon=str(ROOT / "desktop" / "kadrancad.ico"))
-COLLECT(exe, a.binaries, a.datas, name="KadranCAD")
+exe = EXE(PYZ(a.pure), a.scripts, exclude_binaries=True, name="CADRUN", console=False, icon=str(ROOT / "desktop" / "cadrun.ico"))
+COLLECT(exe, a.binaries, a.datas, name="CADRUN")

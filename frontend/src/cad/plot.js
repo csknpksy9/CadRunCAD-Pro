@@ -49,7 +49,7 @@ export async function sheetPDF(doc, sheet, fontBase64, pages = [[sheet, current(
   const pdf = new jsPDF({ orientation, unit: "mm", format, compress: true, putOnlyUsedFonts: true });
   pdf.addFileToVFS("osifont.ttf", fontBase64); pdf.addFont("osifont.ttf", FONT, "normal");
   for (const [name, data] of Object.entries(more)) { pdf.addFileToVFS(`${name}.ttf`, data); pdf.addFont(`${name}.ttf`, name, "normal"); }
-  pdf.setProperties({ title: sheet.title, subject: sheet.number || "", author: sheet.creator || "", creator: "KadranCAD" });
+  pdf.setProperties({ title: sheet.title, subject: sheet.number || "", author: sheet.creator || "", creator: "CADRUN" });
   try {
     pages.forEach(([s, l, d], i) => { if (i) pdf.addPage(...size(s)); if (d) aim(d); drawSheet(new PdfContext(pdf), d || doc, s, l); });
   } finally { if (pages.some((p) => p[2])) aim(getState().doc); }

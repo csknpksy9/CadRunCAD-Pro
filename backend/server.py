@@ -69,7 +69,7 @@ class Project(BaseModel):
 
 @api_router.get("/")
 async def root():
-    return {"message": "KadranCAD API"}
+    return {"message": "CADRUN API"}
 
 
 @api_router.post("/cad/build")
@@ -411,9 +411,9 @@ async def native_zip():
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for p in _native_files():
-            z.write(p, "kadrancad-native/" + str(p.relative_to(NATIVE_DIR)))
+            z.write(p, "cadrun-native/" + str(p.relative_to(NATIVE_DIR)))
     return Response(buf.getvalue(), media_type="application/zip",
-                    headers={"Content-Disposition": 'attachment; filename="kadrancad-native.zip"'})
+                    headers={"Content-Disposition": 'attachment; filename="cadrun-native.zip"'})
 
 
 app.include_router(api_router)
@@ -433,7 +433,7 @@ logging.basicConfig(level=logging.INFO)
 
 # ---------- built web app (frontend/build), so one process serves the whole program ----------
 
-WEB_DIR = Path(os.environ.get("KADRANCAD_WEB_DIR") or ROOT_DIR.parent / "frontend" / "build")
+WEB_DIR = Path(os.environ.get("CADRUN_WEB_DIR") or ROOT_DIR.parent / "frontend" / "build")
 
 
 @app.get("/{path:path}", include_in_schema=False)

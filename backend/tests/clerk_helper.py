@@ -5,7 +5,7 @@ import requests
 
 SK = os.environ.get("CLERK_SECRET_KEY")
 API = "https://api.clerk.com/v1"
-H = {"Authorization": f"Bearer {SK}", "Content-Type": "application/json", "User-Agent": "kadrancad-test"}
+H = {"Authorization": f"Bearer {SK}", "Content-Type": "application/json", "User-Agent": "cadrun-test"}
 
 
 def create_user(tag="a"):

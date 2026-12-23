@@ -3,7 +3,7 @@
 
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
-    QApplication::setApplicationName("KadranCAD Native");
+    QApplication::setApplicationName("CADRUN Native");
     MainWindow w;
     w.resize(1400, 900);
     w.show();

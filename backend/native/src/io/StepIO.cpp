@@ -7,7 +7,7 @@
 #include <StlAPI_Writer.hxx>
 #include <TopoDS_Compound.hxx>
 
-namespace kadrancad::io {
+namespace cadrun::io {
 
 namespace {
 TopoDS_Compound compound(const Document& doc) {
@@ -43,4 +43,4 @@ bool importStep(Document& doc, const std::string& path) {
     return r.NbShapes() > 0;
 }
 
-}  // namespace kadrancad::io
+}  // namespace cadrun::io

@@ -47,9 +47,9 @@ export async function saveProject(elsewhere = false) {
     const r = await window.pywebview.api.save_to(file, await toBase64(new Blob([text])));
     if (r.path) path = r.path; else log(`${baseOf(file)} yerine kaydedilemedi (${r.error}). Başka bir yer seçin.`, "err");
   }
-  path = path || (await download(text, `${doc.name.replace(/[\\/:*?"<>|]/g, "_")}.kadran`, "application/json"));
+  path = path || (await download(text, `${doc.name.replace(/[\\/:*?"<>|]/g, "_")}.cadrun`, "application/json"));
   if (!path) return false;
-  const own = typeof path === "string", name = own ? baseOf(path) : `${doc.name}.kadran`;
+  const own = typeof path === "string", name = own ? baseOf(path) : `${doc.name}.cadrun`;
   saved(activeTab, doc, own ? { file: path, name: stem(name) } : {});
   log(`${own ? path : name} kaydedildi`, "result");
   return true;
@@ -146,13 +146,13 @@ export async function exportSolid(fmt) {
   }
 }
 
-// ---------- drawings: .kadran (.ocad until December 2026), DXF (written and read on the server) and DWG (converted here from and to DXF) ----------
+// ---------- drawings: .cadrun (.kadran and .ocad until December 2026), DXF (written and read on the server) and DWG (converted here from and to DXF) ----------
 function convert(bytes, toDwg) {
   const base = `${process.env.PUBLIC_URL || ""}/dwg/`, w = new Worker(`${base}worker.js`);
   return new Promise((res, rej) => {
     w.onmessage = ({ data }) => (data.error ? rej(new Error(data.error)) : res(data.out));
     w.onerror = (e) => rej(new Error(e.message || "DWG çeviricisi çalışmadı"));
-    w.postMessage({ url: new URL(`${base}kadrancad_dwg.wasm`, window.location.href).href, bytes, toDwg }, [bytes.buffer]);
+    w.postMessage({ url: new URL(`${base}cadrun_dwg.wasm`, window.location.href).href, bytes, toDwg }, [bytes.buffer]);
   }).finally(() => w.terminate());
 }
 
@@ -161,11 +161,11 @@ export async function readDrawing(file, beside = []) {
   const name = file.name.replace(/\.[^.]+$/, ""), head = new TextDecoder("latin1").decode(await file.slice(0, 6).arrayBuffer());
   // templates and backups are drawings under another name: go by what is inside
   const ext = /^AC10\d\d$|^AC1\.|^AC2\./.test(head) ? "dwg" : extOf(file.name);
-  if (["bak", "sv$", "zs$", "ac$", "dwt", "dws"].includes(ext) && head === "{\"app\"") return readDrawing(new File([file], `${name}.kadran`));
-  if (["kadran", "ocad", "json"].includes(ext)) { const { cloudId, ...doc } = JSON.parse(await file.text()); return { doc: { ...newDoc(), ...doc }, notes: [] }; }
+  if (["bak", "sv$", "zs$", "ac$", "dwt", "dws"].includes(ext) && head === "{\"app\"") return readDrawing(new File([file], `${name}.cadrun`));
+  if (["cadrun", "kadran", "ocad", "json"].includes(ext)) { const { cloudId, ...doc } = JSON.parse(await file.text()); return { doc: { ...newDoc(), ...doc }, notes: [] }; }
   if (ext === "zip") {
-    const F = await unpack([file]), main = F.find((f) => /\.(dwg|dxf|dwt|kadran|ocad)$/i.test(f.name));
-    if (!main) throw new Error("ZIP içinde DWG, DXF veya .kadran dosyası yok");
+    const F = await unpack([file]), main = F.find((f) => /\.(dwg|dxf|dwt|cadrun|kadran|ocad)$/i.test(f.name));
+    if (!main) throw new Error("ZIP içinde DWG, DXF veya .cadrun dosyası yok");
     return readDrawing(main, F.filter((f) => f !== main));
   }
   let data = file;
@@ -183,7 +183,7 @@ export async function saveDrawing(doc, fmt, version) {
   const dwg = fmt === "dwg" || fmt === "dwt";
   let name = `${safe(doc.name)}.${fmt}`;
   const notes = [], drawing = name;
-  if (fmt === "kadran") { if (await download(JSON.stringify({ app: "KadranCAD", version: 1, ...pack(doc) }), name, "application/json")) log(`${name} kaydedildi`, "result"); return; }
+  if (fmt === "cadrun") { if (await download(JSON.stringify({ app: "CADRUN", version: 1, ...pack(doc) }), name, "application/json")) log(`${name} kaydedildi`, "result"); return; }
   setState({ building: true });
   try {
     const pics = await picturesOf(pack(doc)), r = await axios.post(`${API}/dxf/export`, { ...exportDoc(doc, pics), version }, { responseType: "arraybuffer" });
@@ -225,7 +225,7 @@ export async function readImage(file) {
 }
 
 export function projectData() {
-  return { app: "KadranCAD", version: 1, ...pack(getState().doc) };
+  return { app: "CADRUN", version: 1, ...pack(getState().doc) };
 }
 
 // The drawing as bare lines in mm, for plotters
@@ -323,7 +323,7 @@ export async function importFile(file, open = false, beside = []) {
       run("IMAGEPLACE");
     } else {
       const data = JSON.parse(await file.text());
-      if (!Array.isArray(data.entities)) throw new Error("bu bir KadranCAD çizimi değil");
+      if (!Array.isArray(data.entities)) throw new Error("bu bir CADRUN çizimi değil");
       ownTab();
       resetDoc({ ...data, cloudId: null, ...(file.path ? { name: base } : {}) }, { file: file.path || null });
       (await import("./session")).showAs(getState().doc);

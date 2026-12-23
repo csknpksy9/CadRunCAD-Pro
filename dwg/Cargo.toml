@@ -1,9 +1,9 @@
 [package]
-name = "kadrancad-dwg"
+name = "cadrun-dwg"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "DWG to DXF and DXF to DWG conversion for KadranCAD, compiled to WebAssembly"
+description = "DWG to DXF and DXF to DWG conversion for CADRUN, compiled to WebAssembly"
 
 [lib]
 crate-type = ["cdylib", "rlib"]

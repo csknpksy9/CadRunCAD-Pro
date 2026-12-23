@@ -1,7 +1,7 @@
 #include "core/Document.h"
 #include <algorithm>
 
-namespace kadrancad {
+namespace cadrun {
 
 void Document::addProfile(const Profile& p) { profiles_.push_back(p); }
 void Document::addLine(Point2 a, Point2 b) { lines_.emplace_back(a, b); }
@@ -39,4 +39,4 @@ bool Document::undo() {
     return true;
 }
 
-}  // namespace kadrancad
+}  // namespace cadrun

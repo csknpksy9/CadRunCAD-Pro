@@ -18,8 +18,8 @@ private:
     void buildMenus();
     void ask(const QString& prefix, const QString& prompt);
 
-    kadrancad::Document doc_;
-    kadrancad::CommandParser parser_{doc_};
+    cadrun::Document doc_;
+    cadrun::CommandParser parser_{doc_};
     Viewer* viewer_ = nullptr;
     CommandLine* cmd_ = nullptr;
 };

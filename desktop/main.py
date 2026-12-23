@@ -1,4 +1,4 @@
-"""KadranCAD desktop program: the web interface and its local engine in one native window."""
+"""CADRUN desktop program: the web interface and its local engine in one native window."""
 import base64
 import json
 import logging
@@ -25,8 +25,8 @@ def data_dir() -> Path:
         base = Path.home() / "Library" / "Application Support"
     else:
         base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
-    d, before = base / "KadranCAD", base / "OpenCAD Pro"
-    if before.exists() and not d.exists():  # the name until December 2026: its open drawing and settings come along
+    d, before = base / "CADRUN", next((o for o in (base / "KadranCAD", base / "OpenCAD Pro") if o.exists()), None)
+    if before and not d.exists():  # the names until December 2026: their open drawing and settings come along
         try:
             before.rename(d)
         except OSError:  # an old window is still open
@@ -46,7 +46,7 @@ def listen() -> socket.socket:
     raise RuntimeError("No free local port")
 
 
-OWN = (".kadran", ".ocad")  # drawings of the program itself, saved again to the place they came from
+OWN = (".cadrun", ".kadran", ".ocad")  # drawings of the program itself, saved again to the place they came from
 SAY_WAIT = 4  # seconds the page has to answer that it is asking about unsaved work
 
 
@@ -113,7 +113,7 @@ class Api:
 
     def open_files(self, exts):
         import webview
-        test = os.environ.get("KADRANCAD_TEST_OPEN")  # automated tests cannot click a dialog
+        test = os.environ.get("CADRUN_TEST_OPEN")  # automated tests cannot click a dialog
         if test:
             picked = [test]
         else:
@@ -136,7 +136,7 @@ class Api:
     def save_file(self, name, content):
         import webview
         try:
-            test_dir = os.environ.get("KADRANCAD_TEST_SAVE_DIR")  # automated tests cannot click a dialog
+            test_dir = os.environ.get("CADRUN_TEST_SAVE_DIR")  # automated tests cannot click a dialog
             if test_dir:
                 path = os.path.join(test_dir, os.path.basename(name))
             else:
@@ -181,7 +181,7 @@ class Api:
             self._asked, self._heard = now(), False
         if window:
             # not from here: this thread draws the window, and waiting for the page would stop both
-            threading.Thread(target=window.evaluate_js, args=("window.kadranClose && window.kadranClose()",), daemon=True).start()
+            threading.Thread(target=window.evaluate_js, args=("window.cadrunClose && window.cadrunClose()",), daemon=True).start()
         return False
 
     def close_heard(self):
@@ -196,12 +196,12 @@ class Api:
 def main():
     data = data_dir()
     if sys.stdout is None or sys.stderr is None:  # windowed programs have no console
-        sys.stdout = sys.stderr = open(data / "kadrancad.log", "w", encoding="utf-8", buffering=1)
+        sys.stdout = sys.stderr = open(data / "cadrun.log", "w", encoding="utf-8", buffering=1)
 
     sock = listen()
     url = f"http://127.0.0.1:{sock.getsockname()[1]}"
     os.environ["CORS_ORIGINS"] = url
-    os.environ["KADRANCAD_WEB_DIR"] = str(BUNDLE / "frontend" / "build")
+    os.environ["CADRUN_WEB_DIR"] = str(BUNDLE / "frontend" / "build")
     if not FROZEN:
         sys.path.insert(0, str(BUNDLE / "backend"))
 
@@ -230,10 +230,10 @@ def main():
             raise RuntimeError("The local engine did not start")
         time.sleep(0.05)
 
-    debug_port = os.environ.get("KADRANCAD_DEBUG_PORT")
+    debug_port = os.environ.get("CADRUN_DEBUG_PORT")
     if debug_port:
         webview.settings["REMOTE_DEBUGGING_PORT"] = int(debug_port)
-    window = webview.create_window("KadranCAD", url, js_api=api, width=1440, height=900, min_size=(1000, 640), maximized=not debug_port, background_color="#0B0D10")
+    window = webview.create_window("CADRUN", url, js_api=api, width=1440, height=900, min_size=(1000, 640), maximized=not debug_port, background_color="#0B0D10")
     window.events.closing += api.closing
     webview.start(private_mode=False, storage_path=str(data / "web"))
     # The window is gone. Leave at once: a slow shutdown would keep the port, and a quick restart would then

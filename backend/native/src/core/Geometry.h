@@ -2,7 +2,7 @@
 #include "core/Document.h"
 #include <TopoDS_Face.hxx>
 
-namespace kadrancad::geom {
+namespace cadrun::geom {
 
 TopoDS_Face makeFace(const Profile& p);
 TopoDS_Shape extrude(const Profile& p, double height);
@@ -15,4 +15,4 @@ double volume(const TopoDS_Shape& s);
 Profile rectangle(Point2 a, Point2 b);
 Profile circle(Point2 c, double r);
 
-}  // namespace kadrancad::geom
+}  // namespace cadrun::geom

@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-namespace kadrancad {
+namespace cadrun {
 
 struct Point2 { double x = 0, y = 0; };
 
@@ -45,4 +45,4 @@ private:
     int nextId_ = 1;
 };
 
-}  // namespace kadrancad
+}  // namespace cadrun

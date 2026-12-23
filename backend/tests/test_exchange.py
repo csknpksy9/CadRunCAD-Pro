@@ -16,7 +16,7 @@ import exchange  # noqa: E402
 import pdf_read  # noqa: E402
 
 DATA = os.path.join(os.path.dirname(__file__), "data")
-API = os.environ.get("KADRANCAD_URL", "http://localhost:8001").rstrip("/") + "/api"
+API = os.environ.get("CADRUN_URL", "http://localhost:8001").rstrip("/") + "/api"
 
 
 def shapes(flat):
@@ -82,7 +82,7 @@ def test_mesh_to_solid():
         exchange.solid_from_mesh(pos[9:])
 
 
-@pytest.mark.parametrize("fmt,head", [("obj", b"# KadranCAD"), ("ply", b"ply"), ("3mf", b"PK"), ("glb", b"glTF"), ("brep", b""), ("iges", b" ")])
+@pytest.mark.parametrize("fmt,head", [("obj", b"# CADRUN"), ("ply", b"ply"), ("3mf", b"PK"), ("glb", b"glTF"), ("brep", b""), ("iges", b" ")])
 def test_model_formats(fmt, head):
     r = requests.post(f"{API}/cad/export/{fmt}", json={"features": [{"id": "b", "type": "box", "name": "Kutu & <1>", "params": {"l": 10, "w": 10, "h": 10}}]}, timeout=60)
     assert r.status_code == 200 and r.content.startswith(head)

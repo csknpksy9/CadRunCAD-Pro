@@ -17,7 +17,7 @@ async function until(fn, what, ms = 60000) {
 
 async function start(...files) {
   const t0 = Date.now();
-  const proc = spawn(exe, files, { env: { ...process.env, KADRANCAD_DEBUG_PORT: "9222", KADRANCAD_TEST_SAVE_DIR: out }, stdio: "inherit" });
+  const proc = spawn(exe, files, { env: { ...process.env, CADRUN_DEBUG_PORT: "9222", CADRUN_TEST_SAVE_DIR: out }, stdio: "inherit" });
   const browser = await until(() => puppeteer.connect({ browserURL: "http://127.0.0.1:9222", defaultViewport: null }), "program window", 120000);
   const page = await until(async () => (await browser.pages()).find((p) => p.url().startsWith("http://127.0.0.1")), "program page");
   await page.waitForSelector("[data-testid=cmd-input]", { timeout: 60000 });
@@ -139,13 +139,13 @@ try {
   await sleep(1500);
   await page.screenshot({ path: path.join(out, "window.png") });
   // saved where the user says, then again in the same place, and closed without a question
-  const own = () => fs.readdirSync(out).find((f) => f.endsWith(".kadran"));
+  const own = () => fs.readdirSync(out).find((f) => f.endsWith(".cadrun"));
   await page.keyboard.down("Control"); await page.keyboard.press("s"); await page.keyboard.up("Control");
   const file = path.join(out, await until(async () => own(), "saved drawing")), size = fs.statSync(file).size;
   await until(async () => !(await page.$eval("[data-testid=doc-title]", (e) => e.textContent)).includes("*"), "no unsaved changes after saving");
   await cmd("2D", "LINE", "0,0", "77,77", "", "QSAVE");
   await until(async () => fs.statSync(file).size !== size, "saved again in the same file");
-  check(JSON.parse(fs.readFileSync(file, "utf8")).features.length > 0 && fs.readdirSync(out).filter((f) => f.endsWith(".kadran")).length === 1, "drawing saved, and saved again in its own place");
+  check(JSON.parse(fs.readFileSync(file, "utf8")).features.length > 0 && fs.readdirSync(out).filter((f) => f.endsWith(".cadrun")).length === 1, "drawing saved, and saved again in its own place");
   await stop(app);
   const fresh = async (what) => { await app.page.waitForSelector("[data-testid=start-modal]"); await sleep(2500); check(!(await text(app.page)).includes("Kutu1"), `${what}: the start screen, no old drawing`); };
   const leftover = () => app.page.$$eval("[data-testid=left-row]", (l) => l.length);

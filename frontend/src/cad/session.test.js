@@ -4,16 +4,16 @@ const line = { id: "a", type: "line", p1: [0, 0], p2: [10, 0], layer: "0", color
 const draw = (id) => commit((d) => ({ ...d, entities: [...d.entities, { ...line, id }] }));
 
 test("every tab remembers its own unsaved changes and its own file", () => {
-  resetDoc(newDoc(), { file: "C:\\a.kadran" });
+  resetDoc(newDoc(), { file: "C:\\a.cadrun" });
   const a = getState().activeTab;
   expect(tabDirty(a)).toBe(false);
   draw("a"); newTab();
   const b = getState().activeTab;
   expect([tabDirty(a), tabDirty(b), untouched(), getState().file]).toEqual([true, false, true, null]);
   switchTab(a);
-  expect([getState().dirty, getState().file]).toEqual([true, "C:\\a.kadran"]);
-  saved(a, getState().doc, { file: "C:\\b.kadran", name: "b" });
-  expect([getState().dirty, getState().file, getState().doc.name]).toEqual([false, "C:\\b.kadran", "b"]);
+  expect([getState().dirty, getState().file]).toEqual([true, "C:\\a.cadrun"]);
+  saved(a, getState().doc, { file: "C:\\b.cadrun", name: "b" });
+  expect([getState().dirty, getState().file, getState().doc.name]).toEqual([false, "C:\\b.cadrun", "b"]);
   undo();
   expect(getState().dirty).toBe(true);
   closeTab(b);
@@ -22,7 +22,7 @@ test("every tab remembers its own unsaved changes and its own file", () => {
 test("what is drawn while the file is written stays unsaved", () => {
   resetDoc(newDoc()); draw("a");
   const { doc, activeTab } = getState();
-  draw("b"); saved(activeTab, doc, { file: "x.kadran", name: "x" });
+  draw("b"); saved(activeTab, doc, { file: "x.cadrun", name: "x" });
   expect([getState().dirty, getState().doc.entities.length, getState().doc.name]).toEqual([true, 2, "x"]);
 });
 

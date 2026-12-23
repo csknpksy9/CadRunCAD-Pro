@@ -73,7 +73,7 @@ export const StartDialog = () => {
             </button>
           ))}
         </div>
-        <button data-testid="start-open" onClick={() => run("OPEN")} className={ROW}><Icon name="FolderOpen" size={18} className="text-[#00E5FF]" /><span><b className="font-semibold text-white">Dosya Aç...</b> <span className="text-[#8C97A7]">KadranCAD, DWG, DXF, STEP, SolidWorks, CATIA, NX, PDF</span></span></button>
+        <button data-testid="start-open" onClick={() => run("OPEN")} className={ROW}><Icon name="FolderOpen" size={18} className="text-[#00E5FF]" /><span><b className="font-semibold text-white">Dosya Aç...</b> <span className="text-[#8C97A7]">CADRUN, DWG, DXF, STEP, SolidWorks, CATIA, NX, PDF</span></span></button>
         {left.length > 0 && <div data-testid="start-left"><Title>Kaydedilmeden kalan çalışmalar</Title><div className="flex max-h-[170px] flex-col gap-1.5 overflow-y-auto">{left.map((r) => <Left key={r.key} r={r} />)}</div></div>}
         {recent.length > 0 && <div data-testid="start-recent"><Title>Son dosyalar</Title><div className="flex max-h-[190px] flex-col overflow-y-auto">
           {recent.map((r) => <button key={r.path} title={r.path} onClick={() => openRecent(r)} className="flex items-baseline gap-3 rounded px-2 py-1 text-left text-[12px] hover:bg-[#2B3240]"><span className="shrink-0 text-white">{r.name}</span><span className="min-w-0 flex-1 truncate text-[11px] text-[#8C97A7]">{r.folder}</span><span className="shrink-0 text-[11px] text-[#8C97A7]">{when(r.when)}</span></button>)}

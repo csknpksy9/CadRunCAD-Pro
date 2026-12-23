@@ -1,5 +1,5 @@
 {
-  "name": "kadrancad-native",
+  "name": "cadrun-native",
   "version-string": "0.1.0",
   "dependencies": [
     "qtbase",

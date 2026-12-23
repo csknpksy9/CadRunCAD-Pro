@@ -2,7 +2,7 @@
 #include "core/Document.h"
 #include <string>
 
-namespace kadrancad {
+namespace cadrun {
 
 struct CommandResult {
     bool ok = true;
@@ -20,4 +20,4 @@ private:
     Document& doc_;
 };
 
-}  // namespace kadrancad
+}  // namespace cadrun

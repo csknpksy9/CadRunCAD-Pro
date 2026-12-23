@@ -128,7 +128,7 @@ export function begin() {
   setState({ dialog: "start" });
   findLeft();
   subscribe(watch);
-  window.kadranClose = leave;
+  window.cadrunClose = leave;
   window.addEventListener("pywebviewready", watch);
   window.addEventListener("beforeunload", (e) => { if (!gone && getState().tabs.some((t) => tabDirty(t.id))) { e.preventDefault(); e.returnValue = ""; } });
 }
