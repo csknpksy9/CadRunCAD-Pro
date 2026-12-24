@@ -48,7 +48,7 @@ def test_areas_between_crossing_curves():
     assert vol([s, F("e", "extrude", sketch="s", h=1, areas=[g["p"] for g in got])]) == pytest.approx(200 * PI - lens, rel=1e-6)
     names = {f["f"] for f in one([s, F("e", "extrude", sketch="s", h=1, areas=[g["p"] for g in got])])["faces"]}
     assert names == {"e/start", "e/end", "e/s/a", "e/s/b"}
-    one([*block(), s, F("e", "extrude", sketch="s", h=1)], ["e"])
+    assert vol([s, F("e", "extrude", sketch="s", h=1)]) == pytest.approx(200 * PI - lens, rel=1e-6)  # none chosen: all of them
     one([*block(), s, F("e", "extrude", sketch="s", h=1, areas=[[500, 500]])], ["e"])
 
 

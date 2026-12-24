@@ -182,9 +182,6 @@ def laid(wire, names, way, r0, r1, fid):
 def wrapped(sk, face, r0, r1, fid):
     """Solids between two cylinders, bounded by the closed outlines of a sketch laid around them."""
     way, out = Around(sk, face), []
-    for closed, ch in features.chains(sk["curves"]):
-        if not closed:
-            raise ValueError("Sarılacak taslakta açık çizgi var; bütün çizgiler kapalı şekil oluşturmalı")
     def one(w):  # what lies inside one closed line
         return laid(w, [cid for _, cid in features.named_edges(w, sk["curves"], Frame((0, 0, 0), (0, 0, 1), (1, 0, 0)))], way, r0, r1, fid)
 

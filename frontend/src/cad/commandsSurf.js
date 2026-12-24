@@ -8,7 +8,7 @@ import { API } from "./io";
 import { addRow, confOf, applyRow } from "./configs";
 import { areasOf, extEntity, payload, toFrame } from "./solid";
 import { sketchOf } from "./spaces";
-import { choose, chooseSketch, closeSketch, curvesIn, freeName, number, oneBody, pick, pickAxis } from "./commandsSketch";
+import { choose, chooseSketch, closeSketch, curvesIn, freeName, number, oneBody, pick, pickAxis, shutGaps } from "./commandsSketch";
 
 const doc = () => getState().doc;
 const isSheet = (id) => { const b = getState().bodies.find((q) => q.id === id); return !!b && !b.solid; };
@@ -193,6 +193,7 @@ register("SHEETFORM", function* () {
   if (kind === "own") {
     shape = yield* chooseSketch("Kabartılacak kapalı şeklin taslağını seçin");
     if (!shape) return;
+    shutGaps(shape);
     if (!areasOf(sketchOf(doc(), shape).params.ents).length) return log("Bu taslakta kapalı şekil yok", "err");
   }
   const f = yield* pick(kind === "own" ? "Sacın, biçimin çıkacağı taraftaki düz yüzünü seçin" : "Takımın yerini sacın düz yüzünde tıklayın (o yana çıkar)", ["face"], { fresh: true });

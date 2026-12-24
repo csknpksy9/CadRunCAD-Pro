@@ -282,7 +282,12 @@ def loft(st, fid, p, op):
     if len(sks) < 2:
         raise ValueError("Loft için en az iki taslak gerekir")
     for sk in sks:
-        L = outlines(sk)
+        try:
+            L = outlines(sk)
+        except features.Tangled:
+            L = []
+        if len(L) != 1 and features.encloses(sk):
+            L = [(features.placed(o, sk["frame"]), True) for o, inner in features.loops(sk) for o in (o, *inner)]
         if len(L) != 1:
             raise ValueError("Loft taslaklarının her birinde tek bir kontur olmalı")
         W.append(L[0][0])

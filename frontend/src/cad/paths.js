@@ -160,8 +160,8 @@ export function pieceAt(e, p) {
 }
 
 const FACE_TYPES = new Set(["line", "polyline", "arc", "circle", "ellipse", "spline", "xline", "ray"]);
-// Smallest area enclosed around a point by lines that may run past each other: { loops, ids } with the islands in it, or null.
-export function faceAt(pt, ents) {
+// Lines that may run past each other, cut where they meet: the areas between them. a: below zero for the outline of what hangs together.
+function mesh(ents) {
   const items = [];
   for (const e of ents) if (FACE_TYPES.has(e.type)) for (const s of segs(e)) {
     if (s.t === "line" && dist(s.a, s.b) < 1e-9) continue;
@@ -174,6 +174,7 @@ export function faceAt(pt, ents) {
     const a = row[i], b = row[j];
     if (a.box[1] > b.box[3] + 1e-6 || b.box[1] > a.box[3] + 1e-6) continue;
     for (const p of segInter(a.s, b.s)) { a.cuts.push(segT(a.s, p)); b.cuts.push(segT(b.s, p)); }
+    if (a.s.t === "line" && b.s.t === "line") for (const [s, o] of [[a, b], [b, a]]) for (const p of [o.s.a, o.s.b]) { const t = segT(s.s, p); if (t > 0 && t < 1 && dist(pointAt(s.s, t), p) < 1e-6) s.cuts.push(t); } // one along the other
   }
   const nodes = [], grid = new Map(), G = 1e-4;
   const nodeOf = (p) => {
@@ -223,6 +224,15 @@ export function faceAt(pt, ents) {
     }
     faces.push({ pts, ids: [...ids], a: polyArea(pts), nodes: own });
   });
+  return { faces, half, nodes };
+}
+// Outlines around everything that crossing, overlapping or overlong lines enclose: [[point]]
+export const rimsOf = (ents) => (mesh(ents)?.faces || []).filter((f) => f.a < -1e-9).map((f) => Object.assign([...f.pts, f.pts[0]].reverse(), { ids: f.ids }));
+// Smallest area enclosed around a point: { loops, ids } with the islands in it, or null.
+export function faceAt(pt, ents) {
+  const M = mesh(ents);
+  if (!M) return null;
+  const { faces, half, nodes } = M;
   const face = faces.filter((f) => f.a > 1e-9 && pointInPoly(pt, f.pts)).sort((a, b) => a.a - b.a)[0];
   if (!face) return null;
   const own = new Set(face.nodes), part = nodes.map((_, i) => i), root = (i) => { while (part[i] !== i) i = part[i] = part[part[i]]; return i; };
@@ -233,4 +243,27 @@ export function faceAt(pt, ents) {
   // every loop starts at its lowest left corner, so that the same area always gives the same loop
   const loop = (l) => { const k = l.reduce((b, p, i) => (p[0] < l[b][0] - 1e-7 || (Math.abs(p[0] - l[b][0]) < 1e-7 && p[1] < l[b][1]) ? i : b), 0); return [...l.slice(k), ...l.slice(0, k), l[k]]; };
   return { loops: [face, ...holes].map((f) => loop(f.pts)), ids: [...new Set([face, ...holes].flatMap((f) => f.ids))] };
+}
+
+
+// ---------- ends that nearly meet ----------
+const endsOf = (e) => (e.type === "line" ? [["p1", e.p1], ["p2", e.p2]] : e.type === "polyline" && !isClosed(e) ? [[0, e.pts[0]], [e.pts.length - 1, e.pts[e.pts.length - 1]]] : ["arc", "spline", "ellipse"].includes(e.type) && !isClosed(e) ? ((P) => [["a", P[0]], ["b", P[P.length - 1]]])(samplePts(e)) : []);
+const bends = (e, k) => e.type === "polyline" && e.bulges?.[k === 0 ? 0 : k - 1];
+const moved = (e, k, p) => (e.type === "line" ? { ...e, [k]: p } : { ...e, pts: e.pts.map((q, i) => (i === k ? p : q)) });
+// Free ends closer than a hundredth of the whole are brought together. Lines meet where they point to, curves stay as they are.
+// { ents, gap: the widest one, pairs: [[id, end], [id, end]] }
+export function closeGaps(ents) {
+  const E = ents.flatMap((e) => endsOf(e).map(([k, p]) => ({ e, k, p, soft: (e.type === "line" || e.type === "polyline") && !bends(e, k) }))), b = bbox(E.map((x) => x.p)), far = E.length ? Math.hypot(b[2] - b[0], b[3] - b[1]) / 100 : 0;
+  const free = E.filter((x) => !E.some((y) => y !== x && dist(x.p, y.p) < 1e-4)), next = (x) => free.filter((y) => y.e !== x.e || y.k !== x.k).reduce((m, y) => (!m || dist(x.p, y.p) < dist(x.p, m.p) ? y : m), null);
+  const by = new Map(ents.map((e) => [e.id, e])), pairs = [];
+  let gap = 0;
+  for (const x of free) {
+    const y = next(x), d = y ? dist(x.p, y.p) : Infinity;
+    if (d > far || next(y) !== x || pairs.some((q) => q.includes(x)) || !(x.soft || y.soft)) continue;
+    let at = x.soft ? (y.soft ? mul(add(x.p, y.p), 0.5) : y.p) : x.p;
+    if (x.soft && y.soft && x.e.type === "line" && y.e.type === "line") { const [m] = segInter({ t: "line", a: x.e.p1, b: x.e.p2 }, { t: "line", a: y.e.p1, b: y.e.p2 }, true, true); if (m && Math.max(dist(m, x.p), dist(m, y.p)) < 2 * d) at = m; }
+    for (const q of [x, y]) if (q.soft) by.set(q.e.id, moved(by.get(q.e.id), q.k, at));
+    pairs.push([x, y]); gap = Math.max(gap, d);
+  }
+  return { ents: pairs.length ? ents.map((e) => by.get(e.id)) : ents, gap, pairs: pairs.map((q) => q.map((x) => [x.e.id, x.k])) };
 }
