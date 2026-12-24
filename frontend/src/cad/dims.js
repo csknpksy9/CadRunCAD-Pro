@@ -56,6 +56,11 @@ export function label(e, sym, drawn, unit = "", dec = e.prec ?? gctx.prec) {
   return { runs, w, h: tol?.t === "lim" ? 2.4 : dev ? 1.3 : 1, boxed: tol?.t === "ted", s };
 }
 
+// What a chamfer dimension says: its size and the angle to the direction it is measured in
+export function chamferText(e) {
+  const u = linearDir(e), v = sub(e.p2, e.p1), a = deg(Math.atan2(Math.abs(u[0] * v[1] - u[1] * v[0]), Math.abs(dot(u, v))));
+  return `<>×${num(a, 1, e.dsep || gctx.dec)}°`;
+}
 export function linearDir(e) {
   if (e.kind === "aligned") return norm(sub(e.p2, e.p1));
   if (typeof e.rotated === "number") return [Math.cos(e.rotated), Math.sin(e.rotated)];
@@ -117,7 +122,7 @@ export function dimGeom(ent) {
     // extension lines are square to the dimension line, or lie at the angle e.obl
     const slant = e.obl != null && Math.abs(Math.sin(e.obl - Math.atan2(dir[1], dir[0]))) > 0.05 ? off / dot([Math.cos(e.obl), Math.sin(e.obl)], n) : null;
     const d1 = slant == null ? add(e.p1, mul(n, off)) : polar(e.p1, slant, e.obl), d2 = add(d1, mul(dir, dot(sub(e.p2, e.p1), dir))), value = dist(d1, d2);
-    const L = label(e, "", value), w = L.w * T, u = value > EPS ? norm(sub(d2, d1)) : dir, tight = value < 2.6 * A;
+    const L = label(e.ch && !e.text ? { ...e, text: chamferText(e) } : e, "", value), w = L.w * T, u = value > EPS ? norm(sub(d2, d1)) : dir, tight = value < 2.6 * A;
     const ext = (p, d) => { const v = sub(d, p), l = len(v); if (l < EPS) return; const k = mul(v, 1 / l); out.lines.push([add(p, mul(k, Math.min(e.exo ?? T * 0.25, l))), add(d, mul(k, e.exe ?? T * 0.8))]); };
     ext(e.p1, d1); ext(e.p2, d2);
     const rot = readable(Math.atan2(u[1], u[0])), ur = [Math.cos(rot), Math.sin(rot)], fwd = dot(u, ur) > 0, end = fwd ? d2 : d1, start = fwd ? d1 : d2;

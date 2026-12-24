@@ -309,7 +309,7 @@ class Writer:
             o["dimdec"] = own["prec"]
         if e.get("vs"):
             o["dimlfac"] = 1 / e["vs"]
-        text = own.get("text") or "<>"
+        text = own.get("text") or e.get("lab") or "<>"
         shown = [g["text"] for g in e["geo"] if g["type"] == "text"]
         tol = own.get("tol") or {}
         if own.get("pre") or own.get("suf") or tol:

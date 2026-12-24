@@ -1,6 +1,7 @@
 // Changes geometry so that a dimension gets a new value. The shape keeps what it visibly has: horizontal and vertical
 // sides, right angles, parallels, tangent arcs and joined ends. Whatever may stay in place does, and radii and other
 // dimensions hold as long as the shape allows it. Found as a least squares solution over the points of the shape.
+import { chamferTo } from "./quickdim";
 import { dist, sub, add, mul, dot, cross, norm, perp, len, polar, ang, mid, span, rad, bbox, samplePts, polySegs, bulgeOf, snapPoints, transform, mTranslate, mScale, pointInPoly, isClosed, expandInsert, TAU } from "./geom";
 import { findRefs, crossing, squareTo } from "./assoc";
 import { dimGeom, linearDir } from "./dims";
@@ -293,6 +294,12 @@ export const tidy = (e) => { const f = (v) => (typeof v === "number" ? round(v) 
 // What is measured from an axis or another guide line moves; the guide line stays, whichever point was picked first.
 export function drive(d, shown, ents, locked) {
   const guide = (p) => p && ents.some((e) => (e.layer === "Konstrüksiyon" || e.layer === "Eksen") && e.type === "line" && (near(e.p1, p, 1e-5) || near(e.p2, p, 1e-5) || within(p, e.p1, e.p2, 1e-5)));
+  if (d.ch) {
+    const got = shown > 0 && !ents.some((e) => e.view && e.id === d.ref?.p1?.[0]) && chamferTo(d, (shown * (d.vs || 1)) / measured(d), ents);
+    if (got?.map && [...got.map.keys()].some((id) => ents.find((e) => e.id === id).view)) return { error: "Bu ölçü 3B modeli gösteriyor. Boyutu modelde değiştirin, görünüş kendiliğinden yenilenir" };
+    if (got?.map && locked && [...got.map.keys()].some((id) => locked(ents.find((e) => e.id === id)))) return { error: "Şekil kilitli bir katmanda" };
+    if (got) return got;
+  }
   if (d.kind === "angular" || d.r != null || d.box || !d.p1 || !d.p2 || d.ref?.n || !guide(d.p2) || guide(d.p1)) return driveFrom(d, shown, ents, locked);
   const turn = (q) => ({ ...q, p1: q.p2, p2: q.p1, ...(q.ref ? { ref: { ...q.ref, p1: q.ref.p2, p2: q.ref.p1 } } : {}) }), tidyRef = (q) => (q.ref ? { ...q, ref: Object.fromEntries(Object.entries(q.ref).filter(([, v]) => v)) } : q);
   const r = driveFrom(tidyRef(turn(d)), shown, ents, locked);

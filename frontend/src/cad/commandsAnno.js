@@ -7,6 +7,7 @@ import { getState, setState, setEntities, log } from "./store";
 import { uid, add, sub, mul, dist, ang, polar, norm, perp, dot, fmt, deg, rad, segInter, dimGeom, entBox, span, gctx } from "./geom";
 import { openValue } from "./commandsValue";
 import { pairDim } from "./pairdim";
+import { chamferDim, chamferNear, quickDims } from "./quickdim";
 
 const doc = () => getState().doc;
 const byId = (id) => entById(doc().entities, id);
@@ -73,21 +74,30 @@ register("DIMJOGGED", function* () {
 register("QDIM", function* () {
   const ids = yield* sel("Ölçülendirilecek geometriyi seçin");
   if (!ids) return;
-  const pts = [];
-  ids.map(byId).forEach((e) => {
-    if (e.type === "line") pts.push(e.p1, e.p2);
-    else if (e.pts) pts.push(...e.pts);
-    else if (e.c) pts.push(e.c);
-  });
+  const E = ids.map(byId).filter(Boolean);
   const o = yield { kind: "point", msg: "Ölçü yönü [Yatay (H) / Dikey (V)] <H>", options: opts("H:Yatay V:Dikey") };
   const vert = o.type === "keyword" && o.key === "V";
-  const k = vert ? 1 : 0, uniq = [...new Map(pts.map((p) => [Math.round(p[k] * 1e4), p])).values()].sort((a, b) => a[k] - b[k]);
-  if (uniq.length < 2) return log("Yeterli nokta yok", "err");
-  const b = entBox({ type: "polyline", pts: uniq });
-  const make = (c) => uniq.slice(1).map((p, i) => mkDim({ kind: "linear", rotated: vert ? "v" : "h", p1: uniq[i], p2: p, off: c }));
+  // round faces of the model make the sizes across an axis diameters
+  const faces = getState().bodies.flatMap((x) => x.faces || []).filter((f) => f.t === "cylinder").map((f) => 2 * f.r), round = (v) => faces.some((d) => Math.abs(d - v) < 1e-2);
+  const there = doc().entities.filter((e) => e.type === "dim"), make = (c) => quickDims(E, vert, c, { mk: mkDim, gap: th() * 3 * gctx.anno, there, round });
+  if (!make([0, 0]).length) return log("Yeterli nokta yok", "err");
   const off = yield* pt("Ölçü çizgisi konumu", { preview: make });
-  if (off) { addEnts(...make(off)); log(`${uniq.length - 1} sürekli ölçü oluşturuldu (${fmt(b[2] - b[0], 2)} × ${fmt(b[3] - b[1], 2)})`, "result"); }
+  if (!off) return;
+  const D = make(off);
+  addEnts(...D);
+  log(`${D.length} ${D[0].pre ? "çap ölçüsü" : "sürekli ölçü"} oluşturuldu. Pah ve kavisler atlandı; pah için DIMCHAMFER`, "result");
 }, { alias: ["HIZLIOLCU"] });
+
+register("DIMCHAMFER", function* () {
+  for (;;) {
+    const r = yield { kind: "entity", msg: "Pahın eğik kenarını seçin (Enter = bitir)" };
+    if (r.type !== "entity") return;
+    const src = byId(r.id), at = r.p && chamferNear(r.p, src.view ? doc().entities.filter((x) => x.view === src.view) : doc().entities, 4 * gctx.anno);
+    if (!at) { log("Burada pah yok: iki kenarın arasındaki kısa eğik çizgiye tıklayın", "err"); continue; }
+    const make = (c) => mkDim(chamferDim(at, c)), off = yield* pt("Ölçü konumu", { preview: (c) => [make(c)] });
+    if (off) { addEnts(make(off)); if (!src.view) askValue(); }
+  }
+}, { alias: ["PAHOLCU", "CHAMFERDIM"] });
 
 register("DIMSPACE", function* () {
   const r = yield { kind: "entity", msg: "Taban ölçüyü seçin" };
