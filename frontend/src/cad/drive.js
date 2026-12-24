@@ -290,7 +290,17 @@ const round = (v) => { const r = Math.round(v * 1e9) / 1e9, q = Math.round(v * 1
 export const tidy = (e) => { const f = (v) => (typeof v === "number" ? round(v) : Array.isArray(v) ? v.map(f) : v), n = { ...e }; for (const k of ["p1", "p2", "pts", "c", "r", "rx", "ry", "p"]) if (n[k] != null) n[k] = f(n[k]); return n; };
 
 // The objects changed so that dimension d measures `shown`, as { map } from id to the new object, or { error }.
-export function drive(d, shown, ents, locked = () => false) {
+// What is measured from an axis or another guide line moves; the guide line stays, whichever point was picked first.
+export function drive(d, shown, ents, locked) {
+  const guide = (p) => p && ents.some((e) => (e.layer === "Konstrüksiyon" || e.layer === "Eksen") && e.type === "line" && (near(e.p1, p, 1e-5) || near(e.p2, p, 1e-5) || within(p, e.p1, e.p2, 1e-5)));
+  if (d.kind === "angular" || d.r != null || d.box || !d.p1 || !d.p2 || d.ref?.n || !guide(d.p2) || guide(d.p1)) return driveFrom(d, shown, ents, locked);
+  const turn = (q) => ({ ...q, p1: q.p2, p2: q.p1, ...(q.ref ? { ref: { ...q.ref, p1: q.ref.p2, p2: q.ref.p1 } } : {}) }), tidyRef = (q) => (q.ref ? { ...q, ref: Object.fromEntries(Object.entries(q.ref).filter(([, v]) => v)) } : q);
+  const r = driveFrom(tidyRef(turn(d)), shown, ents, locked);
+  if (r.dim) r.dim = tidyRef(turn(r.dim));
+  if (r.map?.has(d.id)) r.map.set(d.id, tidyRef(turn(r.map.get(d.id))));
+  return r;
+}
+function driveFrom(d, shown, ents, locked = () => false) {
   const angular = d.kind === "angular", value = angular ? shown : (shown * (d.vs || 1)) / (d.lfac || 1), was = measured(d);
   if (!(value > 0) || (angular && value >= 360)) return { error: "Ölçü değeri sıfırdan büyük olmalı" };
   if (Math.abs(value - was) < 1e-9) return { map: new Map() };
