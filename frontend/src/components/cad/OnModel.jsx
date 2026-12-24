@@ -5,6 +5,8 @@ import { fits, run } from "@/cad/engine";
 import { editFeature, editItems, editLines, endEdit, pullOf, sketchesOf } from "@/cad/editmodel";
 import { openSketch } from "@/cad/commandsSketch";
 import { isComponent } from "@/cad/parts";
+import { entsOf, readShaft, shaftOf, shaftProblems } from "@/cad/shaftedit";
+import { setLen } from "@/cad/commandsMach";
 import { Icon } from "./Icon";
 
 // Calls f before every picture, with the way from a point of the model to pixels from above left
@@ -39,6 +41,27 @@ const Size = ({ q, set, open, onOpen }) => {
   );
 };
 
+// What the other steps of a shaft do when one length changes
+const ShaftLength = ({ doc, e }) => {
+  const sh = readShaft(e, entsOf(doc, e.roles.prof)), warn = shaftProblems(doc, e), fix = !!e.len?.fix, box = "rounded border border-[#2F3746] bg-[#0F1217] px-1.5 py-0.5 text-[12px] text-white outline-none focus:border-[#0A84FF]";
+  if (!sh) return null;
+  return (
+    <div className="flex flex-col gap-1.5">
+      {sh.S.length > 1 && <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <label className="flex items-center gap-1.5">Kademe boyu değişince
+          <select data-testid="shaft-fix" value={fix ? 1 : 0} onChange={(q) => setLen(e.id, { fix: +q.target.value })} className={box}>
+            <option value={0}>toplam boy değişsin</option><option value={1}>toplam boy sabit kalsın</option>
+          </select></label>
+        <label className="flex items-center gap-1.5" title="Toplam boy sabitken veya toplam boyu değiştirdiğinizde uzayıp kısalacak kademe">Farkı alan kademe
+          <select data-testid="shaft-give" value={sh.S[e.len?.give] ? e.len.give : ""} onChange={(q) => setLen(e.id, { give: q.target.value === "" ? null : +q.target.value })} className={box}>
+            <option value="">en uzun olan</option>{sh.S.map((s, i) => <option key={i} value={i}>{`${i + 1}. kademe (Ø${+(2 * s.r).toFixed(3)} × ${+(s.x1 - s.x0).toFixed(3)})`.replaceAll(".", ",").replace(",", ".")}</option>)}
+          </select></label>
+      </div>}
+      {warn.map((t) => <p key={t} data-testid="shaft-warn" className="max-w-[640px] rounded bg-[#33290F] px-2 py-1 text-[11px] text-[#FFD27A]">{t}</p>)}
+    </div>
+  );
+};
+
 const Edit3D = ({ id, light }) => {
   const doc = useStore((s) => s.doc), frames = useStore((s) => s.frames), bodies = useStore((s) => s.bodies), [open, setOpen] = useState(null), boxes = useRef(new Map()), svg = useRef(null);
   const f = doc.features.find((x) => x.id === id), { items, lines } = useMemo(() => ({ items: editItems(getState(), id), lines: editLines(getState(), id) }), [doc, frames, bodies, id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -50,15 +73,16 @@ const Edit3D = ({ id, light }) => {
     for (const q of items) { const el = boxes.current.get(q.key); if (!el) continue; const [x, y] = at(q.at); el.style.transform = `translate(${x.toFixed(1)}px, ${(y + q.row * 24).toFixed(1)}px)`; el.style.visibility = "visible"; }
   });
   if (!f) return null;
-  const sk = sketchesOf(f, doc.features)[0];
+  const sk = sketchesOf(f, doc.features)[0], mill = shaftOf(doc, f.id);
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" data-testid="edit3d">
       <svg ref={svg} className="absolute inset-0 h-full w-full"><path fill="none" stroke="#00E5FF" strokeWidth="2" /><path fill="none" stroke="#FFB300" strokeWidth="1" /></svg>
       {items.map((q) => <Size key={q.key} q={q} open={open === q.key} onOpen={setOpen} set={(el) => (el ? boxes.current.set(q.key, el) : boxes.current.delete(q.key))} />)}
-      {!light && <div className="pointer-events-auto absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-2 rounded border border-[#2F3746] bg-[#1B1F28]/95 px-3 py-1.5 text-[12px] text-[#C9D1D9] shadow-lg">
-        <span><b className="text-white">{f.name}</b> düzenleniyor. Bir ölçüye tıklayın.</span>
+      {!light && <div className="pointer-events-auto absolute left-1/2 top-3 z-20 flex w-max max-w-[92%] -translate-x-1/2 flex-col gap-2 rounded border border-[#2F3746] bg-[#1B1F28]/95 px-3 py-1.5 text-[12px] text-[#C9D1D9] shadow-lg">
+        <div className="flex items-center gap-2"><span><b className="text-white">{f.name}</b> düzenleniyor. Bir ölçüye tıklayın.</span>
         {sk && <button data-testid="edit3d-sketch" onClick={() => openSketch(sk)} className="rounded border border-[#5AB0FF]/50 px-2 py-0.5 text-[#5AB0FF] hover:bg-[#5AB0FF]/15">Taslağı aç</button>}
-        <button data-testid="edit3d-done" onClick={endEdit} className="rounded bg-[#0A84FF] px-2 py-0.5 text-white hover:bg-[#2B95FF]">Bitti</button>
+        <button data-testid="edit3d-done" onClick={endEdit} className="rounded bg-[#0A84FF] px-2 py-0.5 text-white hover:bg-[#2B95FF]">Bitti</button></div>
+        {mill && <ShaftLength doc={doc} e={mill} />}
       </div>}
     </div>
   );

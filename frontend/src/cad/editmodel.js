@@ -1,5 +1,5 @@
 // The sizes of a feature written on the model: those of its sketches and its own values, each changed in place.
-import { getState, setState, setFeatures, log, within } from "./store";
+import { getState, setState, setFeatures, commit, log, within } from "./store";
 import { SOLID, isSolid, screwed } from "./featuredefs";
 import { paramsOf } from "./commands3d";
 import { evalFormula, fromFrame, isFormula, isGuide, namesOf, needs, readValue, sketchLines } from "./solid";
@@ -8,6 +8,9 @@ import { dimGeom, num } from "./dims";
 import { sizesOf } from "./drive";
 import { applyValue, parText, shownValue } from "./commandsValue";
 import { samplePts } from "./geom";
+import { calc } from "./calc";
+import { isPar } from "./constrain";
+import { entsOf, readShaft, resize, shaftOf } from "./shaftedit";
 
 const SIGN = { diameter: "Ø", radius: "R", jogged: "R" };
 const HELD = new Set(["linear", "aligned", "radius", "diameter", "angular", "arclen", "jogged"]);
@@ -32,6 +35,21 @@ export function sketchSizes(ents) {
   return out;
 }
 
+// A shaft of the machine elements is told by its steps: their lengths, their diameters, and the whole length
+function shaftItems(s, sk, up) {
+  const e = shaftOf(s.doc, sk), ents = e && entsOf(s.doc, sk), sh = ents && !ents.some(isPar) && readShaft(e, ents);
+  if (!sh) return null;
+  const set = (where) => (raw) => {
+    const v = calc(String(raw).replace(/^=/, "").replace(/[Ø]/g, "").trim());
+    if (v == null) return "Bir sayı yazın";
+    return within({ kind: "sketch", id: sk }, () => { const r = resize(getState().doc, sk, where, v), no = r ? r.error || commit(() => r.doc) : "Mil kesiti elle değiştirilmiş; taslağı açıp düzenleyin"; if (!no) log(`${where === "total" ? "Toplam boy" : `${where[1] + 1}. kademe ${where[0] === "L" ? "boyu" : "çapı"}`} ${num(v, 4)} mm`, "result"); return no; });
+  };
+  const top = Math.max(...sh.S.map((q) => q.r)), gap = top * 0.35, item = (key, name, sign, v, p, lines, where) => ({ key: `${sk}/${key}`, name, text: `${sign}${num(v, 4)}`, start: num(v, 4), at: up(p), row: 0, lines: lines.map((l) => l.map(up)), set: set(where) });
+  const bar = (x0, x1, y) => [[[x0, y], [x1, y]], [[x0, y - gap / 4], [x0, y + gap / 4]], [[x1, y - gap / 4], [x1, y + gap / 4]]], hi = sh.y + top + gap, all = sh.y + top + 2.6 * gap;
+  return [...sh.S.map((q, i) => item(`L${i}`, null, "", q.x1 - q.x0, [(q.x0 + q.x1) / 2, hi], bar(q.x0, q.x1, hi), ["L", i])), ...sh.S.map((q, i) => item(`d${i}`, null, "Ø", 2 * q.r, [(q.x0 + q.x1) / 2, sh.y - q.r], [], ["d", i])),
+    ...(sh.S.length > 1 ? [item("all", "Toplam", "", sh.x1 - sh.x0, [(sh.x0 + sh.x1) / 2, all], bar(sh.x0, sh.x1, all), "total")] : [])];
+}
+
 const valueText = (raw, names, unit) => { const v = evalFormula(raw, names); return `${v == null ? "?" : num(+v, 4)}${unit}${isFormula(raw) ? " ƒ" : ""}`; };
 // What is written on the model for a feature: { key, text, start, at, lines, row, set(text) → error or null }
 export function editItems(s, id) {
@@ -41,7 +59,8 @@ export function editItems(s, id) {
   for (const sk of own) {
     const fr = s.frames[sk];
     if (!fr) continue;
-    const up = (p) => fromFrame(fr, p[0], p[1]);
+    const up = (p) => fromFrame(fr, p[0], p[1]), steps = shaftItems(s, sk, up);
+    if (steps) { out.push(...steps); continue; }
     for (const [i, d] of sketchSizes(sketchOf(s.doc, sk).params.ents).entries()) {
       const g = dimGeom(d), v = shownValue(d);
       out.push({ key: `${sk}/${d.id || i}`, text: `${SIGN[d.kind] || ""}${num(v, 4)}${d.kind === "angular" ? "°" : ""}${d.par && isNaN(+d.par.expr) ? " ƒ" : ""}`, start: d.par ? parText(d) : num(v, 4), at: up(g.text.p), row: 0,

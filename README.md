@@ -78,6 +78,7 @@ Sınırlar: hesap doğrusaldır; plastik şekil değiştirme, büyük yer deği�
 "Makine Elemanları" sekmesinde 18 hesap vardır: mil, kama, rulman, segman, ISO geçme, sıkı geçme, cıvata bağlantısı, cıvata grubu, köşe kaynağı, dişli çifti, kayış, zincir, hareket vidası, basma, çekme ve burulma yayı, burkulma, bileşik gerilme. Değerleri yazdıkça sonuç, denetimler, hesap adımları ve kaynak görünür; hesaplar çizimle birlikte saklanır, rapor olarak kaydedilir.
 
 - Mil, kama, rulman, cıvata, dişli (gerçek evolvent dişli, helis dahil) ve yaylar tek düğmeyle 3B model olur. Hesap değişince "Modeli güncelle" aynı özellikleri yeniler, üzerlerine eklediğiniz işlemler kalır.
+- Mil modelde çift tıklanınca kademe boyları, çapları ve toplam boyu üzerinde yazar ve oradan değişir. Bir kademenin boyu değişince toplam boyun değişmesi ya da sabit kalması ve farkı alan kademe seçilir. Kama yuvaları, aynı eksendeki rulmanlar ve hesaptaki yatak ve yük yerleri birlikte kayar; kademesine sığmayan yuva ve kendisiyle kesişen kesit bildirilir.
 - Mil kademelerine yazılan geçmeler (k6, h6) modele 3B tolerans olarak yazılır; CAM sekmesindeki Toleranslı Plan bunları okur. Tornada her çap kendi toleransının ortasına işlenir: Ø30 k6 için Ø30,0085, Ø35 h6 için Ø34,992. "Toleransları Çizime Aktar" aynı toleransları teknik resimdeki çap ölçülerine yazar.
 - Mil hesabı, çözülmüş statik analizle yan yana gösterilir.
 

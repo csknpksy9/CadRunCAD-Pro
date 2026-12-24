@@ -9,6 +9,7 @@ import { findRefs } from "./assoc";
 import { regular } from "./regular";
 import { isPar, driveTied, freshName, baseName, nameOk, sketchPars, swapName, usedNames, valuesOf } from "./constrain";
 import { rewrite } from "./solid";
+import { resize } from "./shaftedit";
 import { calc } from "./calc";
 import { add, mul } from "./geom";
 import { doc, ent, setSettings, yes } from "./ask";
@@ -55,7 +56,10 @@ export function applyValue(d, raw) {
   if (d.id && getState().doc.entities.find((e) => e.id === d.id)?.par) return setPar(d, raw);
   const v = calc(String(raw).replace(/^=/, "").replace(/[Ø°R]/gi, "").trim());
   if (v == null) { log(`"${raw}" bir sayı değil`, "err"); return "Bir sayı yazın"; }
-  const { doc: drawn } = getState(), now = d.id ? drawn.entities.find((e) => e.id === d.id) || d : d, was = shownValue(now), cur = { ...drawn, entities: together(drawn.entities, now, v) };
+  const { doc: drawn } = getState(), now = d.id ? drawn.entities.find((e) => e.id === d.id) || d : d, was = shownValue(now);
+  const mill = drawn.space?.kind === "sketch" && !(now.text && !now.text.includes("<>")) && resize(drawn, drawn.space.id, now, v);
+  if (mill) { const no = mill.error || commit(() => mill.doc); if (no) { if (mill.error) log(no, "err"); return no; } log(`Ölçü ${num(was, 4)} → ${num(v, 4)}`, "result"); return null; }
+  const cur = { ...drawn, entities: together(drawn.entities, now, v) };
   const r = driveTied(now, v, cur.entities, cur, (e) => layerOf(cur, e.layer).locked);
   if (r.error) { log(r.error, "err"); return r.error; }
   // a fixed text would hide the new value
