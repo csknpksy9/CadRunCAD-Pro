@@ -1,12 +1,14 @@
 // Drawing views of the 3D model: base views, sections, details and their update.
 import axios from "axios";
 import { register } from "./engine";
-import { getState, setState, setEntities, log, commit, goSpace, subscribe } from "./store";
+import { getState, setState, setEntities, log, commit, goSpace, setSheet, subscribe } from "./store";
 import { uid, add, sub, mul, dist, dot, norm, perp, gctx } from "./geom";
 import { API } from "./io";
 import { scaleLabel } from "./sheet";
-import { enter, layoutsOf, outOfSpace } from "./spaces";
+import { enter, layoutSheet, layoutsOf, outOfSpace } from "./spaces";
+import { fieldsOf } from "./titleblock";
 import { payload } from "./solid";
+import { facts, followed } from "./modeldata";
 import { VIEW_NAMES, detailEntities, hasViews, renewViews, sectionFrame, viewDirs, viewEntities, viewNear, viewSym } from "./views";
 
 const doc = () => getState().doc;
@@ -131,10 +133,21 @@ register("VIEWUPDATE", () => {
   renew().then((n) => (n ? log(`${n} görünüş güncellendi`, "result") : log("Güncellenecek görünüş yok", "warn"))).catch((e) => log(`Görünüşler güncellenemedi: ${e.message}`, "err"));
 }, { alias: ["GORUNUSGUNCELLE"] });
 
+// What the title block took from the model (material, mass, size) follows it
+function follow(id, tell) {
+  const { doc: d, bodies, building } = getState(), l = layoutsOf(d).find((x) => x.id === id);
+  if (building || !l || d.space?.id !== id || !hasViews(d.entities) || !bodies.some((b) => b.solid)) return;
+  const patch = followed({ ...d.sheet, ...l.sheet }, facts(d, bodies));
+  if (!patch) return;
+  setSheet(patch);
+  const L = fieldsOf(layoutSheet(getState().doc)).filter(([k]) => patch[k]).map(([k, n]) => `${n}: ${patch[k]}`);
+  if (tell && L.length) log(`Antete modelden yazıldı: ${L.join(", ")}`, "result");
+}
 // A sheet that is opened after the model changed takes its views anew by itself
-let seen = null;
+let seen = null, built = null;
 subscribe(() => {
-  const d = doc(), id = d.space?.kind === "layout" ? d.space.id : null;
+  const d = doc(), id = d.space?.kind === "layout" ? d.space.id : null, { bodies } = getState();
+  if (id && (id !== seen || bodies !== built)) { built = bodies; setTimeout(() => follow(id, true), 400); }
   if (id === seen) return;
   seen = id;
   if (!id || !hasViews(d.entities)) return;

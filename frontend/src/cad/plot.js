@@ -10,6 +10,7 @@ import { sheetGeom, placement, drawSheetFurniture, scaleLabel, visibleEnts as vi
 import { layoutsOf, layoutEnts, layoutSheet, activeLayout, pack } from "./spaces";
 import { PdfContext } from "./pdfctx";
 import { FONT, CAP } from "./font";
+import { loaded } from "./pictures";
 
 function extents(doc) {
   const pts = visible(doc).flatMap((e) => { const b = entBox(e); return [[b[0], b[1]], [b[2], b[3]]]; }).filter((p) => isFinite(p[0]) && Math.abs(p[0]) < 1e7);
@@ -74,6 +75,7 @@ export async function plotPages(pages, name) {
   const more = {};
   for (const f of new Set(pages.flatMap((p) => fontsOf(p[2])))) more[f] = await fontData(f);
   await picturesReady(pages.flatMap((p) => [p[2].entities, ...(p[2].layouts || []).map((l) => l.entities || []), ...Object.values(p[2].blocks || {}).map((b) => b.entities)].flat()));
+  await loaded(pages.map((p) => p[0].logo?.src));
   const pdf = await sheetPDF(pages[0][2], { ...pages[0][0], title: name }, await fontData(), pages.map(([s, ...r], i) => [i ? s : { ...s }, ...r]), more);
   if ((await download(pdf.output("blob"), `${name.replace(/\s+/g, "_")}.pdf`)) === false) return;
   log(`${pages.length} pafta tek PDF'e yazıldı`, "result");
@@ -84,6 +86,8 @@ export async function plot(format = "PDF", all = false) {
   const name = `${(doc.name || "cizim").replace(/\s+/g, "_")}_${all ? "tum-paftalar" : sheet.paper}`;
   try {
     const used = fontsOf(doc), more = {};
+    await picturesReady([...doc.entities, ...(doc.model || []), ...(doc.layouts || []).flatMap((l) => l.entities || [])]);
+    await loaded([sheet, ...(pages || []).map((p) => p[0])].map((s) => s.logo?.src));
     for (const f of used) { if (format === "PNG") await document.fonts.load(`10px "${f}"`); else more[f] = await fontData(f); }
     if (format === "PNG") {
       const dpmm = W * H > 3e5 ? 8 : 12, c = document.createElement("canvas"); // about 200 or 300 dpi

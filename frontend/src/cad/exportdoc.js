@@ -35,6 +35,7 @@ class Recorder {
   translate(x, y) { const m = this.m; this.m = [m[0], m[1], m[2], m[3], m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]; }
   rotate(a) { const m = this.m, c = Math.cos(a), s = Math.sin(a); this.m = [m[0] * c + m[2] * s, m[1] * c + m[3] * s, m[2] * c - m[0] * s, m[3] * c - m[1] * s, m[4], m[5]]; }
   P(x, y) { const m = this.m; return [m[0] * x + m[2] * y + m[4], this.H - (m[1] * x + m[3] * y + m[5])]; }
+  picture(src, x, y, w, h, { w: W, h: H }) { const q = pictures.get(src); this.out.push({ type: "image", p: [x, this.H - y - h], w, h, rot: 0, file: q?.name || "logo.png", px: q?.px || [W, H] }); }
   setLineDash() {} clip() {}
   beginPath() { this.path = []; }
   moveTo(x, y) { this.path.push([this.P(x, y)]); }
@@ -64,8 +65,10 @@ export function exportDoc(open, pics = new Map()) {
     const entities = doc.entities.map(shape), model = gctx.anno, blocks = {};
     for (const [n, b] of Object.entries(doc.blocks || {})) blocks[n] = { base: b.base, xref: b.xref, entities: b.entities.map(shape) };
     gctx.anno = 1;
-    const layouts = layoutsOf(doc).map((l) => { const sheet = layoutSheet(doc, l), { W, H } = sheetGeom(sheet); return { id: l.id, name: l.name, W, H, sheet: l.sheet, scale: sheet.scale, furniture: furniture(sheet), entities: layoutEnts(doc, l, sheet).map(shape) }; });
-    const { settings, sheet, dimstyles, styles, curStyle, curDim, layerStates, views, ucs, ucsNames, limits, name } = doc;
-    return { name, anno: model, layers: doc.layers, ltypes: doc.ltypes || {}, currentLayer: doc.currentLayer, styles: styles || {}, settings, entities, blocks, layouts, extra: { settings, sheet, dimstyles, styles, curStyle, curDim, layerStates, views, ucs, ucsNames, limits } };
+    // the data of a logo is too long for what a layout can carry in these files: it goes beside them, once
+    const logos = [], light = (s) => { if (!s?.logo?.src) return s; let i = logos.indexOf(s.logo.src); if (i < 0) i = logos.push(s.logo.src) - 1; return { ...s, logo: { ...s.logo, src: i } }; };
+    const layouts = layoutsOf(doc).map((l) => { const sheet = layoutSheet(doc, l), { W, H } = sheetGeom(sheet); return { id: l.id, name: l.name, W, H, sheet: light(l.sheet), scale: sheet.scale, furniture: furniture(sheet), entities: layoutEnts(doc, l, sheet).map(shape) }; });
+    const { settings, dimstyles, styles, curStyle, curDim, layerStates, views, ucs, ucsNames, limits, name } = doc, sheet = light(doc.sheet);
+    return { name, anno: model, layers: doc.layers, ltypes: doc.ltypes || {}, currentLayer: doc.currentLayer, styles: styles || {}, settings, entities, blocks, layouts, extra: { settings, sheet, dimstyles, styles, curStyle, curDim, layerStates, views, ucs, ucsNames, limits, ...(logos.length ? { logos } : {}) } };
   } finally { gctx.anno = keep; }
 }

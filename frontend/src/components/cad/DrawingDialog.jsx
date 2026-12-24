@@ -1,40 +1,44 @@
 // A technical drawing of the 3D model: paper, title block, scale and views, with the sheet as it will be.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DialogContent } from "@/components/ui/dialog";
-import { getState, useStore } from "@/cad/store";
-import { FIELDS, PAPERS, SCALES, scaleLabel } from "@/cad/sheet";
+import { commit, getState, useStore } from "@/cad/store";
+import { PAPERS, SCALES, scaleLabel } from "@/cad/sheet";
 import { VIEW_NAMES, drawingSheet, offSheet } from "@/cad/views";
 import { newName, openDrawing, projectViews } from "@/cad/commandsView";
 import { layoutSheet, layoutsOf, pack } from "@/cad/spaces";
-import { densityOf } from "@/cad/materials";
+import { materialNames } from "@/cad/materials";
+import { facts, followed, given } from "@/cad/modeldata";
+import { fieldsOf, keepTemplate, template } from "@/cad/titleblock";
+import { loaded } from "@/cad/pictures";
 import { renderSheet } from "@/cad/plot";
-import { fmt, uid } from "@/cad/geom";
+import { uid } from "@/cad/geom";
 import { DLG, Head, MAIN, inputCls } from "./DraftDialogs";
 import { Icon } from "./Icon";
+import { TitleBlockEditor } from "./TitleBlockEditor";
 
-const KEY = "ocad.titleblock", KEPT = ["owner", "dept", "creator", "approver", "tol", "paper", "orient", "projection"];
-const kept = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
-// Material and mass of the model, where they are known
-function facts(doc, bodies) {
-  const B = bodies.filter((b) => b.solid), mats = B.map((b) => doc.mats?.[b.src]), one = [...new Set(mats)];
-  if (!B.length || mats.some((m) => !m)) return {};
-  const g = B.reduce((s, b, i) => s + (b.volume * (densityOf(doc, mats[i]) || NaN)) / 1000, 0);
-  return { ...(one.length === 1 ? { material: one[0] } : {}), ...(g > 0 ? { mass: g >= 1000 ? `${fmt(g / 1000, 2)} kg` : `${fmt(g, 1)} g` } : {}) };
-}
+// The name of a machine element says more than "Parça1"
+const nameFrom = (doc) => (doc.mech?.length === 1 ? doc.mech[0].name : "");
 const Lab = ({ label, children }) => <label className="flex flex-col gap-0.5 text-[10.5px] text-[#8C97A7]">{label}{children}</label>;
 const Pick = ({ id, value, options, onChange }) => <select data-testid={id} value={value} onChange={(e) => onChange(e.target.value)} className={inputCls}>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>;
 const Tick = ({ id, on, set, children }) => <label className="flex items-center gap-1.5 text-[11.5px]"><input type="checkbox" data-testid={id} checked={on} onChange={(e) => set(e.target.checked)} />{children}</label>;
 
 export const DrawingDialog = () => {
-  const doc = useStore((s) => s.doc), cv = useRef(null);
+  const doc = useStore((s) => s.doc), bodies = useStore((s) => s.bodies), [editing, setEditing] = useState(false), cv = useRef(null);
   const [o, setO] = useState(() => ({ id: uid("L"), name: newName(doc), front: "front", turns: 0, scale: null, hidden: true, smooth: true, centers: true }));
   const [sheet, setSheet] = useState(() => {
-    const { scale, sheetNo, ...own } = doc.sheet || {}, mine = kept(), part = doc.name && !/^(Çizim|cizim|Parça|Montaj|Resim)\d*$/i.test(doc.name) ? doc.name : "";
-    return { paper: "A3", orient: "landscape", projection: 1, mono: true, frame: true, docType: "Teknik resim", lang: "tr", rev: "A", tol: "ISO 2768-m", ...mine, ...facts(doc, getState().bodies), ...own, title: own.title || part, sheetNo: "1/1", date: today() };
+    const { scale, sheetNo, ...own } = doc.sheet || {}, mine = template(), now = facts(doc, getState().bodies), part = doc.name && !/^(Çizim|cizim|Parça|Montaj|Resim)\d*$/i.test(doc.name) ? doc.name : nameFrom(doc);
+    return { paper: "A3", orient: "landscape", projection: 1, mono: true, frame: true, docType: "Teknik resim", lang: "tr", rev: "A", tol: "ISO 2768-m", ...mine, ...now, ...Object.fromEntries(Object.entries(own).filter(([k, v]) => v !== "" && v != null && v !== own.from?.[k])), from: now, title: own.title || part, sheetNo: "1/1", date: today() };
   });
   const [views, setViews] = useState(() => ["front", "top", sheet.projection === 3 ? "right" : "left", "iso"]);
   const [got, setGot] = useState(null), [error, setError] = useState(null);
+  // the model is still being built when the window opens at once
+  useEffect(() => { const now = facts(doc, bodies); if (Object.keys(now).length) setSheet((x) => ({ ...x, ...followed(x, now) })); }, [doc, bodies]);
+  // a material chosen here goes to the model, and the mass follows from it
+  const setMaterial = (material) => setSheet((x) => {
+    const mats = given(doc, bodies, material), now = mats && facts({ ...doc, mats }, bodies);
+    return now ? { ...x, ...followed({ ...x, material: x.from?.material ?? "" }, now), material } : { ...x, material };
+  });
   const put = (p) => setO((x) => ({ ...x, ...p })), upd = (p) => setSheet((x) => ({ ...x, ...p })), { front, turns, hidden, smooth } = o, list = views.join();
   useEffect(() => {
     let live = true;
@@ -53,16 +57,19 @@ export const DrawingDialog = () => {
       if (made) renderSheet(ctx, w, h, made.doc, layoutSheet(made.doc, made.layout), made.layout);
       else { ctx.fillStyle = "#3A3F4B"; ctx.fillRect(0, 0, w, h); }
     };
-    draw(); document.fonts.load("10px osifont").then(draw);
+    draw(); if (sheet.logo) loaded([sheet.logo.src]).then(draw); document.fonts.load("10px osifont").then(draw);
     return () => { live = false; };
-  }, [made]);
+  }, [made, editing]); // eslint-disable-line react-hooks/exhaustive-deps
   const flip = (v) => setViews((L) => (L.includes(v) ? L.filter((x) => x !== v) : [...L, v]));
   const project = (p) => { upd({ projection: p }); setViews((L) => { const a = p === 3 ? "left" : "right", b = p === 3 ? "right" : "left"; return L.includes(a) && !L.includes(b) ? L.map((x) => (x === a ? b : x)) : L; }); };
   const taken = layoutsOf(doc).some((l) => l.name === o.name.trim());
   const create = () => {
-    try { localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(KEPT.filter((k) => sheet[k]).map((k) => [k, sheet[k]])))); } catch { /* asked again next time */ }
+    keepTemplate(sheet);
+    const mats = given(doc, bodies, sheet.material);
+    if (mats) commit((d) => ({ ...d, mats }));
     openDrawing({ ...made.layout, name: o.name.trim() || made.layout.name });
   };
+  if (editing) return <DialogContent className={`${DLG} max-w-[1000px]`} onEscapeKeyDown={(e) => { e.preventDefault(); setEditing(false); }} onPointerDownOutside={(e) => e.preventDefault()}><TitleBlockEditor sheet={{ ...sheet, scale: made?.scale || 1 }} onCancel={() => setEditing(false)} onDone={(p) => { upd({ ...p, frame: true }); setEditing(false); }} /></DialogContent>;
   return (
     <DialogContent className={`${DLG} max-w-[1140px]`} data-testid="drawing-modal">
       <Head title="Teknik Resim">Görünüşler ayrı bir paftaya konur, model ve taslak yerinde kalır. Buradaki her şey sonradan da değiştirilebilir.</Head>
@@ -99,9 +106,10 @@ export const DrawingDialog = () => {
             </div>
           </div>
           <div className="border-t border-[#2F3746] pt-2">
-            <p className="mb-1 text-[11px] text-[#D1D7E0]">Antet bilgileri</p>
+            <div className="mb-1 flex items-center justify-between"><p className="text-[11px] text-[#D1D7E0]">Antet bilgileri</p><button data-testid="drawing-tb" onClick={() => setEditing(true)} className="flex h-6 items-center gap-1 rounded border border-[#3E485C] px-2 text-[11px] hover:border-[#00E5FF]"><Icon name="PanelBottom" size={12} />Logo, firma ve alan boyutları</button></div>
             <div className="grid max-h-[250px] grid-cols-3 gap-x-2 gap-y-1.5 overflow-y-auto pr-1">
-              {FIELDS.map(([k, l]) => <Lab key={k} label={l}><input data-testid={`drawing-f-${k}`} value={sheet[k] ?? ""} onChange={(e) => upd({ [k]: e.target.value })} className={inputCls} /></Lab>)}
+              <datalist id="drawing-mats">{materialNames(doc).map((m) => <option key={m} value={m} />)}</datalist>
+              {fieldsOf(sheet).map(([k, l]) => <Lab key={k} label={l}><input data-testid={`drawing-f-${k}`} value={sheet[k] ?? ""} list={k === "material" ? "drawing-mats" : undefined} onChange={(e) => (k === "material" ? setMaterial(e.target.value) : upd({ [k]: e.target.value }))} className={inputCls} /></Lab>)}
             </div>
           </div>
           <div className="flex justify-end"><button data-testid="drawing-create" disabled={!made || taken} onClick={create} className={MAIN}>{taken ? "Bu adda bir pafta var" : "Paftayı oluştur"}</button></div>

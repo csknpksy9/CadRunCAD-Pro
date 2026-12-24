@@ -1,6 +1,6 @@
 // 2D entities of projected views, and cropping for detail views. Pure functions; the commands are in commandsView.js.
 import { add, sub, mul, dist, polar, ang, segs, segInter, transform, uid, normA, span, TAU, pointInPoly, boxOf } from "./geom";
-import { SCALES, TB_W, TB_H, freeAreas, sheetGeom } from "./sheet";
+import { SCALES, freeAreas, sheetGeom, titleBlock } from "./sheet";
 
 // The views seen when one side of the model is taken as the front: n looks out of the paper, x runs to the right.
 const FRONTS = { front: [[0, -1, 0], [1, 0, 0]], back: [[0, 1, 0], [-1, 0, 0]], left: [[-1, 0, 0], [0, -1, 0]], right: [[1, 0, 0], [0, 1, 0]], top: [[0, 0, 1], [1, 0, 0]], bottom: [[0, 0, -1], [1, 0, 0]] };
@@ -185,7 +185,7 @@ export function sheetFit(ents, sheet) {
   return SCALES.find((s) => A.some((a) => ((b[2] - b[0]) * s) / sheet.scale <= a.w && ((b[3] - b[1]) * s) / sheet.scale <= a.h)) || SCALES[SCALES.length - 1];
 }
 export function offSheet(ents, sheet) {
-  const g = sheetGeom(sheet), f = g.frame, tb = [f.x + f.w - TB_W, g.H - f.y - f.h + TB_H];
+  const g = sheetGeom(sheet), f = g.frame, t = titleBlock(sheet), tb = [t.x, g.H - t.y];
   return ents.some((e) => { if (!e.vs) return false; const b = boxOf(e); return b[0] < f.x || b[2] > f.x + f.w || b[1] < g.H - f.y - f.h || b[3] > g.H - f.y || (b[2] > tb[0] && b[1] < tb[1]); });
 }
 

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { layerCounts } from "@/cad/lookup";
-import { useStore, setState, getState, resetDoc, log, runtime, newTab, untouched } from "@/cad/store";
+import { useStore, setState, getState, commit, resetDoc, log, runtime, newTab, untouched } from "@/cad/store";
 import { API, authHeaders, saveCloud } from "@/cad/io";
 import { commandNames } from "@/cad/engine";
 import { ltypesOf, drawEntity, makeView } from "@/cad/render2d";
@@ -13,9 +13,14 @@ import { hasViews, offSheet, sheetFit } from "@/cad/views";
 import { setSheet } from "@/cad/store";
 import { entBox } from "@/cad/geom";
 import { plot, renderSheet } from "@/cad/plot";
-import { PAPERS, SCALES, FIELDS, scaleLabel, fitScale, placement } from "@/cad/sheet";
+import { PAPERS, SCALES, scaleLabel, fitScale, placement } from "@/cad/sheet";
 import { FORMS, fromForm } from "@/cad/symbols";
 import { DrawingDialog } from "./DrawingDialog";
+import { TitleBlockEditor } from "./TitleBlockEditor";
+import { fieldsOf, template } from "@/cad/titleblock";
+import { facts, given } from "@/cad/modeldata";
+import { materialNames } from "@/cad/materials";
+import { loaded } from "@/cad/pictures";
 import { SheetSetDialog } from "./SheetSetDialog";
 import { ParamDialog } from "./ParamDialog";
 import { MaterialDialog, StudyDialog } from "./SimDialogs";
@@ -162,13 +167,14 @@ const ProjectsDialog = () => {
 
 const inputCls = "h-7 w-full rounded border border-[#2F3746] bg-[#0F1217] px-2 text-[11.5px] text-[#E6EDF3] outline-none focus:border-[#00E5FF]";
 const PlotDialog = () => {
-  const doc = useStore((s) => s.doc);
+  const doc = useStore((s) => s.doc), bodies = useStore((s) => s.bodies), direct = useStore((s) => s.titleEdit), [editing, setEditing] = useState(!!direct);
+  useEffect(() => () => setState({ titleEdit: false }), []);
   const cv = useRef(null);
   const layout = activeLayout(doc) || layoutsOf(doc)[0], first = layout.id === layoutsOf(doc)[0].id, own = first ? doc.sheet : { ...doc.sheet, ...layout.sheet }, sheet = layoutSheet(doc, layout);
   // the proposed scale is fixed with the first change
   const upd = (patch) => setSheet({ ...(own?.scale ? {} : { scale: sheet.scale }), ...patch });
   // Opening the dialog fixes the proposed scale and issue date, so the model view sizes its annotations accordingly.
-  useEffect(() => { if (!own?.scale) { const d = new Date(); upd({ date: own?.date || `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` }); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!own?.scale) { const d = new Date(), mine = Object.fromEntries(["owner", "company", "logo", "tb", "dept", "creator", "approver", "tol"].map((k) => [k, template()[k]]).filter(([k, v]) => v && own?.[k] == null)); upd({ ...mine, date: own?.date || `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` }); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let live = true;
     const draw = () => {
@@ -178,15 +184,19 @@ const PlotDialog = () => {
       c.width = w * r; c.height = h * r; ctx.scale(r, r);
       renderSheet(ctx, w, h, doc, layoutSheet(doc, layout), layout);
     };
-    draw(); document.fonts.load("10px osifont").then(draw);
+    draw(); if (sheet.logo) loaded([sheet.logo.src]).then(draw); document.fonts.load("10px osifont").then(draw);
     return () => { live = false; };
-  }, [doc, layout]);
+  }, [doc, layout, editing]); // eslint-disable-line react-hooks/exhaustive-deps
+  const now = facts(doc, bodies), behind = Object.keys(now).some((k) => (sheet[k] ?? "") !== now[k]);
+  const setMaterial = (material) => { const mats = given(doc, bodies, material); if (mats) { commit((d) => ({ ...d, mats })); const q = facts({ ...doc, mats }, bodies); upd({ ...q, from: q, material }); } else upd({ material }); };
   const Sel = ({ k, label, options, parse = (x) => x }) => (
     <label className="flex flex-col gap-1 text-[11px] text-[#8C97A7]">{label}
       <select data-testid={`plot-${k}`} value={sheet[k]} onChange={(e) => upd({ [k]: parse(e.target.value) })} className={inputCls}>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
     </label>
   );
   const auto = !layout.entities && !doc.space ? true : (doc.space?.kind === "layout" ? doc.entities : layout.entities || []).some((e) => e.auto), views = doc.space?.kind === "layout" && hasViews(doc.entities), ok = views ? !offSheet(doc.entities, sheet) : !auto || placement(doc, sheet).fits;
+  const leave = () => (direct ? setState({ dialog: null }) : setEditing(false));
+  if (editing) return <DialogContent className={`${DLG} max-h-[94vh] max-w-[1000px] overflow-y-auto`} onEscapeKeyDown={(e) => { e.preventDefault(); leave(); }} onPointerDownOutside={(e) => e.preventDefault()}><TitleBlockEditor sheet={sheet} onCancel={leave} onDone={(p) => { upd({ ...p, frame: true }); leave(); }} /></DialogContent>;
   return (
     <DialogContent className={`${DLG} max-h-[94vh] max-w-[1080px] overflow-y-auto`} data-testid="plot-modal">
       <DialogHeader><DialogTitle className="text-[14px] text-white">Sayfa Yapısı, Antet ve Çizdir: {layout.name}</DialogTitle><DialogDescription className="text-[11px] text-[#8C97A7]">ISO 5457 kâğıt ve çerçeve, ISO 7200 antet, ISO 5455 ölçekler</DialogDescription></DialogHeader>
@@ -205,10 +215,15 @@ const PlotDialog = () => {
             <label className="mt-[22px] flex items-center gap-2 text-[11.5px]"><input type="checkbox" data-testid="plot-mono" checked={sheet.mono} onChange={(e) => upd({ mono: e.target.checked })} /> Siyah beyaz bas</label>
             <label className="flex items-center gap-2 text-[11.5px]"><input type="checkbox" data-testid="plot-frame" checked={sheet.frame !== false} onChange={(e) => upd({ frame: e.target.checked })} /> Çerçeve ve antet</label>
           </div>
-          <div className="grid grid-cols-2 gap-x-2 gap-y-1.5 border-t border-[#2F3746] pt-2">
-            {FIELDS.map(([k, l]) => (
+          <div className="flex flex-wrap gap-2 border-t border-[#2F3746] pt-2">
+            <button data-testid="plot-tb" onClick={() => setEditing(true)} className="h-7 flex-1 rounded border border-[#3E485C] px-2 text-[11.5px] hover:border-[#00E5FF]">Logo, firma ve alan boyutları</button>
+            {behind && <button data-testid="plot-facts" onClick={() => upd({ ...now, from: now })} title="Malzeme, kütle ve ölçüleri modelden yeniden al" className="h-7 rounded border border-[#3E485C] px-2 text-[11.5px] hover:border-[#00E5FF]">Modelden al</button>}
+          </div>
+          <div className="grid grid-cols-2 gap-x-2 gap-y-1.5">
+            <datalist id="plot-mats">{materialNames(doc).map((m) => <option key={m} value={m} />)}</datalist>
+            {fieldsOf(sheet).map(([k, l]) => (
               <label key={k} className="flex flex-col gap-0.5 text-[10.5px] text-[#8C97A7]">{l}
-                <input data-testid={`plot-${k}`} value={own?.[k] ?? sheet[k] ?? ""} onChange={(e) => upd({ [k]: e.target.value })} className={inputCls} />
+                <input data-testid={`plot-${k}`} value={own?.[k] ?? sheet[k] ?? ""} list={k === "material" ? "plot-mats" : undefined} onChange={(e) => (k === "material" ? setMaterial(e.target.value) : upd({ [k]: e.target.value }))} className={inputCls} />
               </label>
             ))}
           </div>

@@ -7,6 +7,7 @@ import { parseTol } from "./dims";
 import { material } from "./materials";
 import { MACH, ready, solve } from "./machcalc";
 import { modelOf } from "./machmodel";
+import { withMaterials } from "./machmats";
 import { keyFor, KEY_LENGTHS } from "./machtables";
 import { addFeature } from "./commands3d";
 import { freeName, number, pick } from "./commandsSketch";
@@ -54,8 +55,8 @@ export function withModel(d, entry, fresh = () => uid("f")) {
     return { id: ref(role), type, name: nm, params, suppressed: false };
   });
   const at = first < 0 ? rest.length : d.features.slice(0, first).filter((f) => !own.has(f.id)).length;
-  const next = { ...entry, roles: Object.fromEntries(M.L.map((f) => [f.role, ref(f.role)])) };
-  return { doc: { ...d, features: [...rest.slice(0, at), ...made, ...rest.slice(at)], ...(first < 0 ? { rollback: null } : {}), mech: listOf(d).map((e) => (e.id === entry.id ? next : e)) }, entry: next, M, isNew: first < 0 };
+  const { mats, entry: next } = withMaterials(d.mats, { ...entry, roles: Object.fromEntries(M.L.map((f) => [f.role, ref(f.role)])) });
+  return { doc: { ...d, mats, features: [...rest.slice(0, at), ...made, ...rest.slice(at)], ...(first < 0 ? { rollback: null } : {}), mech: listOf(d).map((e) => (e.id === entry.id ? next : e)) }, entry: next, M, isNew: first < 0 };
 }
 export const modelled = (e, d = doc()) => !!e?.roles && Object.values(e.roles).some((id) => d.features.some((f) => f.id === id));
 export function putModel(entry) {

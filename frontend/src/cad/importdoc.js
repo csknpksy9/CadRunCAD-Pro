@@ -40,7 +40,8 @@ function entity(raw, anno, styles, st) {
 }
 
 export function toDoc(r, name) {
-  const { sheet: ownSheet, settings: ownSet, ...own } = r.extra || {}, mine = !!r.extra?.settings, base = newDoc();
+  const { sheet: kept, settings: ownSet, logos, ...own } = r.extra || {}, mine = !!r.extra?.settings, base = newDoc();
+  const whole = (s) => (s?.logo ? { ...s, logo: logos?.[s.logo.src] ? { ...s.logo, src: logos[s.logo.src] } : undefined } : s), ownSheet = whole(kept);
   const anno = r.extra?.anno || r.dimscale || 1, keep = { ...gctx }, count = {};
   const styles = { ...r.styles, ...(own.styles || {}) }, fix = (l, k) => { gctx.anno = k; return l.map((e) => entity(e, k, styles, count)); };
   try {
@@ -49,7 +50,7 @@ export function toDoc(r, name) {
     for (const [n, b] of Object.entries(r.blocks)) blocks[n] = { base: b.base, entities: fix(b.entities, anno) };
     gctx.blocks = blocks;
     const entities = fix(r.entities, anno);
-    const layouts = r.layouts.map((l, i) => ({ id: l.id || (i ? uid() : FIRST.id), name: l.name, ...(l.id ? { sheet: l.sheet || undefined } : i ? { sheet: sheetOf(l.size) } : {}), entities: fix(l.entities, 1) }));
+    const layouts = r.layouts.map((l, i) => ({ id: l.id || (i ? uid() : FIRST.id), name: l.name, ...(l.id ? { sheet: whole(l.sheet) || undefined } : i ? { sheet: sheetOf(l.size) } : {}), entities: fix(l.entities, 1) }));
     const first = r.layouts[0];
     const sheet = mine ? ownSheet : { ...(first?.size ? sheetOf(first.size) : {}), ...(anno !== 1 ? { scale: 1 / anno } : {}) };
     const layers = r.layers.some((l) => l.name === "0") ? r.layers : [base.layers[0], ...r.layers];

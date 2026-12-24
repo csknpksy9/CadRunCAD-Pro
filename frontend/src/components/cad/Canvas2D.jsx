@@ -12,7 +12,7 @@ import { around, aroundPoint, entById } from "@/cad/lookup";
 import { previewDim } from "@/cad/assoc";
 import { respond, isActive, submitText, run, ucs, ucsDir, fromUcs, toUcs } from "@/cad/engine";
 import { makeView, drawEntity, drawSmall, drawGrips, drawSnapMarker, renderOpts, inWindow } from "@/cad/render2d";
-import { TB_H, TB_W, drawSheetFurniture, sheetGeom } from "@/cad/sheet";
+import { drawSheetFurniture, sheetGeom, titleBlock } from "@/cad/sheet";
 import { activeLayout, activeVp, layoutEnts, layoutSheet, modelEnts, patchVp, vpToModel, vpToPaper } from "@/cad/spaces";
 import { boxOf, snapPoints, entInter, perpFoot, tangentPts, hitDist, dist, ang, polar, rad, deg, fmt, segs, segInter, samplePts, bbox, pointInPoly, isClosed, polyArea, add, sub, mul, dot, cross, norm } from "@/cad/geom";
 
@@ -486,7 +486,7 @@ export const Canvas2D = () => {
       if (!e || e.type === "viewport") {
         const vp = doc.space?.kind === "layout" && [...doc.entities].reverse().find((x) => x.type === "viewport" && Math.abs(w[0] - x.p[0]) <= x.w / 2 && Math.abs(w[1] - x.p[1]) <= x.h / 2);
         const sheet = doc.space?.kind === "layout" && layoutSheet(doc), g = sheet && sheetGeom(sheet), f = g?.frame; // the title block and the frame open the page setup
-        if (sheet && sheet.frame !== false && w[0] > 0 && w[0] < g.W && w[1] > 0 && w[1] < g.H && (w[0] < f.x || w[0] > f.x + f.w || w[1] > g.H - f.y || w[1] < g.H - f.y - f.h || (w[0] > f.x + f.w - TB_W && w[1] < g.H - f.y - f.h + TB_H))) return run("PLOT");
+        if (sheet && sheet.frame !== false && w[0] > 0 && w[0] < g.W && w[1] > 0 && w[1] < g.H && (w[0] < f.x || w[0] > f.x + f.w || w[1] > g.H - f.y || w[1] < g.H - f.y - f.h || (w[0] > titleBlock(sheet).x && w[1] < g.H - titleBlock(sheet).y))) return run("PLOT");
         if (vp) goSpace({ kind: "vp", id: doc.space.id, vp: vp.id });
         return;
       }

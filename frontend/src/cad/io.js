@@ -3,7 +3,8 @@ import axios from "axios";
 import { toDXF } from "./dxf";
 import { exportDoc } from "./exportdoc";
 import { toDoc } from "./importdoc";
-import { outOfSpace, pack, everyEnt } from "./spaces";
+import { layoutsOf, outOfSpace, pack, everyEnt } from "./spaces";
+import { sheetFrom } from "./sheet";
 import { payload } from "./solid";
 import { stepExtras } from "./stepfile";
 import { uid } from "./geom";
@@ -109,7 +110,8 @@ export async function linkImages(doc, files) {
 // The pictures of a drawing with the names their files get: Map from data to { name, px, bytes }
 async function picturesOf(doc) {
   const out = new Map(), used = new Set();
-  for (const e of allEnts(doc)) if (e.type === "image" && e.src && !out.has(e.src)) {
+  const logos = layoutsOf(doc).map((l) => sheetFrom(doc, l.sheet)).filter((s) => s.logo && s.frame !== false).map((s) => ({ type: "image", src: s.logo.src, file: "logo.png" }));
+  for (const e of [...allEnts(doc), ...logos]) if (e.type === "image" && e.src && !out.has(e.src)) {
     const i = new Image(); i.src = e.src; await i.decode().catch(() => {});
     let blob = await (await fetch(e.src)).blob(), ext = { "image/jpeg": "jpg", "image/gif": "gif", "image/bmp": "bmp", "image/png": "png" }[blob.type];
     const px = [i.naturalWidth || e.px?.[0] || 1000, i.naturalHeight || e.px?.[1] || 1000];
@@ -222,6 +224,18 @@ export async function readImage(file) {
   const i = new Image();
   await new Promise((res, rej) => { i.onload = res; i.onerror = () => rej(new Error("resim biçimi tanınmadı")); i.src = src; });
   return { src, name: file.name, w: i.naturalWidth || 100, h: i.naturalHeight || 100 };
+}
+
+// A picture for the title block, small enough to travel in every drawing
+export async function readLogo(file) {
+  const { src, w, h } = await readImage(file), vector = /svg/.test(file.type) || /\.svg$/i.test(file.name), k = vector ? 900 / Math.max(w, h) : Math.min(1, 900 / Math.max(w, h));
+  const c = document.createElement("canvas"), i = new Image(), ctx = c.getContext("2d");
+  i.src = src; await i.decode().catch(() => {});
+  c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+  ctx.drawImage(i, 0, 0, c.width, c.height);
+  let out = c.toDataURL("image/png");
+  if (out.length > 5e5) { ctx.globalCompositeOperation = "destination-over"; ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, c.width, c.height); out = c.toDataURL("image/jpeg", 0.88); }
+  return { src: out, w: c.width, h: c.height };
 }
 
 export function projectData() {

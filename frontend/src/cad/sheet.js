@@ -3,22 +3,18 @@
 import { bbox, boxOf, gctx, fmt } from "./geom";
 import { layerOf, layerShown } from "./store";
 import { textWidth, FONT, CAP } from "./font";
+import { FIELDS, LABELS, sizeOf, tbOf } from "./titleblock";
+import { pictureOf } from "./pictures";
+
+export { FIELDS };
 
 const SIZES = { A4: [210, 297], A3: [297, 420], A2: [420, 594], A1: [594, 841], A0: [841, 1189] };
 export const PAPERS = Object.keys(SIZES);
 export const SCALES = [50, 20, 10, 5, 2, 1, 1 / 2, 1 / 5, 1 / 10, 1 / 20, 1 / 50, 1 / 100, 1 / 200, 1 / 500, 1 / 1000, 1 / 2000, 1 / 5000, 1 / 10000];
 export const scaleLabel = (s) => (s >= 1 ? `${fmt(s)}:1` : `1:${fmt(1 / s)}`);
 
-export const TB_W = 180, TB_H = 40;
 const PAD = 5;
 
-// Title block fields: [key, label]. The first group is required by ISO 7200.
-export const FIELDS = [
-  ["owner", "Yasal sahip"], ["title", "Başlık"], ["number", "Belge no"], ["docType", "Belge türü"],
-  ["creator", "Hazırlayan"], ["approver", "Onaylayan"], ["date", "Yayın tarihi"], ["sheetNo", "Sayfa"],
-  ["subtitle", "Ek başlık"], ["dept", "Sorumlu bölüm"], ["ref", "Teknik referans"], ["status", "Belge durumu"],
-  ["rev", "Rev."], ["lang", "Dil"], ["tol", "Genel tolerans"], ["material", "Malzeme"], ["mass", "Kütle"],
-];
 const DEFAULTS = { paper: "A3", orient: "landscape", projection: 1, mono: true, docType: "Teknik resim", sheetNo: "1/1", lang: "tr", rev: "A" };
 // Page setup of the drawing with the differences of one layout; the scale stays open when none was chosen.
 export const sheetFrom = (doc, own) => { const s = { ...DEFAULTS, ...doc.sheet, ...own }; return { ...s, title: s.title || doc.name || "" }; };
@@ -28,6 +24,9 @@ export function sheetGeom({ paper, orient, size }) {
   const [a, b] = SIZES[paper] || SIZES.A3, [W, H] = paper === "Özel" && size ? size : orient === "portrait" ? [a, b] : [b, a];
   return { W, H, frame: { x: 20, y: 10, w: W - 30, h: H - 20 } };
 }
+
+// The title block on the sheet: its layout and its upper left corner
+export function titleBlock(sheet) { const { frame: f } = sheetGeom(sheet), tb = tbOf(sheet, f); return { tb, x: f.x + f.w - tb.w, y: f.y + f.h - tb.h, w: tb.w, h: tb.h }; }
 
 export const visibleEnts = (doc) => (doc.model || doc.entities).filter((e) => !e.hid && layerShown(layerOf(doc, e.layer)));
 
@@ -61,10 +60,10 @@ export function extentsAt(doc, scale) {
 
 // Free rectangles beside the title block, then the whole frame as a last resort.
 export function freeAreas(sheet) {
-  const { x, y, w, h } = sheetGeom(sheet).frame;
+  const { x, y, w, h } = sheetGeom(sheet).frame, tb = titleBlock(sheet);
   return [
-    { x: x + PAD, y: y + PAD, w: w - 2 * PAD, h: h - TB_H - 2 * PAD },
-    { x: x + PAD, y: y + PAD, w: w - TB_W - 2 * PAD, h: h - 2 * PAD },
+    { x: x + PAD, y: y + PAD, w: w - 2 * PAD, h: h - tb.h - 2 * PAD },
+    { x: x + PAD, y: y + PAD, w: w - tb.w - 2 * PAD, h: h - 2 * PAD },
   ].filter((a) => a.w > 20 && a.h > 20);
 }
 const fits = (a, b, s) => (b[2] - b[0]) * s <= a.w + 1e-6 && (b[3] - b[1]) * s <= a.h + 1e-6;
@@ -128,28 +127,47 @@ function drawProjection(ctx, x, y, h, third) {
   (third ? rings : cone)(x); (third ? cone : rings)(x + 2 * h);
 }
 
-function drawTitleBlock(ctx, sheet) {
-  const { frame: f } = sheetGeom(sheet), { rect, text } = pen(ctx);
-  const X = f.x + f.w - TB_W, Y = f.y + f.h - TB_H;
-  ctx.fillStyle = "#ffffff"; ctx.fillRect(X, Y, TB_W, TB_H); ctx.fillStyle = "#000000";
-  const label = Object.fromEntries(FIELDS);
-  const cell = (x, y, w, h, key, size = 2.5, value = sheet[key], name = label[key]) => {
-    rect(THIN, X + x, Y + y, w, h);
-    text(name, X + x + 1, Y + y + 2.6, 1.8, "left", w - 2);
-    text(value, X + x + 1, Y + y + h - (size > 2.5 ? 1 : 1.4), size, "left", w - 2);
-  };
-  cell(0, 0, 60, 8, "tol"); cell(60, 0, 45, 8, "material"); cell(105, 0, 22, 8, "mass");
-  cell(127, 0, 23, 8, "scale", 3.5, scaleLabel(sheet.scale), "Ölçek");
-  rect(THIN, X + 150, Y, 30, 8); drawProjection(ctx, X + 158.5, Y + 4, 6, sheet.projection === 3);
-  cell(0, 8, 40, 8, "dept"); cell(40, 8, 45, 8, "ref"); cell(85, 8, 47, 8, "creator"); cell(132, 8, 48, 8, "approver");
-  cell(0, 16, 60, 24, "owner", 3.5);
-  cell(60, 16, 60, 8, "docType"); cell(120, 16, 60, 8, "status");
-  cell(60, 24, 60, 16, "title", 3.5, null);
-  const sub = sheet.subtitle;
-  text(sheet.title, X + 61, Y + (sub ? 33.5 : 36.5), 3.5, "left", 58); text(sub, X + 61, Y + 38.5, 2.5, "left", 58);
-  cell(120, 24, 60, 8, "number", 3.5);
-  cell(120, 32, 12, 8, "rev"); cell(132, 32, 24, 8, "date"); cell(156, 32, 10, 8, "lang"); cell(166, 32, 14, 8, "sheetNo");
-  rect(THICK, X, Y, TB_W, TB_H);
+const linesOf = (s) => String(s ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+// A picture as large as its box allows, from the left or in the middle
+function drawLogo(ctx, logo, x, y, w, h, middle) {
+  const k = Math.min(w / logo.w, h / logo.h), W = logo.w * k, H = logo.h * k, X = middle ? x + (w - W) / 2 : x, Y = y + (h - H) / 2;
+  if (!(k > 0)) return;
+  if (ctx.picture) return ctx.picture(logo.src, X, Y, W, H, logo);
+  const img = pictureOf(logo.src);
+  if (!img) return;
+  ctx.save(); ctx.translate(X, Y); ctx.transform(W / img.naturalWidth, 0, 0, H / img.naturalHeight, 0, 0); ctx.drawImage(img, 0, 0); ctx.restore();
+}
+export function drawTitleBlock(ctx, sheet, { tb, x: X, y: Y } = titleBlock(sheet)) {
+  const { rect, text } = pen(ctx), shows = (k) => tb.cells.some((c) => c.key === k);
+  ctx.fillStyle = "#ffffff"; ctx.fillRect(X, Y, tb.w, tb.h); ctx.fillStyle = "#000000";
+  const value = ({ key, text: t }) => (key === "text" ? t : key === "scale" ? sheet.scale && scaleLabel(sheet.scale) : key === "paper" ? sheet.paper : sheet[key]);
+  for (const c of tb.cells) {
+    const x = X + c.x, y = Y + c.y, { w, h, key } = c, size = sizeOf(c), name = c.label ?? LABELS[key] ?? "", low = size > 2.5 ? 1 : 1.4;
+    rect(THIN, x, y, w, h);
+    if (key === "logo") { if (sheet.logo) drawLogo(ctx, sheet.logo, x + 1, y + 1, w - 2, h - 2, true); else text(name, x + 1, y + 2.6, 1.8, "left", w - 2); continue; }
+    if (key === "projection") { const d = Math.min(6, h - 2, (w - 3) / 3); drawProjection(ctx, x + w / 2 - d - 0.5, y + h / 2, d, sheet.projection === 3); continue; }
+    if (name && h < 6.8) { // a low cell has its name beside the value
+      const a = Math.min(textWidth(name, 1.8), w * 0.45), s = Math.min(size, h - 1.4);
+      text(name, x + 1, y + h / 2 + 0.9, 1.8, "left", a); text(linesOf(value(c)).join(", "), x + 2.5 + a, y + h / 2 + s / 2, s, "left", w - a - 3.5);
+      continue;
+    }
+    text(name, x + 1, y + 2.6, 1.8, "left", w - 2);
+    if (key === "owner" && ((sheet.logo && !shows("logo")) || (sheet.company && !shows("company")))) {
+      // logo on the left, name and details of the company beside it
+      const top = name ? 3.8 : 1, logo = !shows("logo") && sheet.logo, L = shows("company") ? [] : linesOf(sheet.company), own = linesOf(sheet.owner), room = h - top - 1;
+      const lw = logo ? Math.min((logo.w / logo.h) * room, own.length || L.length ? w * 0.42 : w - 2) : 0, tx = x + 1 + (logo ? lw + 1.5 : 0), tw = x + w - 1 - tx;
+      if (logo) drawLogo(ctx, logo, x + 1, y + top, lw, room);
+      const R = [...own.map((t) => [t, size]), ...L.map((t) => [t, 2.1])], need = R.reduce((n, [, s]) => n + s * 1.5, 0), k = Math.min(1, room / need);
+      let at = y + h - 1;
+      for (const [t, s] of [...R].reverse()) { text(t, tx, at - 0.3 * s * k, s * k, "left", tw); at -= s * 1.5 * k; }
+      continue;
+    }
+    const main = linesOf(value(c)), under = key === "title" ? linesOf(sheet.subtitle) : [], foot = key === "title" && h >= 12 ? (under.length ? 1.5 : 3.5) : low, R = [...main.map((t) => [t, size]), ...under.map((t) => [t, size * 0.72])], room = h - (name ? 3.2 : 0.6) - foot;
+    const need = R.reduce((n, [, s], i) => n + (i ? s * 1.45 : s), 0), k = Math.min(1, room / (need || 1));
+    let at = y + h - foot;
+    R.reverse().forEach(([t, s]) => { text(t, x + 1, at, s * k, "left", w - 2); at -= s * 1.45 * k; });
+  }
+  rect(THICK, X, Y, tb.w, tb.h);
 }
 
 export function drawSheetFurniture(ctx, sheet) { if (sheet.frame === false) return; drawFrame(ctx, sheet); drawTitleBlock(ctx, sheet); }

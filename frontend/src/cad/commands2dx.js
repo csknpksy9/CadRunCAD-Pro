@@ -562,7 +562,8 @@ register("PAN", function* () {
 register("MODELSPACE", () => goSpace(null), { alias: ["MODEL2B"] });
 register("LAYOUT", () => goSpace({ kind: "layout", id: layoutsOf(doc())[0].id }), { alias: ["LAYOUT1", "PAFTA"] });
 register("LWDISPLAY", () => { setState({ lwDisplay: !getState().lwDisplay }); log(`<Çizgi kalınlığı gösterimi ${getState().lwDisplay ? "açık" : "kapalı"}>`); }, { alias: ["LWT", "LINEWEIGHT"] });
-register("PLOT", () => setState({ dialog: "plot", mode: "2d" }), { alias: ["PRINT", "CIKTI", "PAGESETUP", "TITLEBLOCK", "ANTET"] });
+register("PLOT", () => setState({ dialog: "plot", mode: "2d" }), { alias: ["PRINT", "CIKTI", "PAGESETUP", "SAYFA"] });
+register("TITLEBLOCK", () => setState({ dialog: "plot", titleEdit: true, mode: "2d" }), { alias: ["ANTET", "ANTETDUZENLE"] });
 register("EXPORTPDF", () => plot("PDF"), {});
 register("EXPORTPNG", () => plot("PNG"), { alias: ["PNGOUT", "PNG"] });
 register("EXPORTSVG", () => exportSVG(), { alias: ["SVGOUT", "SVG"] });

@@ -6,6 +6,7 @@ import { entColor, layerOf, layerShown, runtime } from "./store";
 import { modelEnts, vpToPaper, vpToModel, vpOutline } from "./spaces";
 import { FONT, CAP, FONTS } from "./font";
 import { widthsOf } from "./paths";
+import { load, loaded, whenLoaded } from "./pictures";
 
 // paper: the context is in paper millimetres (sheets and plots) instead of screen pixels.
 // sheet: a layout on screen, white paper drawn in pixels.
@@ -112,13 +113,8 @@ function strips(ctx, v, e) {
   }
   ctx.restore();
 }
-const pictures = new Map();
-// Pictures that were not on the screen yet are loaded before printing
-export const picturesReady = (ents) => Promise.all([...new Set(ents.filter((e) => e.type === "image" && e.src).map((e) => e.src))].map((src) => {
-  let i = pictures.get(src);
-  if (!i) { i = new Image(); i.src = src; pictures.set(src, i); }
-  return i.complete ? null : i.decode().catch(() => {});
-}));
+whenLoaded(() => runtime.view2d?.refresh?.());
+export const picturesReady = (ents) => loaded(ents.filter((e) => e.type === "image").map((e) => e.src));
 function image(ctx, v, e, opt) {
   const c = imageCorners(e).map(v.toS), box = () => { ctx.beginPath(); [...c, c[0]].forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p))); };
   if (opt.outline) { box(); ctx.stroke(); return; }
@@ -128,8 +124,7 @@ function image(ctx, v, e, opt) {
     if (s > 4) { ctx.font = `${s}px "IBM Plex Sans", sans-serif`; ctx.fillStyle = ctx.strokeStyle; ctx.fillText(t, c[0][0] + 6, c[0][1] - 6); }
     return;
   }
-  let img = pictures.get(e.src);
-  if (!img) { img = new Image(); img.onload = () => runtime.view2d?.refresh?.(); img.src = e.src; pictures.set(e.src, img); }
+  const img = load(e.src);
   if (img.complete && img.naturalWidth) {
     ctx.save();
     if (e.clip) { ctx.beginPath(); path(ctx, v, e.clip); ctx.closePath(); ctx.clip(); }
