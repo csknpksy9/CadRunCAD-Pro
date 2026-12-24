@@ -14,6 +14,7 @@ import { freeName, number, pick } from "./commandsSketch";
 import { along, dot, facePoints, hollow, plus, refOf, sub, unit } from "./bodyfaces";
 import { STD_FRAMES, toFrame } from "./solid";
 import { shownValue } from "./commandsValue";
+import { shaftProblems, withLen } from "./shaftedit";
 
 const doc = () => getState().doc, clean = (v) => +v.toFixed(6);
 export const matOf = (name) => material(doc(), name);
@@ -68,6 +69,20 @@ export function putModel(entry) {
   whenBuilt(() => { if (got.isNew) setState({ zoomFit3d: Date.now() }); seatTolerances(e.id, got.M.seats); });
   return got.entry;
 }
+// How the whole length of a shaft follows a changed step
+export const setLen = (id, patch) => commit((d) => withLen(d, id, patch));
+// A keyway that leaves its step, or an outline that crosses itself, is told as soon as it happens, however it came about
+let seen = null, told = new Set();
+const watch = () => {
+  const d = doc(), key = [d.features, d.mech, d.space ? d.entities : null];
+  if (seen && key.every((v, i) => v === seen[i])) return;
+  seen = key;
+  const now = new Set(listOf(d).filter((e) => e.kind === "shaft" && e.roles).flatMap((e) => shaftProblems(d, e)));
+  for (const t of now) if (!told.has(t)) log(t, "warn");
+  told = now;
+};
+let waiting = null;
+subscribe(() => { if (listOf().length || told.size) { clearTimeout(waiting); waiting = setTimeout(watch, 60); } });
 // The fits written for the seats of a shaft become 3D sizes on its faces; CAM plans with them
 function seatTolerances(id, seats = []) {
   const s = getState(), F = s.bodies.flatMap((b) => b.faces), old = (s.doc.pmi || []).filter((p) => p.mech?.[0] === id), L = [];
