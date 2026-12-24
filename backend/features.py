@@ -247,6 +247,18 @@ def ends(c):
     return None if math.dist(a, b) < TOL else (a, b)
 
 
+class Tangled(ValueError):
+    """More than two lines meet at a point."""
+
+
+def encloses(sk):
+    """Whether a sketch has an area that can be filled."""
+    try:
+        return bool(loops(sk))
+    except ValueError:
+        return False
+
+
 def chains(curves):
     """Curves joined end to end: [(closed, [(curve, start, end)])]."""
     out, rest, nodes = [], [], []
@@ -269,7 +281,7 @@ def chains(curves):
         for n in r[1:]:
             at.setdefault(n, []).append(r)
     if any(len(v) > 2 for v in at.values()):
-        raise ValueError("Taslakta bir noktada ikiden çok çizgi birleşiyor; özelliğin Bölgeler satırından istediğiniz bölgeleri seçin, fazla parçaları TRIM ile budayın veya konstrüksiyon çizgisi yapın")
+        raise Tangled("Taslakta bir noktada ikiden çok çizgi birleşiyor; özelliğin Bölgeler satırından istediğiniz bölgeleri seçin, fazla parçaları TRIM ile budayın veya konstrüksiyon çizgisi yapın")
     used = set()
     # open chains are walked from one of their free ends
     for r in sorted(rest, key=lambda r: min(len(at[r[1]]), len(at[r[2]]))):
@@ -311,17 +323,41 @@ def named_edges(shape, curves, frame):
     return out
 
 
+def bundles(edges):
+    """Edges that touch or cross each other, put together: [[edge]]."""
+    B, out = [Body(e.wrapped) for e in edges], []
+    for b in B:
+        near = [g for g in out if any(touching(b, q, True) for q in g)]
+        out = [g for g in out if g not in near] + [[b, *(q for g in near for q in g)]]
+    return [[cq.Edge(b.shape) for b in g] for g in out]
+
+
+def surrounds(curves):
+    """Wires around everything that lines enclose which cross, overlap or run on past a corner. What encloses nothing is left out."""
+    out = []
+    for g in bundles(snapped(curves)):
+        F = shaping.cells(g)
+        if F:
+            whole = shaping.Unified((F[0].fuse(*F[1:]) if len(F) > 1 else F[0]).wrapped).shape
+            out += [f.outerWire() for f in cq.Shape.cast(whole).Faces()]
+    return out
+
+
 def loops(sk):
     """Closed outlines of a sketch: [(outer wire, [inner wires])] in the XY plane."""
-    ch = chains(sk["curves"])
-    L = [(w, cq.Face.makeFromWires(w)) for w in (wire_of(c) for closed, c in ch if closed)]
-    if not L:
-        raise ValueError("Taslakta kapalı bir kontur yok" + ("; uçlar birleşmiyor" if ch else ""))
-    L.sort(key=lambda q: -q[1].Area())
-    for i in range(len(L)):
-        for j in range(i + 1, len(L)):
-            if touching(Body(L[i][0].wrapped), Body(L[j][0].wrapped), True):
-                raise ValueError("Taslaktaki konturlar birbirini kesiyor veya birbirine değiyor; özelliğin Bölgeler satırından istediğiniz bölgeleri seçin ya da TRIM ile tek kontura indirin")
+    curves = sk["curves"]
+    try:
+        ch = chains(curves)
+        W, loose = [wire_of(c) for closed, c in ch if closed], [q[0] for closed, c in ch if not closed for q in c]
+        if loose:
+            W += surrounds(loose)
+        if any(touching(Body(a.wrapped), Body(b.wrapped), True) for i, a in enumerate(W) for b in W[i + 1:]):
+            W = surrounds(curves)
+    except Tangled:
+        W = surrounds(curves)
+    if not W:
+        raise ValueError("Taslakta kapalı bir kontur yok" + ("; uçlar birleşmiyor" if curves else ""))
+    L = sorted(((w, cq.Face.makeFromWires(w)) for w in W), key=lambda q: -q[1].Area())
     parent, depth = {}, {}
     for j, (w, _) in enumerate(L):
         p = w.Edges()[0].positionAt(0.37)

@@ -3,7 +3,7 @@ import { boxOf, eff, polyArea, pointInPoly, bbox, polySegs, bulgeOf, distToSeg, 
   add, sub, mul, dot, cross, dist, norm, perp, ang, polar, normA, span, angleIn, TAU, EPS,
   segs, segInter, entInter, uid, samplePts, isClosed, circleFrom3, expandInsert, tableLines, tableTexts,
 } from "./geom";
-import { trimPath, breakPath, cutInfinite, endPiece, withEndPiece, faceAt, extendEllipse } from "./paths";
+import { trimPath, breakPath, cutInfinite, endPiece, withEndPiece, faceAt, extendEllipse, rimsOf, closeGaps } from "./paths";
 import { curveOf } from "./nurbs";
 import { annoGeom, isAnno, arrowPoly } from "./symbols";
 import { gctx } from "./geom";
@@ -338,19 +338,25 @@ export function chainSegments(list, tol = 1e-4) {
   return chains;
 }
 
-export function profilesFrom(ents) {
+export function profilesFrom(ents, last) {
   const profiles = [], loose = [];
   for (const e of ents) {
     if (e.type === "circle") profiles.push({ kind: "circle", c: e.c, r: e.r });
     else if (e.type === "ellipse" && isClosed(e)) profiles.push({ kind: "ellipse", c: e.c, rx: e.rx, ry: e.ry, rot: e.rot || 0 });
-    else loose.push(...segOf(e));
+    else loose.push(...segOf(e).map((s) => ({ ...s, of: e })));
   }
+  const rest = new Set();
   let open = 0;
   for (const ch of chainSegments(loose)) {
     if (ch.length > 1 && dist(ch[0].p1, ch[ch.length - 1].p2) < 1e-4) {
       ch[ch.length - 1] = { ...ch[ch.length - 1], p2: ch[0].p1 };
-      profiles.push({ kind: "path", segs: ch });
-    } else open++;
+      profiles.push({ kind: "path", segs: ch.map(({ of, ...s }) => s) });
+    } else { open++; ch.forEach((s) => rest.add(s.of)); }
+  }
+  if (rest.size && !last) { // lines that cross, overlap or nearly meet
+    const L = [...rest], straight = L.every((e) => e.type === "line" || (e.type === "polyline" && !e.bulges?.some((b) => b))), rims = straight ? rimsOf(L) : [], shut = rims.length ? null : closeGaps(L);
+    const more = rims.length ? rims.map((r) => ({ kind: "path", segs: r.slice(0, -1).map((p, i) => ({ t: "line", p1: p, p2: r[i + 1] })) })) : shut.pairs.length ? profilesFrom(shut.ents, true).profiles : [];
+    if (more.length) return { profiles: [...profiles, ...more], open: 0 };
   }
   return { profiles, open };
 }

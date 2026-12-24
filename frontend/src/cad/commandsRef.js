@@ -5,7 +5,7 @@ import { addFeature } from "./commands3d";
 import { SCREWS } from "./featuredefs";
 import { STD_FRAMES, toFrame } from "./solid";
 import { firstCols } from "./varpat";
-import { choose, chooseSketch, closeSketch, curvesIn, freeName, holePlace, number, pick, seeds } from "./commandsSketch";
+import { choose, chooseSketch, closeSketch, curvesIn, freeName, holePlace, number, pick, seeds, shutGaps } from "./commandsSketch";
 
 const doc = () => getState().doc;
 const ANY = ["pt", "corner", "edge", "face"];
@@ -138,6 +138,7 @@ const boundary = (op) => function* () {
   const L = yield* pick("Birinci yöndeki kesit taslaklarını sırayla seçin, sonra Enter", ["sketch"], { multi: true });
   if (!L) return;
   if (L.length < 2) return log("En az iki kesit seçin", "err");
+  L.forEach((q) => shutGaps(q.ref.sketch));
   const ids = L.map((q) => q.ref.sketch), g = yield { kind: "pick", msg: "İkinci yöndeki eğrileri seçin, sonra Enter <yok>", accept: ["path"], multi: true, fresh: true };
   if (g.type === "cancel") return;
   const guides = (g.picks || []).map((q) => q.ref.sketch).filter((x) => !ids.includes(x)), how = yield* choose("Uçlarda", [["S", "Serbest", "none"], ["D", "Kesitlere dik başlasın ve bitsin", "both"], ["B", "Yalnız başta dik", "start"], ["U", "Yalnız sonda dik", "end"]]);
