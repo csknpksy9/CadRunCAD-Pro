@@ -45,6 +45,9 @@ export function setPar(d, raw) {
   const next = { ...mapFeatures(cur, (F) => rewrite(here ? F : F.map((f) => (f.params.ents?.some((e) => e.id === d.id) ? { ...f, params: { ...f.params, ents: f.params.ents.map(own) } } : f)), re)), params: cur.params?.map((p) => ({ ...p, expr: re(p.expr) })), entities: cur.entities.map((e) => (e.id === d.id ? own(e) : e.par ? { ...e, par: { ...e.par, expr: re(e.par.expr) } } : e)) };
   const v = valuesOf(next)[name.toLowerCase()];
   if (v == null) return bad(`"${expr}" hesaplanamıyor`);
+  // a size of a shaft from the machine elements changes its own step only
+  const mill = here && cur.space?.kind === "sketch" && (!old || old === name) && resize(cur, cur.space.id, now, v, { name, expr: re(expr) });
+  if (mill) { const no = mill.error || commit(() => mill.doc); if (mill.error) log(no, "err"); else if (!no) log(`${name} = ${num(v, 4)}`, "result"); return no; }
   if (here) next.entities = together(next.entities, next.entities.find((e) => e.id === d.id), v);
   const err = commit(() => (old ? renameInConfs(next, old, name) : next));
   if (!err) log(`${name} = ${expr}${String(+v.toFixed(6)) === String(expr).replace(",", ".") ? "" : ` = ${num(v, 4)}`}`, "result");

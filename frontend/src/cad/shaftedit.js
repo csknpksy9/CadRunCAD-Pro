@@ -8,6 +8,7 @@ import { keyFor } from "./machtables";
 import { fresh } from "./machcalc";
 import { modelOf } from "./machmodel";
 import { num } from "./dims";
+import { measured } from "./drive";
 
 const T = 1e-6, c6 = (v) => +v.toFixed(6);
 export const entsOf = (doc, id) => (doc.space?.kind === "sketch" && doc.space.id === id ? doc.entities : sketchOf(doc, id)?.params.ents);
@@ -40,6 +41,35 @@ export function stretchOf(sh, d) {
   if (!d.p1 || !d.p2 || d.c || d.r != null || d.kind === "angular" || d.rotated === "v" || (d.rotated !== "h" && Math.abs(d.p1[1] - d.p2[1]) > T)) return null;
   const lo = Math.min(d.p1[0], d.p2[0]), hi = Math.max(d.p1[0], d.p2[0]), steps = sh.S.flatMap((s, i) => (s.a >= lo - T && s.b <= hi + T ? [i] : []));
   return !steps.length ? null : steps.length === sh.S.length ? { total: true } : { steps };
+}
+
+// The step whose surface a point lies on, or -1 on the axis, or null
+function levelOf(sh, p, ref, pre) {
+  if (Math.abs(p[1] - sh.y) < 1e-5) return -1;
+  const k = String(ref?.[0] || "").startsWith(pre) ? +(ref[0].slice(pre.length).match(/^d(\d+)$/) || [])[1] : NaN;
+  if (sh.S[k]) return k;
+  const i = sh.S.findIndex((s) => Math.abs(p[1] - sh.y - s.r) < 1e-5 && p[0] >= s.x0 - T && p[0] <= s.x1 + T);
+  return i < 0 ? null : i;
+}
+// A measured height: { step, from } (from: -1 the axis, or the step it is counted from), or null
+function heightOf(sh, d, pre) {
+  if (!d.p1 || !d.p2 || d.r != null || d.kind === "angular" || d.rotated === "h" || (d.rotated !== "v" && Math.abs(d.p1[0] - d.p2[0]) > T)) return null;
+  const a = levelOf(sh, d.p1, d.ref?.p1, pre), b = levelOf(sh, d.p2, d.ref?.p2, pre);
+  if (a == null || b == null || a === b) return null;
+  return b < 0 ? { step: a, from: -1 } : { step: b, from: a };
+}
+
+// Sizes that the user has put on the outline go along; those that hold a number hold the new one. par: what the changed one is to hold
+function withDims(entry, ents, next, sh, now, id, par) {
+  const pre = `${entry.roles.prof}p`, out = [];
+  for (const e of next) {
+    if (e.type !== "dim" || !e.p1 || !e.p2 || e.r != null || e.kind === "angular") { out.push(e); continue; }
+    const go = (p, ref) => { const i = levelOf(sh, p, ref, pre), x = sh.S.reduce((v, s, k) => v + (p[0] >= s.b - T ? now.S[k].b - now.S[k].a - (s.b - s.a) : 0), 0); return [c6(p[0] + x), i == null || i < 0 ? p[1] : c6(p[1] + now.S[i].r - sh.S[i].r)]; };
+    const q = { ...e, p1: go(e.p1, e.ref?.p1), p2: go(e.p2, e.ref?.p2) }, v = measured(q), moved = Math.abs(v - measured(e)) > 1e-6, own = e.id === id;
+    if (moved && isPar(e) && !own && !/^\s*[\d.,]+\s*$/.test(e.par.expr)) return { error: `${e.par.name} ölçüsü bir formülle tutuluyor (${e.par.expr}); önce onu değiştirin` };
+    out.push({ ...e, ...(e.ref?.p1 ? {} : { p1: q.p1 }), ...(e.ref?.p2 ? {} : { p2: q.p2 }), ...(own && par ? { par } : moved && isPar(e) ? { par: { ...e.par, expr: String(c6(v)) } } : {}) });
+  }
+  return { ents: out };
 }
 
 // change: { steps: [i…], by } a length grows by that much | { total: true, by } | { step: i, dr } the radius grows
@@ -75,9 +105,9 @@ function redraw(entry, ents, sh, change) {
 // The outline drawn anew where shoulders come, go or lose their roundings; only when nothing was added to it by hand
 function anew(entry, ents, sh, { step, dr }) {
   const seg = valuesOf(entry).seg.map((s, i) => ({ ...s, L: sh.S[i].x1 - sh.S[i].x0, d: c6(2 * (sh.S[i].r + (i === step ? dr : 0))), r: +s.r || 0, key: 0 })), prof = entry.roles.prof;
-  if (!ents.every((e) => e.org || /^(p[defgh]\d+|pc[01]|ax)$/.test(e.id.startsWith(prof) ? e.id.slice(prof.length) : ""))) return null;
+  if (!ents.every((e) => e.org || e.type === "dim" || /^(p[defgh]\d+|pc[01]|ax)$/.test(e.id.startsWith(prof) ? e.id.slice(prof.length) : ""))) return null;
   const L = modelOf("shaft", { seg }, null, [sh.x0, sh.y, 0], (role) => (role === "prof" ? prof : role)).L[0].params.ents;
-  return { ents: [...L, ...ents.filter((e) => e.org)] };
+  return { ents: [...L, ...ents.filter((e) => e.org || e.type === "dim")] };
 }
 
 // How far something that reaches from lo to hi along the shaft goes: with the middle of its step when it sits there, else with
@@ -143,19 +173,27 @@ export function withShaft(doc, entry, ents) {
 }
 
 // One size of a shaft: where "total" | ["L", i] | ["d", i] | a dimension of its outline. → { doc } | { error } | null (not ours to change)
-export function resize(doc, id, where, value) {
-  const entry = shaftOf(doc, id), ents = entry && entsOf(doc, entry.roles.prof), sh = ents && !ents.some(isPar) && readShaft(entry, ents);
+// par: the name and expression that the changed dimension is to hold
+export function resize(doc, id, where, value, par = null) {
+  const entry = shaftOf(doc, id), ents = entry && entsOf(doc, entry.roles.prof), sh = ents && readShaft(entry, ents);
   if (!sh) return null;
   if (!(value > 0)) return { error: "Ölçü değeri sıfırdan büyük olmalı" };
   let change;
   if (where === "total") change = { total: true, by: value - (sh.x1 - sh.x0) };
   else if (where[0] === "L") change = { steps: [where[1]], by: value - (sh.S[where[1]].x1 - sh.S[where[1]].x0) };
   else if (where[0] === "d") change = { step: where[1], dr: value / 2 - sh.S[where[1]].r };
-  else { const s = stretchOf(sh, where); if (!s) return null; change = { ...s, by: value - Math.abs(where.p2[0] - where.p1[0]) }; }
+  else if (where.vs || where.lfac) return null;
+  else if (heightOf(sh, where, `${entry.roles.prof}p`)) {
+    const { step, from } = heightOf(sh, where, `${entry.roles.prof}p`), r = sh.S[step].r, r0 = from < 0 ? 0 : sh.S[from].r;
+    change = { step, dr: r0 + (r < r0 ? -value : value) - r };
+    if (!(r + change.dr > 0)) return { error: "Bu ölçüyle çap sıfırın altına iner" };
+  } else { const s = stretchOf(sh, where); if (!s) return null; change = { ...s, by: value - Math.abs(where.p2[0] - where.p1[0]) }; }
   if (change.steps && sh.S.length === 1) change = { total: true, by: change.by };
   let r = redraw(entry, ents, sh, change);
   if (r.error && change.dr != null) r = anew(entry, ents, sh, change) || r;
-  return r.error ? r : { doc: withShaft(doc, entry, r.ents) };
+  if (r.error) return r;
+  const now = readShaft(entry, r.ents), q = now ? withDims(entry, ents, r.ents, sh, now, where.id, par) : r;
+  return q.error ? q : { doc: withShaft(doc, entry, q.ents) };
 }
 export const withLen = (doc, id, patch) => ({ ...doc, mech: doc.mech.map((e) => (e.id === id ? { ...e, len: { ...e.len, ...patch } } : e)) });
 

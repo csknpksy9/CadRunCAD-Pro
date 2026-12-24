@@ -9,7 +9,6 @@ import { sizesOf } from "./drive";
 import { applyValue, parText, shownValue } from "./commandsValue";
 import { samplePts } from "./geom";
 import { calc } from "./calc";
-import { isPar } from "./constrain";
 import { entsOf, readShaft, resize, shaftOf } from "./shaftedit";
 
 const SIGN = { diameter: "Ø", radius: "R", jogged: "R" };
@@ -37,7 +36,7 @@ export function sketchSizes(ents) {
 
 // A shaft of the machine elements is told by its steps: their lengths, their diameters, and the whole length
 function shaftItems(s, sk, up) {
-  const e = shaftOf(s.doc, sk), ents = e && entsOf(s.doc, sk), sh = ents && !ents.some(isPar) && readShaft(e, ents);
+  const e = shaftOf(s.doc, sk), ents = e && entsOf(s.doc, sk), sh = ents && readShaft(e, ents);
   if (!sh) return null;
   const set = (where) => (raw) => {
     const v = calc(String(raw).replace(/^=/, "").replace(/[Ø]/g, "").trim());

@@ -1,9 +1,10 @@
 import { withModel } from "./commandsMach";
-import { newDoc } from "./store";
+import { getState, newDoc, setState } from "./store";
+import { applyValue } from "./commandsValue";
 import { readShaft, resize, shaftProblems, withLen } from "./shaftedit";
-import { sizesOf } from "./drive";
+import { drive, measured, sizesOf } from "./drive";
 import { areasOf } from "./solid";
-import { sketchOf } from "./spaces";
+import { enter, sketchOf } from "./spaces";
 import { samplePts } from "./geom";
 
 const build = (more = []) => {
@@ -54,4 +55,33 @@ test("a bearing on a later step goes along", () => {
   expect(d.mech.map((e) => e.at[0])).toEqual([0, 206, 201]);
   const x = (q, e) => ents(q, q.mech[e].roles.innersk)[0].p1[0];
   expect(x(d, 1) - x(d0, 1)).toBeCloseTo(5); expect(x(d, 2)).toBe(x(d0, 2));
+});
+test("a size drawn from a step to the axis changes that step only, in whichever order it was picked and whether it holds or not", () => {
+  const d0 = build(), sk = prof(d0), r = (d) => readShaft(mill(d), ents(d)).S.map((s) => s.r), dim = (p1, p2, more) => ({ id: "dm", type: "dim", layer: "0", kind: "linear", rotated: "v", p1, p2, off: [85, 10], ...more });
+  const top = [90, 20], axis = [90, 0], put = (q) => ({ ...d0, features: d0.features.map((f) => (f.id === sk ? { ...f, params: { ...f.params, ents: [...f.params.ents, ...q] } } : f)) });
+  for (const q of [dim(top, axis), dim(axis, top), dim(top, axis, { par: { name: "d1", expr: "20" } })]) {
+    setState({ doc: enter(put([q]), { kind: "sketch", id: sk }) });
+    expect(applyValue(getState().doc.entities.find((e) => e.id === "dm"), "25")).toBeNull();
+    const d = enter(getState().doc, null), now = ents(d).find((e) => e.id === "dm");
+    expect(r(d)).toEqual([15, 25, 17.5, 15]); expect(readShaft(mill(d), ents(d)).y).toBe(0); expect(ents(d).find((e) => e.id === `${sk}ax`).p1[1]).toBe(0);
+    expect(measured(now)).toBeCloseTo(25); if (q.par) expect(now.par.expr).toBe("25"); expect(mill(d).v.seg[1].d).toBe(50);
+  }
+  // a held size of another step stays held at its value, one on the changed step takes the new one, a formula is not broken
+  const held = put([dim(top, axis, { par: { name: "d1", expr: "20" } }), dim([170, 17.5], [170, 0], { id: "d3", par: { name: "d3", expr: "17.5" } })]), d = ok(resize(held, sk, ["d", 1], 50));
+  expect(ents(d).filter((e) => e.par).map((e) => e.par.expr)).toEqual(["25", "17.5"]);
+  expect(resize(put([dim(top, axis, { par: { name: "d1", expr: "d0*2" } })]), sk, ["d", 1], 50).error).toContain("formül");
+});
+test("the axis of any sketch stays when a distance to it changes", () => {
+  const line = (id, p1, p2, layer = "0") => ({ id, type: "line", layer, p1, p2 }), P = [[0, 0], [0, 15], [40, 15], [40, 20], [100, 20], [100, 0]];
+  const E = [...P.map((p, i) => line(`l${i}`, p, P[(i + 1) % 6])), line("ax", [-5, 0], [105, 0], "Konstrüksiyon")], q = { id: "q", type: "dim", kind: "linear", rotated: "v", p1: [70, 20], p2: [50, 0], off: [60, 10] };
+  const m = drive(q, 25, E).map, at = (id) => m.get(id) || E.find((e) => e.id === id);
+  expect(at("ax").p1).toEqual([-5, 0]); expect(at("l1").p1[1]).toBeCloseTo(15); expect(at("l3").p1[1]).toBeCloseTo(25); expect(at("l5").p1[1]).toBeCloseTo(0);
+});
+test("so it does when the distance is a held size", () => {
+  const line = (id, p1, p2, layer = "0") => ({ id, type: "line", layer, p1, p2 }), P = [[0, 0], [0, 15], [40, 15], [40, 20], [100, 20], [100, 0]];
+  const E = [...P.map((p, i) => line(`l${i}`, p, P[(i + 1) % 6])), line("ax", [-5, 0], [105, 0], "Konstrüksiyon"), { id: "q", type: "dim", layer: "0", kind: "linear", rotated: "v", p1: [70, 20], p2: [50, 0], off: [60, 10], par: { name: "d1", expr: "20" } }];
+  setState({ doc: enter({ ...newDoc(), features: [{ id: "s", type: "sketch", name: "T", params: { plane: { std: "XY" }, ents: E } }] }, { kind: "sketch", id: "s" }) });
+  expect(applyValue(E.at(-1), "25")).toBeNull();
+  const at = (id) => getState().doc.entities.find((e) => e.id === id);
+  expect(at("ax").p1[1]).toBeCloseTo(0); expect(at("l1").p1[1]).toBeCloseTo(15); expect(at("l3").p1[1]).toBeCloseTo(25); expect(at("l5").p1[1]).toBeCloseTo(0);
 });
