@@ -1,6 +1,7 @@
 // The model behind an open sketch: a shaded picture of it, seen straight onto the plane of the sketch and drawn to the
 // scale of the drawing in front of it.
 import * as THREE from "three";
+import { geometryOf, placeOf } from "@/components/cad/bodyGeo";
 
 let studio = null, made = null;
 function start() {
@@ -11,13 +12,10 @@ function start() {
 }
 function fill(ghost) {
   const { model, skin, ink } = studio;
-  while (model.children.length) model.remove(model.children[0].geometry.dispose() || model.children[0]);
+  model.clear();
   for (const b of ghost.bodies) {
-    const g = new THREE.BufferGeometry(), l = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(b.positions, 3)); g.setIndex(b.indices);
-    if (b.normals) g.setAttribute("normal", new THREE.Float32BufferAttribute(b.normals, 3)); else g.computeVertexNormals();
-    l.setAttribute("position", new THREE.Float32BufferAttribute(b.edges, 3));
-    model.add(new THREE.Mesh(g, skin), new THREE.LineSegments(l, ink));
+    const g = geometryOf(b.shape), at = placeOf(b);
+    for (const x of [new THREE.Mesh(g.solid, skin), new THREE.LineSegments(g.lines, ink)]) { if (at) { x.matrixAutoUpdate = false; x.matrix.copy(at); } model.add(x); }
   }
   made = ghost;
 }

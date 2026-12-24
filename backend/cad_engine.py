@@ -8,7 +8,8 @@ import os
 import tempfile
 import threading
 import time
-from collections import OrderedDict
+import weakref
+from collections import OrderedDict, deque
 
 import cadquery as cq
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy, BRepBuilderAPI_Sewing, BRepBuilderAPI_MakePolygon, BRepBuilderAPI_MakeFace
@@ -142,6 +143,18 @@ def _brep_from_text(text):
     return cq.Shape.importBrep(io.BytesIO(text.encode()))
 
 
+def _imported(text, fid):
+    """The same geometry often comes many times in one file; it is read, and later pictured, once."""
+    k = sha_of(text)
+    own = _read.get(k)
+    if own is None:
+        shape = _brep_from_text(text).wrapped
+        own = _read[k] = Body(shape, {i: (f"x{i}",) for i in range(1, kernel.face_map(shape).Extent() + 1)})
+    b = Body(own.shape, fid=fid)
+    b.like = (own, fid)
+    return b
+
+
 def make_feature(f, st, include_mesh=False):
     """Adds one feature to the state of the model (features.State)."""
     t, p, fid, bodies = f["type"], f.get("params", {}), f["id"], st.bodies
@@ -180,7 +193,7 @@ def make_feature(f, st, include_mesh=False):
         faces = [(face.wrapped, {}) for face in _faces_from_profiles(p["profiles"])]
         return st.apply(fid, features.revolved(faces, ax, _num(p, "angle", 360), fid), p.get("op", "new"), p.get("target"))
     if t == "imported":
-        return st.put(fid, Body(_brep_from_text(p["brep"]).wrapped, fid=fid))
+        return st.put(fid, _imported(p["brep"], fid))
     if t == "mesh":
         return st.put(fid, Body(_mesh_shape(p["positions"]).wrapped, fid=fid)) if include_mesh else None
     if t not in LEGACY:
@@ -238,37 +251,96 @@ _rows = {}  # id of a shape: (shape, row of the cut list)
 _states, _took, _lock, KEEP = OrderedDict(), {}, threading.RLock(), 300
 
 
+_read = weakref.WeakValueDictionary()  # geometry of files that is in use: sha → body
+_wide = deque([0], 20)  # how much the last builds needed, so that stepping into a part does not forget the assembly
+
+
+class Text(str):
+    """A long text that knows its hash."""
+    sha = None
+
+
+def sha_of(text):
+    k = getattr(text, "sha", None)
+    if k is None:
+        k = hashlib.sha1(text.encode()).hexdigest()
+        if isinstance(text, Text):
+            text.sha = k
+    return k
+
+
+def _short(f):
+    """A feature with the geometry of files replaced by its hash."""
+    p = f.get("params", {})
+    if f["type"] == "imported" and isinstance(p.get("brep"), str):
+        p = {**p, "brep": "sha " + sha_of(p["brep"])}
+    elif f["type"] == "part":
+        p = {**p, "features": [_short(x) for x in p.get("features") or []]}
+    elif f["type"] == "varpat":
+        p = {**p, "inst": [[_short(x) for x in r] if isinstance(r, list) else r for r in p.get("inst") or []]}
+    return [f["id"], f["type"], p]
+
+
 def _said(f):
-    return json.dumps([f["id"], f["type"], f.get("params", {})], sort_keys=True).encode()
+    return json.dumps(_short(f), sort_keys=True).encode()
+
+
+def _count(feats):
+    return sum(1 + (_count(f.get("params", {}).get("features") or []) if f["type"] == "part" else 0) for f in feats)
+
+
+CHEAP, STEP = {"part", "component"}, 64  # placed by the hundred and quickly made again: only some of these states are kept
+_deep = 0
 
 
 def build_state(feats, include_mesh=False):
     """→ features.State after all features, with .errors"""
-    key, st = hashlib.sha1(b"mesh" if include_mesh else b""), features.State()
+    global _deep
     with _lock:
-        for f in feats:
-            if f.get("suppressed"):
-                continue
-            key.update(_said(f))
-            k = key.hexdigest()
-            if k in _states:
-                st = _states[k]
-                _states.move_to_end(k)
-                continue
-            new, begun = st.copy(), time.perf_counter()
-            try:
-                make_feature(f, new, include_mesh)
-            except assembly.Partly as e:
-                new.errors.append({"id": f["id"], "message": str(e)})
-            except Exception as e:  # the feature is left out and marked in the model tree
-                new = st.copy()
-                msg = str(e).strip() if isinstance(e, (ValueError, KeyError)) else ""
-                new.errors.append({"id": f["id"], "message": msg or REFUSED.get(f["type"], "Bu değerlerle geometri oluşturulamadı")})
-                logging.info("feature %s (%s): %r", f["id"], f["type"], e)
-            st = _states[k] = new
-            _took[k] = time.perf_counter() - begun
-            while len(_states) > KEEP + 2 * len(feats):
-                _took.pop(_states.popitem(last=False)[0], None)
+        _deep += 1
+        try:
+            return _build_state([f for f in feats if not f.get("suppressed")], include_mesh)
+        finally:
+            _deep -= 1
+            if not _deep:  # what is inside parts is made on the way and must last until the end
+                _wide.append(_count(feats))
+                while len(_states) > KEEP + 2 * max(_wide):
+                    _states.popitem(last=False)
+                while len(_took) > 4 * (KEEP + 2 * max(_wide)):
+                    _took.pop(next(iter(_took)))
+
+
+def _build_state(feats, include_mesh):
+    key, keys, st, start = hashlib.sha1(b"mesh" if include_mesh else b""), [], features.State(), 0
+    for f in feats:
+        key.update(_said(f))
+        keys.append(key.hexdigest())
+    for i in range(len(keys), 0, -1):
+        if keys[i - 1] in _states:
+            st, start = _states[keys[i - 1]], i
+            break
+    for k in keys[:start]:
+        if k in _states:
+            _states.move_to_end(k)
+    own = False  # whether st is still ours to change
+    for i in range(start, len(feats)):
+        f, k, cheap = feats[i], keys[i], feats[i]["type"] in CHEAP
+        new, begun = st if own and cheap else st.copy(), time.perf_counter()
+        try:
+            make_feature(f, new, include_mesh)
+        except assembly.Partly as e:
+            new.errors.append({"id": f["id"], "message": str(e)})
+        except Exception as e:  # the feature is left out and marked in the model tree
+            new = st if new is st else st.copy()
+            msg = str(e).strip() if isinstance(e, (ValueError, KeyError)) else ""
+            new.errors.append({"id": f["id"], "message": msg or REFUSED.get(f["type"], "Bu değerlerle geometri oluşturulamadı")})
+            logging.info("feature %s (%s): %r", f["id"], f["type"], e)
+        st = new
+        _took.pop(k, None)
+        _took[k] = time.perf_counter() - begun
+        own = cheap and i + 1 < len(feats) and feats[i + 1]["type"] in CHEAP and (i + 1) % STEP != 0
+        if not own:
+            _states[k] = st
     return st
 
 
@@ -312,8 +384,46 @@ def build(feats):
                 out.append({"id": bid, "src": st.src.get(bid, bid), "name": names.get(bid.split("/")[0], bid), **kernel.mesh(b), **cut_row(st, bid, b)})
             except Exception as e:
                 errors.append({"id": bid, "message": f"Tessellation: {e}"})
-        owners = {f["id"]: st.owner(f["id"]) for f in feats if st.owner(f["id"])}
-        return {"bodies": out, "errors": errors, "frames": {k: v.json() for k, v in st.frames.items()}, "owners": owners, "ext": every_ext(st), "refs": refgeo.listed(st), "mates": st.mates, "paths": {k: v["pts"] for k, v in st.paths.items()}, "axes": {k: {"o": list(o.toTuple()), "n": list(d.toTuple())} for k, (o, d) in st.lines.items()}}
+        return {"bodies": out, "errors": errors, **_beside(st, feats)}
+
+
+def picture(feats, have=(), wait=None):
+    """The same as build(), for the screen: every shape comes once, however often it is placed, and not at all when the
+    screen has it already (have: keys). After `wait` seconds it answers with what is ready; "rest" tells how many bodies
+    are still to come. Layout: length of the head, the head as JSON, then the numbers it points to."""
+    have, rest = set(have), 0
+    with _lock:
+        st, names, bodies, geos, raw, at = build_state(feats), {f["id"]: f.get("name", f["id"]) for f in feats}, [], {}, [], 0
+        errors, end = list(st.errors), time.monotonic() + (math.inf if wait is None else wait)
+        for bid, b in st.bodies.items():
+            try:
+                own, m, pre = kernel.rooted(b)
+                if own._pic is None and time.monotonic() > end:
+                    rest += 1
+                    continue
+                g = kernel.picture(own)
+                box, cog = kernel.span(b)
+                bodies.append({"id": bid, "src": st.src.get(bid, bid), "name": names.get(bid.split("/")[0], bid), "geo": own.key, "pre": pre, **({"m": m.ravel().tolist()} if b.base else {}), "bbox": box, "cog": cog, **{k: g[k] for k in ("volume", "area", "solid")}, **cut_row(st, bid, b)})
+            except Exception as e:
+                errors.append({"id": bid, "message": f"Tessellation: {e}"})
+                continue
+            if own.key not in have:
+                have.add(own.key)
+                head = {"faces": g["faces"], "edgeGroups": g["edgeGroups"]}
+                for k, t in (("positions", "<f4"), ("normals", "<f4"), ("indices", "<u4"), ("edges", "<f8")):
+                    data = g[k].astype(t).tobytes()
+                    raw.append(data + b"\0" * (-len(data) % 8))
+                    head[k] = [at, g[k].size]
+                    at += len(raw[-1])
+                geos[own.key] = head
+        head = json.dumps({"bodies": bodies, "geos": geos, "errors": errors, "rest": rest, **_beside(st, feats)}).encode()
+    head += b" " * (-(len(head) + 8) % 8)
+    return b"".join([len(head).to_bytes(8, "little"), head, *raw])
+
+
+def _beside(st, feats):
+    """What a model says apart from its bodies."""
+    return {"frames": {k: v.json() for k, v in st.frames.items()}, "owners": {f["id"]: st.owner(f["id"]) for f in feats if st.owner(f["id"])}, "ext": every_ext(st), "refs": refgeo.listed(st), "mates": st.mates, "paths": {k: v["pts"] for k, v in st.paths.items()}, "axes": {k: {"o": list(o.toTuple()), "n": list(d.toTuple())} for k, (o, d) in st.lines.items()}}
 
 
 def every_ext(st):

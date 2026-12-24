@@ -77,11 +77,13 @@ async function leave() {
 
 // ---------- work that is not saved yet ----------
 const waiting = {}, kept = new Map(); // tab → timer; tab → the drawing that is kept
-let failed = false;
+let failed = false, effort = 0; // effort: how long writing the drawing down stops everything else, in ms; a heavy one is kept less often
 async function keep(tab, doc, file) {
   delete waiting[tab];
   try {
-    await keepWork(tab, { name: doc.name, file, doc: JSON.stringify(pack(doc)) });
+    const t = performance.now(), text = JSON.stringify(pack(doc));
+    effort = performance.now() - t;
+    await keepWork(tab, { name: doc.name, file, doc: text });
     // saved, closed or thrown away while it was being written
     if (gone || !tabDirty(tab)) await dropWork(tab);
     failed = false;
@@ -97,7 +99,7 @@ function watch() {
   if (tabDirty(activeTab) && kept.get(activeTab) !== doc) {
     kept.set(activeTab, doc);
     clearTimeout(waiting[activeTab]);
-    waiting[activeTab] = setTimeout(() => keep(activeTab, doc, file), 800);
+    waiting[activeTab] = setTimeout(() => keep(activeTab, doc, file), Math.max(800, 30 * effort));
   }
   const any = tabs.some((t) => tabDirty(t.id));
   if (any !== told && desktop()?.unsaved) { told = any; desktop().unsaved(any); }

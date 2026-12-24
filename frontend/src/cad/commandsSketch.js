@@ -1,5 +1,6 @@
 // Sketches on planes and faces, and the features made from them.
 import axios from "axios";
+import { build } from "./link";
 import { register, fits } from "./engine";
 import { getState, setState, commit, goSpace, log, runtime } from "./store";
 import { faceOf } from "./pmi";
@@ -57,7 +58,7 @@ export function openSketch(id) {
 async function loadGhost(id) {
   const s = sketchOf(doc(), id), before = payload(doc(), { upTo: id });
   try {
-    const { data } = await axios.post(`${API}/cad/build`, { features: [...before, { id, type: "sketch", params: { plane: payload({ ...doc(), rollback: null }).find((f) => f.id === id)?.params.plane || s.params.plane } }] });
+    const data = await build([...before, { id, type: "sketch", params: { plane: payload({ ...doc(), rollback: null }).find((f) => f.id === id)?.params.plane || s.params.plane } }]);
     const F = data.frames[id];
     if (inSketch() !== id) return;
     if (!F) return log(data.errors.find((e) => e.id === id)?.message || "Taslak düzlemi bulunamadı", "err");

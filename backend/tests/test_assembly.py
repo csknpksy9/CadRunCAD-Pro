@@ -1,8 +1,10 @@
 """Parts placed in an assembly, what mates hold on to, and parts that run into each other."""
+import json
 import math
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -128,3 +130,72 @@ def test_a_mate_holds_a_corner():
     assert r["errors"] == [] and r["mates"]["m"][0] == {"c": "a", "t": "point", "p": pytest.approx([40, 0, 8]), "r": 0}
     r = build(*PARTS, F("a", "component", part="P"), F("m", "mate", a={**ref, "x": "a/ex/s/l2"}, b={"std": "XY"}))
     assert len(r["errors"]) == 1
+
+
+# ---------- the picture for the screen ----------
+
+def unpacked(raw):
+    n = int.from_bytes(raw[:8], "little")
+    head, at = json.loads(raw[8:8 + n]), 8 + n
+    for g in head["geos"].values():
+        for k, t in (("positions", "<f4"), ("normals", "<f4"), ("indices", "<u4"), ("edges", "<f8")):
+            g[k] = np.frombuffer(raw, t, g[k][1], at + g[k][0])
+    return head
+
+
+def test_picture_shows_what_build_says():
+    text = eng._brep_text(eng.cq.Workplane().box(4, 5, 6).edges("|Z").fillet(1).val())
+    inner = [F("i1", "imported", brep=text)]
+    feats = [F("S", "part", features=[F("I", "part", features=inner), F("x", "component", part="I", m=TURNED(1, 2, 3)), F("y", "component", part="I", m=AT(9))]),
+             F("J", "part", features=[F("i2", "imported", brep=text)]), *PARTS, F("a", "component", part="S", m=TURNED(50)), F("b", "component", part="P", m=TURNED(100, 5, 0)), F("c", "component", part="J", m=AT(0, 40)), *PIN]
+    whole, seen = eng.build(feats), unpacked(eng.picture(feats))
+    assert seen["errors"] == [] and seen["rest"] == 0 and len(seen["geos"]) == 3  # the same geometry under two names comes once
+    assert [b["id"] for b in seen["bodies"]] == [b["id"] for b in whole["bodies"]]
+    for s, w in zip(seen["bodies"], whole["bodies"]):
+        g, m = seen["geos"][s["geo"]], np.reshape(s.get("m", AT()), (3, 4))
+        assert np.reshape(g["positions"], (-1, 3)) @ m[:, :3].T + m[:, 3] == pytest.approx(np.reshape(w["positions"], (-1, 3)), abs=2e-4)
+        assert np.reshape(g["edges"], (-1, 3)) @ m[:, :3].T + m[:, 3] == pytest.approx(np.reshape(w["edges"], (-1, 3)), abs=2e-4)
+        assert g["indices"].tolist() == w["indices"]
+        assert [f"{s['pre']}/{f['f']}" if s["pre"] else f["f"] for f in g["faces"]] == [f["f"] for f in w["faces"]]
+        assert s["bbox"] == pytest.approx(w["bbox"], abs=2e-4) and s["cog"] == pytest.approx(w["cog"], abs=2e-4) and all(s[k] == w[k] for k in ("volume", "area", "solid", "src", "name"))
+    again = unpacked(eng.picture(feats, list(seen["geos"])))
+    assert again["geos"] == {} and again["bodies"] == seen["bodies"]
+
+
+def test_opening_a_part_does_not_forget_the_assembly():
+    many = [*PARTS, *[F(f"m{i}", "component", part="PQ"[i % 2], m=AT(50 * i)) for i in range(400)]]
+    had = set(unpacked(eng.picture(many))["geos"])
+    assert set(unpacked(eng.picture(PLATE, had))["geos"]) == set()  # the part alone is the one in the assembly
+    assert unpacked(eng.picture(many, had))["geos"] == {}
+    moved = [*many[:-1], F("m399", "component", part="Q", m=AT(0, 0, 5))]
+    r = unpacked(eng.picture(moved, had))
+    assert r["geos"] == {} and r["bodies"][-1]["m"][11] == 5 and r["bodies"][0]["m"] == AT()
+
+
+def test_a_wrong_component_is_left_out_alone():
+    feats = [*PARTS, F("a", "component", part="P", m=AT()), F("bad", "component", part="nix", m=AT()), F("b", "component", part="Q", m=AT(5))]
+    r = eng.build(feats)
+    assert [b["id"] for b in r["bodies"]] == ["a", "b"] and [e["id"] for e in r["errors"]] == ["bad"]
+
+
+def test_a_big_model_comes_in_rounds():
+    feats, had, rounds = [F(f"k{i}", "box", x=30 * i, w=10 + i / 7, d=9, h=8) for i in range(5)], [], 0
+    while True:
+        r = unpacked(eng.picture(feats, had, -1 if rounds == 0 else 0.001))
+        rounds, had = rounds + 1, had + list(r["geos"])
+        if not r["rest"]:
+            break
+        assert rounds < 9
+    assert rounds > 1 and len(r["bodies"]) == len(had) == 5
+
+
+def test_geometry_is_sent_once():
+    import texts
+    text = eng._brep_text(eng.cq.Workplane().box(1, 2, 3).val())
+    texts.keep({"t1": text})
+    feats = [F("P", "part", features=[F("i", "imported", brep={"text": "t1"})]), F("a", "component", part="P", m=AT())]
+    texts.put_in(feats)
+    assert eng.build(feats)["bodies"][0]["volume"] == pytest.approx(6)
+    with pytest.raises(texts.Missing) as e:
+        texts.put_in([F("i", "imported", brep={"text": "gone"})])
+    assert e.value.args[0] == ["gone"]

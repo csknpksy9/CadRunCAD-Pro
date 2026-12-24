@@ -5,6 +5,7 @@ import { getState, setState, subscribe, log, selectable, layerOf } from "./store
 import { API, exportSolid, exportDXF, exportDWG, openFiles, pickFiles, pickOpen, saveDrawing, savePLT, saveProject } from "./io";
 import { IMPORT_ACCEPT } from "./formats";
 import { closeDoc, save, startNew } from "./session";
+import { build } from "./link";
 import { followModel, linked as follows, payload } from "./solid";
 import { modelEnts } from "./spaces";
 import "./commands2d";
@@ -114,14 +115,19 @@ subscribe(() => followCut());
 
 let told = "", unmet = "";
 export async function rebuild() {
-  const { before3d } = getState(), built = placesOf(getState().doc), features = payload(getState().doc, before3d ? { upTo: before3d } : {}), my = ++seq;
-  if (!features.length) return setState({ bodies: [], buildErrors: [], frames: {}, owners: {}, paths: {}, axes: {}, refs3d: {}, freedom: null, building: false });
+  const { before3d, doc: { features: builtFor } } = getState(), built = placesOf(getState().doc), features = payload(getState().doc, before3d ? { upTo: before3d } : {}), my = ++seq;
+  if (!features.length) return setState({ bodies: [], buildErrors: [], frames: {}, owners: {}, paths: {}, axes: {}, refs3d: {}, freedom: null, building: false, builtFor });
   setState({ building: true });
   try {
-    const { data } = await axios.post(`${API}/cad/build`, { features });
-    if (my !== seq) return;
-    if (before3d) return setState({ bodies: data.bodies, built, live: null, frames: data.frames || {}, paths: data.paths || {}, axes: data.axes || {}, refs3d: data.refs || {}, building: false });
-    setState({ bodies: data.bodies, built, live: null, buildErrors: data.errors, mates: data.mates || {}, frames: data.frames || {}, owners: data.owners || {}, paths: data.paths || {}, axes: data.axes || {}, refs3d: data.refs || {}, building: false });
+    const data = await build(features, (some) => {
+      if (my !== seq) return false;
+      const here = new Set(some.bodies.map((b) => b.id)), wanted = new Set(features.map((f) => f.id));
+      setState({ bodies: [...some.bodies, ...getState().bodies.filter((b) => !here.has(b.id) && wanted.has(b.id.split("/")[0]))], built, live: null }); // parts show up as they are ready
+      return true;
+    });
+    if (!data || my !== seq) return;
+    if (before3d) return setState({ bodies: data.bodies, built, live: null, frames: data.frames || {}, paths: data.paths || {}, axes: data.axes || {}, refs3d: data.refs || {}, building: false, builtFor });
+    setState({ bodies: data.bodies, built, live: null, buildErrors: data.errors, mates: data.mates || {}, frames: data.frames || {}, owners: data.owners || {}, paths: data.paths || {}, axes: data.axes || {}, refs3d: data.refs || {}, building: false, builtFor });
     const say = JSON.stringify(data.errors);
     if (say !== told) data.errors.forEach((e) => {
       const f = getState().doc.features.find((x) => x.id === e.id);
@@ -143,6 +149,6 @@ export async function rebuild() {
     unmet = bad.join();
     if (moved.size) setState({ doc: withPlaces(doc, moved), dirty: true }); else setState({ freedom: freedoms(doc, data.mates) });
   } catch (e) {
-    if (my === seq) { setState({ building: false }); log(`Model oluşturulamadı: ${e.message}`, "err"); }
+    if (my === seq) { setState({ building: false, builtFor }); log(`Model oluşturulamadı: ${e.message}`, "err"); }
   }
 }

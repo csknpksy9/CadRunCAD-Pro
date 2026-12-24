@@ -4,16 +4,22 @@ Every face is named after the feature and the sketch curve that made it ("f12/s/
 curve e7), and the name follows the face through cuts, fillets and patterns with the history OpenCASCADE keeps. An edge is
 known by the two faces it lies between. So a fillet finds its edge again after a dimension of an earlier sketch changed.
 """
+import io
+import itertools
 import math
+import struct
+import uuid
 
 import cadquery as cq
 import numpy as np
-from OCP.BRep import BRep_Tool
+from OCP.BinTools import BinTools, BinTools_FormatVersion
+from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepGProp import BRepGProp
 from OCP.BRepLib import BRepLib, BRepLib_ToolTriangulatedShape
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
@@ -23,11 +29,12 @@ from OCP.GProp import GProp_GProps
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_REVERSED
 from OCP.TopExp import TopExp
 from OCP.TopLoc import TopLoc_Location
-from OCP.TopoDS import TopoDS
+from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Face
 from OCP.TopTools import TopTools_IndexedDataMapOfShapeListOfShape, TopTools_IndexedMapOfShape, TopTools_ListOfShape
 from OCP.gp import gp_Ax2, gp_Ax3, gp_Dir, gp_Pln, gp_Trsf, gp_Vec
 
 LIN = 1e-6
+RUN, _count = uuid.uuid4().hex[:12] + "-", itertools.count()  # keys of this run are not those of another
 
 
 class Lost(ValueError):
@@ -39,6 +46,12 @@ def listed(shapes):
     for s in shapes:
         out.Append(s)
     return out
+
+
+def members(l):
+    """The shapes of a list; walking one from Python is slow, and most hold one or two."""
+    n = l.Size()
+    return list(l) if n > 2 else [l.First(), l.Last()][:n] if n else []
 
 
 def vec(v):
@@ -121,7 +134,7 @@ class Body:
         self.map = face_map(shape)
         names = names or {}
         self.names = [tuple(names.get(i) or (f"{fid}/{tag}{i}",)) for i in range(1, self.map.Extent() + 1)]
-        self._edges = self._mesh = self.base = None  # base: (body, location, prefix) of a placed copy
+        self._edges = self._mesh = self._pic = self._key = self._span = self.base = self.like = None  # base: (body, location, prefix) of a placed copy; like: (body, prefix) with the same shape and shorter names
 
     def faces(self):
         for i, n in enumerate(self.names, 1):
@@ -141,11 +154,13 @@ class Body:
                 if BRep_Tool.Degenerated_s(e):
                     continue
                 sides = []
-                for f in m.FindFromIndex(k):
+                for f in members(m.FindFromIndex(k)):
                     if not any(f.IsSame(o) for o in sides):
                         sides.append(f)
                 if len(sides) == 1 and BRep_Tool.IsClosed_s(e, TopoDS.Face_s(sides[0])):
                     continue  # the seam of a round face is no edge to anyone but the kernel
+                if not sides:
+                    continue
                 a, b = sorted([self.names_of(sides[0]), self.names_of(sides[1]) if len(sides) > 1 else ("",)])
                 groups.setdefault((a[0], b[0]), []).append((tuple(round(c, 3) for c in middle(e)), len(rows)))
                 rows.append([e, a, b, 0, 1])
@@ -154,6 +169,13 @@ class Body:
                     rows[r][3:] = [i, len(g)]
             self._edges = rows
         return self._edges
+
+    @property
+    def key(self):
+        """What the picture of this body is known by, also outside this program."""
+        if self._key is None:
+            self._key = f"{RUN}{next(_count):x}"
+        return self._key
 
     def volume(self):
         return bulk(self.shape).Mass()
@@ -176,10 +198,15 @@ def middle(edge):
 
 
 def face_center(face):
+    return face_size(face)[1]
+
+
+def face_size(face):
+    """Area and centre of a face."""
     p = GProp_GProps()
     BRepGProp.SurfaceProperties_s(face, p)
     c = p.CentreOfMass()
-    return c.X(), c.Y(), c.Z()
+    return p.Mass(), (c.X(), c.Y(), c.Z())
 
 
 def carry(builder, sources, result, fid, extra=()):
@@ -386,34 +413,84 @@ def moved_mesh(body):
 
 def mesh(body):
     """Triangles by face and lines by edge, each with the name it is picked by."""
-    if body._mesh:
-        return body._mesh
-    if body.base:
-        body._mesh = moved_mesh(body)
-        return body._mesh
-    shape, bb = body.shape, _box(body.shape)
-    BRepMesh_IncrementalMesh(shape, max(bb.DiagonalLength / 1500, 0.01), False, 0.3, True)
-    pos, nor, idx, faces, same = [], [], [], [], {}
-    for k, (f, names) in enumerate(body.faces()):
+    if body._mesh is None:
+        body._mesh = moved_mesh(body) if body.base else {k: v.ravel().tolist() if isinstance(v, np.ndarray) else v for k, v in picture(body).items()}
+    return body._mesh
+
+
+def triangles(faces):
+    """The triangles of each face as arrays (points, normals, corners), None where there are none. The kernel hands
+    points out one by one, which takes long; written to a stream they come all at once."""
+    b, c, at, rows = BRep_Builder(), TopoDS_Compound(), [], {}  # rows: a triangulation that copies share is written once
+    b.MakeCompound(c)
+    for f in faces:
         loc = TopLoc_Location()
         tri = BRep_Tool.Triangulation_s(f, loc)
         if tri is None:
+            at.append(None)
             continue
         BRepLib_ToolTriangulatedShape.ComputeNormals_s(f, tri)
-        t, base, start, rev = loc.Transformation(), len(pos) // 3, len(idx), f.Orientation() == TopAbs_REVERSED
-        for i in range(1, tri.NbNodes() + 1):
-            p, d = tri.Node(i).Transformed(t), tri.Normal(i).Transformed(t)
-            s = -1 if rev else 1
-            pos += (_r(p.X()), _r(p.Y()), _r(p.Z()))
-            nor += (_r(d.X() * s, 3), _r(d.Y() * s, 3), _r(d.Z() * s, 3))
-        for i in range(1, tri.NbTriangles() + 1):
-            a, b, c = tri.Triangle(i).Get()
-            if rev:
-                b, c = c, b
-            idx += (base + a - 1, base + b - 1, base + c - 1)
-        s = BRepAdaptor_Surface(f)
-        c = face_center(f)
-        row = {"f": names[0], "i": 0, "n": 1, "p": [_r(q) for q in c], "s": start, "c": len(idx) - start, "t": KIND.get(s.GetType(), "other")}
+        if tri not in rows:
+            rows[tri] = len(rows)
+            only = TopoDS_Face()
+            b.MakeFace(only, tri)
+            b.Add(c, only)
+        at.append((rows[tri], loc))
+    raw = io.BytesIO()
+    BinTools.Write_s(c, raw, True, True, BinTools_FormatVersion.BinTools_FormatVersion_VERSION_4)
+    raw, got = raw.getvalue(), []
+    p = raw.index(b"\nTriangulations ") + 16
+    q = raw.index(b"\n", p)
+    count, p = int(raw[p:q]), q + 1
+    for _ in range(count):
+        n, t, uv, normal = struct.unpack_from("<ii??", raw, p)
+        p += 18
+        P = np.frombuffer(raw, "<f8", 3 * n, p).reshape(-1, 3)
+        p += 24 * n + (16 * n if uv else 0)
+        T = np.frombuffer(raw, "<i4", 3 * t, p).reshape(-1, 3) - 1
+        p += 12 * t
+        N = np.frombuffer(raw, "<f4", 3 * n, p).reshape(-1, 3).astype(float) if normal else np.zeros((n, 3))
+        p += 12 * n if normal else 0
+        got.append((P, N, T))
+    out = []
+    for a in at:
+        if a is None:
+            out.append(None)
+            continue
+        P, N, T = got[a[0]]
+        if not a[1].IsIdentity():
+            M = affine(a[1].Transformation())
+            P, N = P @ M[:, :3].T + M[:, 3], N @ M[:, :3].T
+        out.append((P, N, T))
+    return out
+
+
+def affine(t):
+    return np.array([[t.Value(i, j) for j in range(1, 5)] for i in range(1, 4)])
+
+
+def picture(body):
+    """What mesh() says of a body that is no placed copy, with the numbers in arrays."""
+    if body._pic is not None:
+        return body._pic
+    if body.like:
+        body._pic = renamed(picture(body.like[0]), body.like[1])
+        return body._pic
+    shape, bb = body.shape, _box(body.shape)
+    BRepMesh_IncrementalMesh(shape, max(bb.DiagonalLength / 1500, 0.01), False, 0.3, True)
+    own, P, N, I, faces, sizes, same, base, start = list(body.faces()), [], [], [], [], [], {}, 0, 0
+    for (f, names), tri in zip(own, triangles([f for f, _ in own])):
+        if tri is None:
+            continue
+        V, D, T = tri
+        rev = f.Orientation() == TopAbs_REVERSED
+        P.append(V)
+        N.append(-D if rev else D)
+        I.append((T[:, [0, 2, 1]] if rev else T) + base)
+        s, (size, c) = BRepAdaptor_Surface(f), face_size(f)
+        sizes.append((size, c))
+        row = {"f": names[0], "i": 0, "n": 1, "p": [_r(q) for q in c], "s": start, "c": 3 * len(T), "t": KIND.get(s.GetType(), "other")}
+        base, start = base + len(V), start + 3 * len(T)
         if row["t"] == "plane":
             row["fr"] = face_frame(f).json()
         elif row["t"] == "cylinder":
@@ -427,32 +504,72 @@ def mesh(body):
     for g in same.values():
         for i, (_, r) in enumerate(sorted(g)):
             faces[r].update(i=i, n=len(g))
-    lines, groups = [], []
+    lines, groups, start = [], [], 0
     for e, a, b, i, n in body.edges():
         c = BRepAdaptor_Curve(e)
-        u0, u1, straight = c.FirstParameter(), c.LastParameter(), c.GetType() == GeomAbs_Line
-        steps = 1 if straight else max(8, min(64, math.ceil(abs(u1 - u0) / 0.1))) if c.GetType() == GeomAbs_Circle else 32
-        P = [c.Value(u0 + (u1 - u0) * j / steps) for j in range(steps + 1)]
-        start = len(lines) // 6
-        for p, q in zip(P, P[1:]):
-            lines += (_r(p.X()), _r(p.Y()), _r(p.Z()), _r(q.X()), _r(q.Y()), _r(q.Z()))
-        g = {"e": [a[0], b[0]], "i": i, "n": n, "p": [_r(q) for q in middle(e)], "s": start, "c": steps, "t": "line" if straight else "circle" if c.GetType() == GeomAbs_Circle else "curve", "l": _r(GCPnts_AbscissaPoint.Length_s(c))}
-        if g["t"] == "circle":
-            g.update(r=_r(c.Circle().Radius(), 6), ax=_ax(c.Circle().Axis()))
+        u0, u1, straight, ring = c.FirstParameter(), c.LastParameter(), c.GetType() == GeomAbs_Line, c.GetType() == GeomAbs_Circle
+        steps = 1 if straight else max(8, min(64, math.ceil(abs(u1 - u0) / 0.1))) if ring else 32
+        if ring:
+            k = c.Circle()
+            o, x, y = (np.array([v.X(), v.Y(), v.Z()]) for v in (k.Location(), k.XAxis().Direction(), k.YAxis().Direction()))
+            u = np.linspace(u0, u1, steps + 1)[:, None]
+            Q = o + k.Radius() * (np.cos(u) * x + np.sin(u) * y)
+        else:
+            Q = np.array([(p.X(), p.Y(), p.Z()) for p in (c.Value(u0 + (u1 - u0) * j / steps) for j in range(steps + 1))])
+        lines.append(np.hstack([Q[:-1], Q[1:]]))
+        g = {"e": [a[0], b[0]], "i": i, "n": n, "p": [_r(q) for q in middle(e)], "s": start, "c": steps, "t": "line" if straight else "circle" if ring else "curve", "l": _r(GCPnts_AbscissaPoint.Length_s(c))}
+        start += steps
+        if ring:
+            g.update(r=_r(k.Radius(), 6), ax=_ax(k.Axis()))
         elif straight:
             g["ax"] = _ax(c.Line().Position())
         groups.append(g)
-    v, a = bulk(shape), GProp_GProps()
-    BRepGProp.SurfaceProperties_s(shape, a)
-    whole = cq.Shape.cast(shape)
-    cog = (v if whole.Solids() else a).CentreOfMass()  # a sheet balances on its surface
-    body._mesh = {
-        "positions": pos, "normals": nor, "indices": idx, "edges": lines, "faces": faces, "edgeGroups": groups,
-        "volume": round(v.Mass(), 3) if whole.Solids() else 0, "area": round(a.Mass(), 3), "cog": [_r(cog.X()), _r(cog.Y()), _r(cog.Z())],
+    solid = bool(cq.Shape.cast(shape).Solids())
+    v, area = bulk(shape), sum(q for q, _ in sizes)
+    c = v.CentreOfMass()
+    cog = [c.X(), c.Y(), c.Z()] if solid else np.sum([q * np.array(c) for q, c in sizes], 0) / area if area else [0, 0, 0]  # a sheet balances on its surface
+    whole_of = lambda L, w: np.vstack(L) if L else np.zeros((0, w))
+    body._pic = {
+        "positions": whole_of(P, 3).round(4) + 0.0, "normals": whole_of(N, 3).round(3) + 0.0, "indices": whole_of(I, 3).astype(np.uint32), "edges": whole_of(lines, 6).round(4) + 0.0, "faces": faces, "edgeGroups": groups,
+        "volume": round(v.Mass(), 3) if solid else 0, "area": round(area, 3), "cog": [_r(q) for q in cog],
         "bbox": [bb.xmin, bb.ymin, bb.zmin, bb.xmax, bb.ymax, bb.zmax],
-        "solid": whole.isValid() and len(whole.Solids()) > 0,
+        "solid": solid and BRepCheck_Analyzer(shape, True, True).IsValid(),
     }
-    return body._mesh
+    return body._pic
+
+
+def renamed(m, prefix):
+    name = lambda n: n and f"{prefix}/{n}"
+    return {**m, "faces": [{**f, "f": name(f["f"])} for f in m["faces"]], "edgeGroups": [{**g, "e": [name(e) for e in g["e"]]} for g in m["edgeGroups"]]}
+
+
+def rooted(body):
+    """A placed copy as (the body whose picture it shows, its place as a 3x4 matrix, the start of its names); also through
+    copies inside copies."""
+    M, pre = np.eye(4), []
+    while body.base:
+        m = np.eye(4)
+        m[:3] = affine(body.base[1].Transformation())
+        M = M @ m
+        pre.append(body.base[2])
+        body = body.base[0]
+    if body.like:
+        pre.append(body.like[1])
+        body = body.like[0]
+    return body, M[:3], "/".join(pre)
+
+
+def span(body):
+    """Where a body lies: its box and centre of mass."""
+    if body._span is None:
+        own, M, _ = rooted(body)
+        m = picture(own)
+        if body.base:
+            P, c = m["positions"] @ M[:, :3].T + M[:, 3], M[:, :3] @ m["cog"] + M[:, 3]
+            body._span = ([*P.min(0).tolist(), *P.max(0).tolist()] if len(P) else m["bbox"]), [_r(v) for v in c]
+        else:
+            body._span = m["bbox"], m["cog"]
+    return body._span
 
 
 def axis_of(shape):

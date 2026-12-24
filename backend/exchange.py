@@ -162,7 +162,7 @@ def _read_xcaf(path, iges):
                 pid = entry(ref)
                 if pid:
                     name = _label_name(c)
-                    out.append(asm.component(pid, matrix(XCAFDoc_ShapeTool.GetLocation_s(c)), None if name.startswith("NAUO") or name.isdigit() else name))
+                    out.append(asm.component(pid, matrix(XCAFDoc_ShapeTool.GetLocation_s(c)), None if name.startswith(("NAUO", "=>[")) or name.isdigit() else name))
         return out
 
     roots, comps = TDF_LabelSequence(), []

@@ -7,13 +7,13 @@ import uuid
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 
 from dotenv import load_dotenv
 from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from motor.motor_asyncio import AsyncIOMotorClient
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.cors import CORSMiddleware
 
@@ -28,6 +28,7 @@ import prepare
 import exchange
 import native_cad
 import pdf_read
+import texts
 
 try:  # launched as `backend.server` (the default)
     from backend.clerk_auth import clerk_router, require_user
@@ -46,8 +47,21 @@ app = FastAPI()
 api_router = APIRouter(prefix="/api")
 
 
+@app.exception_handler(texts.Missing)
+async def texts_missing(request, e):
+    return JSONResponse({"detail": "Model yeniden gönderilmeli", "missing": e.args[0]}, 428)
+
+
 class FeaturesIn(BaseModel):
     features: List[dict]
+    texts: Dict[str, str] = {}  # geometry of files that the page has not sent before: id → text; features hold {"text": id} instead
+
+    @model_validator(mode="after")
+    def with_texts(self):  # `texts` here is the module
+        texts.keep(self.texts)
+        self.texts = {}
+        texts.put_in(self.features)
+        return self
     name: Optional[str] = "model"
     pmi: List[dict] = []  # sizes and tolerances of the model, see gdt.py
     looks: dict = {}
@@ -74,7 +88,17 @@ async def root():
 
 @api_router.post("/cad/build")
 async def cad_build(body: FeaturesIn):
-    return await run_in_threadpool(cad_engine.build, body.features)
+    return JSONResponse(await run_in_threadpool(cad_engine.build, body.features))
+
+
+class PictureIn(FeaturesIn):
+    have: List[str] = []
+    wait: Optional[float] = None
+
+
+@api_router.post("/cad/picture")
+async def cad_picture(body: PictureIn):
+    return Response(await run_in_threadpool(cad_engine.picture, body.features, body.have, body.wait), media_type="application/octet-stream")
 
 
 class DrawingIn(FeaturesIn):

@@ -1,5 +1,6 @@
 // Hesapla (Evaluate): looking at the model without changing it.
 import axios from "axios";
+import { build } from "./link";
 import { register } from "./engine";
 import { getState, setState, commit, log, subscribe } from "./store";
 import { fmt, uid } from "./geom";
@@ -170,7 +171,7 @@ async function study(name, values) {
     const { doc: d, error } = withValue(d0, name, String(v));
     if (error) { rows.push({ text: `${name} = ${v}: ${error}`, bad: true }); continue; }
     try {
-      const { data } = await axios.post(`${API}/cad/build`, { features: payload(d) }), B = data.bodies.filter((b) => b.solid), V = B.reduce((s, b) => s + b.volume, 0), known = B.length && B.every((b) => densityOf(d, d.mats?.[b.src]));
+      const data = await build(payload(d)), B = data.bodies.filter((b) => b.solid), V = B.reduce((s, b) => s + b.volume, 0), known = B.length && B.every((b) => densityOf(d, d.mats?.[b.src]));
       const m = known && B.reduce((s, b) => s + (b.volume * densityOf(d, d.mats[b.src])) / 1000, 0), box = B.length ? [0, 1, 2].map((i) => fmt(Math.max(...B.map((b) => b.bbox[i + 3])) - Math.min(...B.map((b) => b.bbox[i])), 1)).join(" × ") : "";
       rows.push({ V, value: [name, v], bad: data.errors.length > 0, text: `${name} = ${v}: hacim ${fmt(V, 1)} mm³${known ? `, kütle ${g(m)}` : ""}, ölçü ${box}${data.errors.length ? `, ${data.errors.length} özellik oluşmadı` : ""}` });
     } catch (e) { return log(`Tasarım çalışması durdu: ${e.message}`, "err"); }
