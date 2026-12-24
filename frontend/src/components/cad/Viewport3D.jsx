@@ -302,7 +302,7 @@ export const Viewport3D = () => {
     // ---------- reference planes ----------
     const buildPlanes = () => {
       clear(planeG);
-      const s = getState(), b = modelBox(), R = Math.max(30, b.getSize(new THREE.Vector3()).length() * 0.62), wants = s.prompt?.kind === "pick" && (s.prompt.accept.includes("plane") || s.prompt.accept.includes("axis"));
+      const s = getState(), b = modelBox(), R = Math.max(30, b.getSize(new THREE.Vector3()).length() * 0.62), wants = s.prompt?.kind === "pick" && s.prompt.accept.some((k) => k === "plane" || k === "axis");
       const list = [...Object.keys(PLANES).map((k) => ({ ref: { std: k }, F: STD_FRAMES[k], name: PLANES[k] })), ...s.doc.features.filter((f) => f.type === "plane" && !f.suppressed && s.frames[f.id]).map((f) => ({ ref: { plane: f.id }, F: s.frames[f.id], name: f.name }))];
       const alone = !!s.prompt || s.doc.features.some((f) => f.type === "sketch" && f.id === s.selectedFeature) || s.pick3d.some((q) => q.ref.std || q.ref.plane); // the others only stand in the way of the chosen one
       for (const { ref, F, name } of list) {
@@ -317,9 +317,13 @@ export const Viewport3D = () => {
         l.userData.edge = t.userData.edge = m.userData.edge = new THREE.Vector3(...F.n);
         planeG.add(m, l, t);
       }
+      if (s.plane3d) { // the plane that the value being typed would give
+        const F = s.plane3d, [u, v] = toFrame(F, b.isEmpty() ? [0, 0, 0] : b.getCenter(new THREE.Vector3()).toArray()), P = [[-R, -R], [R, -R], [R, R], [-R, R]].map(([x, y]) => new THREE.Vector3(...fromFrame(F, u + x, v + y)));
+        planeG.add(new THREE.Mesh(new THREE.BufferGeometry().setFromPoints([P[0], P[1], P[2], P[0], P[2], P[3]]), new THREE.MeshBasicMaterial({ color: 0xffb300, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false })), new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(P), new THREE.LineBasicMaterial({ color: 0xffb300 })));
+      }
       for (const f of s.doc.features) { // reference axes
         const A = f.type === "axis" && !f.suppressed && s.axes[f.id], ref = { ax: f.id }, on = s.selectedFeature === f.id || s.pick3d.some((q) => sameRef(q.ref, ref)), hot = s.hover3d && sameRef(s.hover3d.ref, ref);
-        if (!A || (!on && !s.showPlanes && !(s.prompt?.kind === "pick" && s.prompt.accept.includes("axis")))) continue;
+        if (!A || (!on && !s.showPlanes && !(s.prompt?.kind === "pick" && s.prompt.accept.some((k) => k === "axis" || k === "line")))) continue;
         const o = new THREE.Vector3(...A.o), n = new THREE.Vector3(...A.n), mid = b.getCenter(new THREE.Vector3()), k = n.dot(mid.sub(o)), col = on ? 0x00e5ff : hot ? 0xffb300 : 0xff9f0a, at = (d) => o.clone().addScaledVector(n, k + d);
         const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([at(-R), at(R)]), new THREE.LineDashedMaterial({ color: col, dashSize: R / 12, gapSize: R / 30 })), t = label(f.name, on ? "#00E5FF" : "#FF9F0A", R * 0.42);
         l.computeLineDistances(); l.userData = { ref }; t.position.copy(at(R * 1.03));
@@ -366,7 +370,7 @@ export const Viewport3D = () => {
       clear(sketchG);
       const s = getState(), sel = new Set(s.selection);
       // sketches of the model, on their planes: shown until a feature uses them, and while one is asked for
-      const F = s.doc.features, picking = s.prompt?.kind === "pick" && s.prompt.accept.some((k) => k === "sketch" || k === "axis" || k === "path"), used = new Set(F.flatMap((f) => needs(f, F)));
+      const F = s.doc.features, picking = s.prompt?.kind === "pick" && s.prompt.accept.some((k) => ["sketch", "axis", "line", "path"].includes(k)), used = new Set(F.flatMap((f) => needs(f, F)));
       for (const f of F) {
         const fr = s.frames[f.id], on = s.selectedFeature === f.id || s.pick3d.some((q) => q.ref.sketch === f.id), hot = s.hover3d?.ref.sketch === f.id;
         if (f.type !== "sketch" || f.suppressed || !fr || !f.params.ents || (used.has(f.id) && !on && !picking)) continue;
@@ -516,13 +520,14 @@ export const Viewport3D = () => {
       const solid = list.find((h) => h.object.isMesh && h.object.userData.b), near = solid ? solid.distance : Infinity;
       if (accept.includes("pt")) { const c = pointNear(ev); if (c) return c; }
       if (accept.includes("corner")) { const c = cornerAt(ev, true); if (c) return c; }
-      if (accept.includes("edge") || accept.includes("axis")) {
+      const straight = accept.includes("axis") || accept.includes("line");
+      if (accept.includes("edge") || straight) {
         const L = list.filter((h) => h.object.isLineSegments && h.object.userData.b && h.distance < near + tol * 3).map((h) => { const o = h.object.userData.b, i = h.index / 2, q = o.edgeGroups?.find((g) => i >= g.s && i < g.s + g.c); return q && { q, o, h, off: h.distanceToRay ?? hitGap(h) }; }).filter(Boolean).sort((a, b) => a.off - b.off);
         if (L[0]) { const { q, o, h } = L[0]; out.push({ ref: { e: q.e, i: q.i, n: q.n, p: q.p }, shape: q.t, l: q.l, r: q.r, ax: q.ax, body: o.id, p: h.point.toArray() }); }
       }
       const sk = list.filter((h) => h.object.userData.sketch && h.distance < near + tol * 3), line = sk.find((h) => h.object.isLine);
-      if (line && accept.includes("axis") && line.object.userData.straight) out.push({ ref: { sketch: line.object.userData.sketch, line: line.object.userData.line } });
-      const axl = accept.includes("axis") && list.find((h) => h.object.isLine && h.object.userData.ref?.ax);
+      if (line && straight && line.object.userData.straight) out.push({ ref: { sketch: line.object.userData.sketch, line: line.object.userData.line } });
+      const axl = straight && list.find((h) => h.object.isLine && h.object.userData.ref?.ax);
       if (axl) out.push({ ref: axl.object.userData.ref });
       if (sk[0] && (accept.includes("sketch") || accept.includes("path"))) { const u = (line || sk[0]).object.userData; out.push({ ref: { sketch: u.sketch, ...(u.path ? { path: 1 } : {}) } }); }
       const face = solid?.object.userData.b.faces?.find((f) => solid.faceIndex * 3 >= f.s && solid.faceIndex * 3 < f.s + f.c);
@@ -725,14 +730,14 @@ export const Viewport3D = () => {
     const sync = () => {
       const s = getState();
       if (s.mode !== "3d") return; // caught up with when the 3D view is opened
-      const now = { lk: s.doc.looks, pn: s.doc.paint, mt: s.doc.mats, sc: s.doc.scene, lp: s.lookPanel, b: s.bodies, v: s.visual, h: s.hlBodies, sb: s.selectedBody, sf: s.selectedFeature, f: s.doc.features, e: modelEnts(s.doc), s: s.selection, l: s.doc.layers, vr: s.viewReq, zf: s.zoomFit3d, p: s.pick3d, o: s.hover3d, pr: s.prompt, fr: s.frames, sp: s.showPlanes, pa: s.paths, ax: s.axes, rf: s.refs3d, px: s.pull3d, c: s.cells, d: s.drag3d, lv: s.live, ex: s.explode, pt: s.doc.parts, sec: s.section, an: s.analysis, sv: s.sim.view, sr: s.sim.results, sq: s.sim.probes, su: s.sim.cut, si: s.sim.item, sa: s.sim.active, st: s.doc.studies, rb: s.ribbon };
+      const now = { lk: s.doc.looks, pn: s.doc.paint, mt: s.doc.mats, sc: s.doc.scene, lp: s.lookPanel, b: s.bodies, v: s.visual, h: s.hlBodies, sb: s.selectedBody, sf: s.selectedFeature, f: s.doc.features, e: modelEnts(s.doc), s: s.selection, l: s.doc.layers, vr: s.viewReq, zf: s.zoomFit3d, p: s.pick3d, o: s.hover3d, pr: s.prompt, fr: s.frames, sp: s.showPlanes, pa: s.paths, ax: s.axes, p3: s.plane3d, rf: s.refs3d, px: s.pull3d, c: s.cells, d: s.drag3d, lv: s.live, ex: s.explode, pt: s.doc.parts, sec: s.section, an: s.analysis, sv: s.sim.view, sr: s.sim.results, sq: s.sim.probes, su: s.sim.cut, si: s.sim.item, sa: s.sim.active, st: s.doc.studies, rb: s.ribbon };
       const changed = (...k) => k.some((x) => now[x] !== last[x]), first = !last.b?.length && s.bodies.length;
       if (changed("b", "v", "h", "sb", "f", "pt", "lk", "pn", "mt", "lp")) buildBodies();
       if (changed("b", "v", "h", "sb", "f", "pt", "lv", "ex", "lk", "pn", "mt", "lp")) placeBodies();
       if (changed("b", "v", "f", "lv", "ex", "sc", "pr", "lp")) furnish();
       if (changed("b", "p", "sf", "lv", "ex")) buildMarks();
       if (changed("b", "p", "o", "lv", "ex")) buildHover();
-      if (changed("b", "f", "p", "o", "pr", "fr", "sf", "sp", "ax", "rf")) buildPlanes();
+      if (changed("b", "f", "p", "o", "pr", "fr", "sf", "sp", "ax", "rf", "p3")) buildPlanes();
       if (changed("e", "s", "l", "f", "fr", "sf", "p", "o", "pr", "pa")) buildSketch();
       if (changed("c", "p", "o", "fr")) buildCells();
       if (changed("d", "pr", "px")) buildDrag();

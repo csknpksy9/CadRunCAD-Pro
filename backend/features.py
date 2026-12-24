@@ -25,6 +25,7 @@ import lettering
 import members
 import molds
 import parted
+import planes
 import prepare
 import refgeo
 import shapes
@@ -1182,25 +1183,8 @@ def originals(st, p):
     return tools
 
 
-def make_plane(st, fid, p):
-    base = st.frame(p.get("base"))
-    kind = p.get("kind", "offset")
-    if kind == "mid":
-        o = st.frame(p.get("other"))
-        if abs(base.n.dot(o.n)) < 1 - 1e-6:
-            raise ValueError("Orta düzlem için iki paralel yüz seçin")
-        st.frames[fid] = base.moved((o.o - base.o).dot(base.n) / 2)
-    elif kind == "angle":
-        o, d = st.axis(p.get("axis"))
-        n = base.n.wrapped.Rotated(gp_Ax1(o.toPnt(), d.toDir()), math.radians(num(p, "angle", 45)))
-        n = cq.Vector(n)
-        st.frames[fid] = Frame((n * o.dot(n)).toTuple(), n.toTuple())
-    else:
-        st.frames[fid] = base.moved(num(p, "d", 20) * (-1 if p.get("flip") else 1))
-
-
 MAKERS = {
-    "sketch": make_sketch, "plane": make_plane, "extrude": make_extrude, "revolve": make_revolve, "sweep": make_sweep, "loft": make_loft,
+    "sketch": make_sketch, "plane": planes.make_plane, "extrude": make_extrude, "revolve": make_revolve, "sweep": make_sweep, "loft": make_loft,
     "fillet": make_fillet, "chamfer": make_chamfer, "shell": make_shell, "draft": make_draft, "hole": make_hole,
     "linear": make_linear, "circular": make_circular, "mirror": make_mirror,
     "moveface": make_moveface, "delface": make_delface, "rib": make_rib, "helix": make_helix, "path3d": make_path3d, "split": make_split, "scale": make_scale,

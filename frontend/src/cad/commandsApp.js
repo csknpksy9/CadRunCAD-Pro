@@ -17,6 +17,7 @@ import "./commandsMach";
 import "./commandsEval";
 import "./commandsShape";
 import "./commandsRef";
+import "./commandsPlane";
 import "./commandsMesh";
 import "./commandsDirect";
 import "./commandsPmi";

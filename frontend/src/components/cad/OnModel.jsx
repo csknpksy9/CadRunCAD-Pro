@@ -128,12 +128,13 @@ const Instant = ({ q, f }) => {
 };
 
 const FaceBar = ({ q }) => {
-  const box = useRef(null), feats = useStore((s) => s.doc.features), f = feats.find((x) => x.id === q.ref.f?.split("/")[0]);
+  const box = useRef(null), feats = useStore((s) => s.doc.features), f = feats.find((x) => x.id === (q.ref.plane || q.ref.f?.split("/")[0]));
   useEachFrame((at) => { const [x, y] = at(q.p), w = box.current?.offsetWidth || 0, [W] = runtime.view3d.overlay.size(); if (box.current) box.current.style.transform = `translate(${Math.max(4, Math.min(x + 16, W - w - 4)).toFixed(0)}px, ${Math.max(4, y - 54).toFixed(0)}px)`; });
   const B = ({ id, icon, children, ...o }) => <button data-testid={`face-${id}`} className="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-[#2B3240] hover:text-white" {...o}><Icon name={icon} size={13} />{children}</button>;
   return (
     <div ref={box} className="absolute left-0 top-0 z-10 flex items-center rounded border border-[#2F3746] bg-[#1B1F28]/95 p-0.5 text-[11.5px] text-[#C9D1D9] shadow-lg" data-testid="face-bar">
       <B id="sketch" icon="PencilRuler" onClick={() => run("SKETCH3D")} title="Bu yüzeyde yeni bir taslak açar">{q.ref.f ? "Bu yüze çiz" : "Bu düzleme çiz"}</B>
+      <B id="tilt" icon="TriangleRight" onClick={() => run("SKETCHANGLE")} title="Seçeceğiniz kenar etrafında açılı bir düzlem kurar ve üzerinde taslak açar">Açılı çiz</B>
       {f && !isComponent(f) && <B id="edit" icon="Ruler" onClick={() => editFeature(f.id)} title="Çift tıklamak da açar">Ölçüleri düzenle</B>}
     </div>
   );

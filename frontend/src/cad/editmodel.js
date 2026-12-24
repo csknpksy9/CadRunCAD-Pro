@@ -2,7 +2,7 @@
 import { getState, setState, setFeatures, commit, log, within } from "./store";
 import { SOLID, isSolid, screwed } from "./featuredefs";
 import { paramsOf } from "./commands3d";
-import { evalFormula, fromFrame, isFormula, isGuide, namesOf, needs, readValue, sketchLines } from "./solid";
+import { evalFormula, fromFrame, isFormula, isGuide, namesOf, needs, readValue, sketchLines, toFrame } from "./solid";
 import { sketchOf } from "./spaces";
 import { dimGeom, num } from "./dims";
 import { sizesOf } from "./drive";
@@ -50,6 +50,11 @@ function shaftItems(s, sk, up) {
 }
 
 const valueText = (raw, names, unit) => { const v = evalFormula(raw, names); return `${v == null ? "?" : num(+v, 4)}${unit}${isFormula(raw) ? " ƒ" : ""}`; };
+// The middle of the model dropped onto a reference plane
+function onPlane(s, id) {
+  const F = s.frames[id], B = s.bodies, c = B.length ? [0, 1, 2].map((i) => (Math.min(...B.map((b) => b.bbox[i])) + Math.max(...B.map((b) => b.bbox[i + 3]))) / 2) : [0, 0, 0];
+  return F && fromFrame(F, ...toFrame(F, c).slice(0, 2));
+}
 // What is written on the model for a feature: { key, text, start, at, lines, row, set(text) → error or null }
 export function editItems(s, id) {
   const F = s.doc.features, f = F.find((x) => x.id === id);
@@ -67,7 +72,7 @@ export function editItems(s, id) {
     }
   }
   const box = isSolid(f) ? f.params : null, defs = f.type === "sketch" ? [] : isSolid(f) ? SOLID[f.type].params.filter((d) => ["num", "len"].includes(d.t) && !d.in && (!d.when || d.when(f.params)) && (d.t === "len" || (f.params[d.k] ?? d.d) !== 0)) : paramsOf(f.type).map(([k, l, d]) => ({ k, l, d, t: "num" }));
-  const face = s.bodies.flatMap((b) => b.faces || []).find((x) => x.f.split("/")[0] === f.id), body = s.bodies.find((b) => b.id === (s.owners[f.id] || f.params.target || f.id)), spot = face?.p || (body && [0, 1, 2].map((i) => (body.bbox[i] + body.bbox[i + 3]) / 2)) || [0, 0, 0];
+  const face = s.bodies.flatMap((b) => b.faces || []).find((x) => x.f.split("/")[0] === f.id), body = s.bodies.find((b) => b.id === (s.owners[f.id] || f.params.target || f.id)), spot = face?.p || (body && [0, 1, 2].map((i) => (body.bbox[i] + body.bbox[i + 3]) / 2)) || (f.type === "plane" && onPlane(s, f.id)) || [0, 0, 0];
   let row = 0;
   for (const d of defs) {
     const raw = f.params[d.k] ?? d.d, rise = box && f.type === "extrude" && d.k === "h" && lift(s, f, own[0], +evalFormula(raw, names)), deg = /°$/.test(d.l);

@@ -440,21 +440,6 @@ register("MIRRORFEATURE", function* () {
   if (d) addFeature("mirror", { ...s, about: d.ref });
 }, { alias: ["AYNAOZELLIK"], mode: "3d" });
 
-register("PLANE", function* () {
-  const a = yield* pick("Dayanak düzlemi veya yüzü seçin", ["plane"], { options: [{ key: "O", label: "İki yüzün ortası" }, { key: "A", label: "Kenar etrafında açılı" }] });
-  if (!a) return;
-  if (a === "O" || a === "A") {
-    const p = yield* pick(a === "O" ? "Birinci yüzü seçin" : "Dayanak düzlemi veya yüzü seçin", ["plane"], { fresh: true });
-    const q = p && (yield* pick(a === "O" ? "İkinci yüzü seçin" : "Düzlemin döneceği kenarı seçin", [a === "O" ? "plane" : "axis"], { fresh: true }));
-    if (!q) return;
-    if (a === "O") return void addFeature("plane", { kind: "mid", base: p.ref, other: q.ref });
-    const g = yield* number("Açı°", 45);
-    if (g != null) addFeature("plane", { kind: "angle", base: p.ref, axis: q.ref, angle: g });
-    return;
-  }
-  const d = yield* number("Uzaklık", 20);
-  if (d != null) addFeature("plane", { kind: "offset", base: a.ref, d });
-}, { alias: ["DUZLEM", "REFPLANE"], mode: "3d" });
 register("SHOWPLANES", () => { setState((s) => ({ showPlanes: !s.showPlanes, mode: "3d" })); }, { alias: ["DUZLEMLER"] });
 
 // Sizes of what is picked in the model

@@ -335,6 +335,22 @@ def make_boundary(st, fid, p):
 
 # ---------- sheets from what is there ----------
 
+def flat_face(edges):
+    """One flat face from closed rings of edges: the widest is its outline, those inside it are holes."""
+    wires = cq.Wire.combine(edges, 1e-4)
+    if not all(w.IsClosed() for w in wires):
+        raise ValueError("Seçilen kenarlar kapalı bir halka oluşturmuyor")
+    wires.sort(key=lambda w: -w.BoundingBox().DiagonalLength)
+    try:
+        f = cq.Face.makeFromWires(wires[0], wires[1:])
+        ok = f.isValid() and f.geomType() == "PLANE"
+    except Exception:
+        ok = False
+    if not ok:
+        raise ValueError("Seçilen kenarlar aynı düzlemde değil; eğri bir yüzey için Yama komutunu kullanın")
+    return f
+
+
 def make_patch(st, fid, p):
     """Closes a ring of edges, or fills the closed outline of a sketch."""
     if p.get("sketch"):
@@ -344,6 +360,8 @@ def make_patch(st, fid, p):
     if not found:
         raise ValueError("Yamanın kenarları seçilmemiş")
     edges = [cq.Edge(e) for _, e in found]
+    if p.get("flat"):
+        return st.put(fid, Body(flat_face(edges).wrapped, fid=fid, tag="s"))
     try:
         w = cq.Wire.assembleEdges(edges)
         ring = w.IsClosed() and len(w.Edges()) == len(edges)

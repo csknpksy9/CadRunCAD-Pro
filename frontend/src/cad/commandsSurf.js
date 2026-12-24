@@ -40,6 +40,13 @@ register("SURFPATCH", function* () {
   const r = yield { kind: "text", msg: "Komşu yüzeylere yumuşak geçsin mi? [Evet/Hayır] <Hayır>" };
   if (r.type !== "cancel") addFeature("patch", { refs: L.map((q) => q.ref), smooth: /^e/i.test(r.s || "") ? 1 : 0 }, freeName("Yama"));
 }, { alias: ["YAMA", "FILLSURFACE"], mode: "3d" });
+register("SURFPLANAR", function* () {
+  closeSketch();
+  const L = yield* pick("Kapalı bir taslağı veya aynı düzlemdeki kapalı kenarları seçin, sonra Enter", ["edge", "sketch"], { multi: true });
+  if (!L) return;
+  const s = L.find((q) => q.ref.sketch);
+  addFeature("patch", s ? { sketch: s.ref.sketch, flat: 1 } : { refs: L.map((q) => q.ref), flat: 1 }, freeName("DüzlemselYüzey"));
+}, { alias: ["DUZLEMSELYUZEY", "PLANARSURFACE"], mode: "3d" });
 register("SURFOFFSET", function* () {
   const L = yield* pick("Ötelenecek yüzleri seçin, sonra Enter", ["face"], { multi: true });
   if (!L) return;

@@ -65,7 +65,7 @@ export const CommandLine = () => {
           ref={inp}
           data-testid="cmd-input"
           value={val}
-          onChange={(e) => setVal(e.target.value)}
+          onChange={(e) => { setVal(e.target.value); prompt?.live?.(e.target.value); }}
           onKeyDown={onKeyDown}
           spellCheck={false}
           autoComplete="off"
