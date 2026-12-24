@@ -7,7 +7,7 @@ import { uid } from "./geom";
 import { addFeature, extrudeDrawing, revolveDrawing } from "./commands3d";
 import { makeCon } from "./constrain";
 import { CURVES, SOLID, screwed } from "./featuredefs";
-import { CONSTRUCTION, areasOf, extEntity, fromFrame, sketchLines, pointIn, isGuide, needs, payload, sameRef, sketchData, STD_FRAMES, toFrame } from "./solid";
+import { CONSTRUCTION, areasOf, mended, extEntity, fromFrame, sketchLines, pointIn, isGuide, needs, payload, sameRef, sketchData, STD_FRAMES, toFrame } from "./solid";
 import { sketchOf } from "./spaces";
 import { API } from "./io";
 
@@ -164,7 +164,15 @@ function drawFirst(plane) {
 }
 const hasBodies = () => getState().bodies.length > 0;
 export const curvesIn = (id) => { if (!sketchOf(doc(), id)) return getState().paths[id] || []; const d = sketchData(sketchOf(doc(), id).params.ents || []); return [...d.curves, ...d.texts]; };
+// Corners of a profile that nearly meet are brought together before it is used
+export function shutGaps(id) {
+  const f = sketchOf(doc(), id), m = f?.params.ents && mended(f.params.ents);
+  if (!m) return;
+  commit((d) => ({ ...d, cons: [...(d.cons || []), ...m.cons], features: d.features.map((x) => (x.id === id ? { ...x, params: { ...x.params, ents: m.ents } } : x)) }));
+  log(`${f.name}: uçlar arasındaki en çok ${m.gap < 0.01 ? "0.01" : +m.gap.toFixed(2)} mm boşluk kapatıldı. İstemiyorsanız geri alın (U).`, "warn");
+}
 const closed = (id) => {
+  shutGaps(id);
   if (curvesIn(id).length) return true;
   log("Bu taslakta profil yok; kapalı bir şekil çizin", "err");
   return false;
@@ -256,6 +264,7 @@ const sweep = (op) => function* () {
     if (wall != null) addFeature("sweep", { round: 1, d, wall, op, ...way }, title);
     return;
   }
+  shutGaps(a.ref.sketch);
   if (path?.ref.sketch === a.ref.sketch) return log("Yol, profilden ayrı bir taslak olmalı", "err");
   addFeature("sweep", { sketch: a.ref.sketch, op, ...way }, title);
 };
@@ -268,6 +277,7 @@ const loft = (op) => function* () {
   if (!L) return;
   if (L.length < 2) return log("Loft için en az iki taslak seçin", "err");
   const ids = L.map((q) => q.ref.sketch);
+  ids.forEach(shutGaps);
   let guides = [];
   if (doc().features.some((f) => (f.type === "sketch" || CURVES.has(f.type)) && !ids.includes(f.id))) { // another sketch may lead the sides
     const r = yield { kind: "pick", msg: "Kılavuz eğri taslaklarını seçin, sonra Enter <kılavuzsuz>", accept: ["path"], multi: true, fresh: true };

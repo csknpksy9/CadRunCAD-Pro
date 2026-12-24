@@ -73,10 +73,10 @@ def make_base(st, fid, p):
     """A closed outline becomes a plate, open straight lines a bent strip."""
     sk, t, r = st.sketch(p["sketch"]), features.positive(p, "t", 2, "Sac kalınlığı"), features.positive(p, "r", 2, "Büküm yarıçapı")
     fr, side = sk["frame"], -1 if p.get("flip") else 1
-    ch = features.chains(sk["curves"])
-    if ch and all(c for c, _ in ch):
+    if features.encloses(sk):
         body = features.prism(features.regions(sk), fr.n * (t * side), fid)
     else:
+        ch = features.chains(sk["curves"])
         if len(ch) != 1:
             raise ValueError("Bükümlü sac için tek ve kesintisiz bir çizgi çizin")
         w = features.positive(p, "w", 50, "Genişlik")

@@ -102,8 +102,6 @@ def test_an_edge_cut_in_two_is_told_apart():
 def test_features_that_can_not_be_built_are_reported_and_left_out():
     f = block() + [F("f", "fillet", r=50, refs=[{"f": "e1/end"}]), F("g", "fillet", r=1, refs=[{"e": ["x/end", "y/end"]}]), HOLE]
     assert one(f, ["f", "g"])["volume"] == pytest.approx(80000 - PI * 9 * 20)
-    r = cad_engine.build(block() + [sketch("s", {"std": "XY"}, circle(0, 0, 5), circle(5, 0, 5, "d")), F("e", "extrude", sketch="s")])
-    assert "TRIM" in r["errors"][0]["message"]
     r = cad_engine.build([sketch("s", {"std": "XY"}, rect(0, 0, 9, 9)[:3]), F("e", "extrude", sketch="s")])
     assert "kapalı" in r["errors"][0]["message"]
 

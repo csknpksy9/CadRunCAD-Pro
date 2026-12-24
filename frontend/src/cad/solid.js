@@ -1,6 +1,7 @@
 // The feature list of a 3D model: what is sent to the geometry server, what depends on what, and sketches that follow
 // named values and model edges. Pure functions; the commands are in commandsSketch.js.
 import { polySegs, isClosed, dist, samplePts, add, polyArea, pointInPoly } from "./geom";
+import { rimsOf, closeGaps } from "./paths";
 import { splineNurbs, nurbsSub } from "./nurbs";
 import { profilesFrom, closedLoops } from "./modify";
 import { applyValues, isPar, makeCon, parsOf, swapName, syncCons, usedNames, valuesOf } from "./constrain";
@@ -50,15 +51,28 @@ export function sketchData(ents) {
   }
   return d;
 }
+const crossing = (a, b) => { const n = a.filter((p) => pointInPoly(p, b)).length; return n > 0 && n < a.length; };
 // The closed areas of a sketch for showing and picking: [{ outer, holes }]
 export function areasOf(ents) {
-  const L = closedLoops(ents.filter((e) => !isGuide(e) && DRAWN.has(e.type))).map((pts) => ({ pts, a: Math.abs(polyArea(pts)) })).sort((p, q) => q.a - p.a), out = [];
+  const own = ents.filter((e) => !isGuide(e) && DRAWN.has(e.type)), shut = closedLoops(own), used = new Set(shut.flatMap((l) => l.ids)), rest = own.filter((e) => !used.has(e.id)); // rest: lines that cross, overlap or lead nowhere
+  let R = [...shut, ...(rest.length ? rimsOf(rest) : [])];
+  if (R.some((a, i) => R.slice(i + 1).some((b) => crossing(a, b) || crossing(b, a)))) R = rimsOf(own); // together they are one profile
+  const L = R.map((pts) => ({ pts, a: Math.abs(polyArea(pts)) })).sort((p, q) => q.a - p.a), out = [];
   L.forEach((l, i) => {
     l.up = L.slice(0, i).reverse().find((o) => pointInPoly(l.pts[0], o.pts));
     l.deep = l.up ? l.up.deep + 1 : 0;
     if (l.deep % 2) l.up.area.holes.push(l.pts); else out.push((l.area = { outer: l.pts, holes: [] }));
   });
   return out;
+}
+
+// A sketch whose corners nearly meet, with them closed: { ents, cons: what holds them, gap }. null: nothing would be gained
+export function mended(ents) {
+  const own = ents.filter((e) => !isGuide(e) && !e.org && DRAWN.has(e.type)), r = closeGaps(own);
+  if (!r.pairs.length) return null;
+  const by = new Map(r.ents.map((e) => [e.id, e])), out = ents.map((e) => by.get(e.id) || e);
+  if (areasOf(out).length <= areasOf(ents).length) return null;
+  return { ents: out, cons: r.pairs.map((q) => makeCon("coin", q, out)).filter((c) => typeof c !== "string"), gap: r.gap };
 }
 
 // Whether a point lies in an area found by the server
