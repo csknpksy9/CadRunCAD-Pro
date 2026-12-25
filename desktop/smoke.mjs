@@ -84,6 +84,8 @@ const answerDialog = (file = "") => new Promise((res) => {
   p.once("exit", (code) => res({ 0: "answered", 3: "no dialog", 4: "dialog stays open" }[code] || `code ${code}`));
 });
 
+const whole = (step) => { const t = fs.readFileSync(step, "latin1").trim(); return t.startsWith("ISO-10303-21;") && t.endsWith("END-ISO-10303-21;"); };
+
 let app = await start();
 try {
   const { page } = app;
@@ -118,7 +120,7 @@ try {
   check(true, "3MF saved");
   await cmd("STEP");
   const step = await until(async () => fs.readdirSync(out).find((f) => f.endsWith(".step")), "STEP file");
-  check(fs.readFileSync(path.join(out, step), "latin1").startsWith("ISO-10303-21"), "STEP saved");
+  check(whole(path.join(out, step)), "STEP saved");
   await page.click("[data-testid=tree-plane-XY]"); await cmd("TASLAK"); await sleep(800);
   await cmd("REC", "200,0", "240,30", "EXTRUDE", "10");
   await until(async () => (await text(page)).includes("12000 mm³"), "sketch and extrusion");
@@ -240,6 +242,15 @@ try {
   app = await start(path.join(out, fs.readdirSync(out).find((f) => f.endsWith(".pdf"))));
   await until(async () => /\.pdf açıldı/.test(await text(app.page)), "PDF file the program was started with");
   check(true, "a PDF given at the start is opened as a drawing");
+  // a part whose name has letters that a web header cannot hold
+  await stop(app, (await app.page.$eval("[data-testid=doc-title]", (e) => e.textContent)).includes("*") ? "ask-drop" : undefined);
+  const part = path.join(out, "Şase ığİ.cadrun");
+  fs.writeFileSync(part, JSON.stringify({ app: "CADRUN", version: 1, name: "Şase ığİ", entities: [], blocks: {}, features: [{ id: "b", type: "box", name: "Çene", params: { l: 60, w: 40, h: 20 }, suppressed: false }] }));
+  app = await start(part);
+  await until(async () => (await text(app.page)).includes("Şase ığİ.cadrun açıldı"), "part with a Turkish name");
+  await app.page.click("[data-testid=cmd-input]"); await app.page.keyboard.type("STEP"); await app.page.keyboard.press("Enter");
+  await until(async () => whole(path.join(out, "Şase_ığİ.step")), "STEP file with a Turkish name", 20000);
+  check(true, "STEP saved under a Turkish name");
   const data = path.join(import.meta.dirname, "..", "backend", "tests", "data");
   for (const f of ["plaka.sldprt", "pim.prt"]) {
     await stop(app, (await app.page.$eval("[data-testid=doc-title]", (e) => e.textContent)).includes("*") ? "ask-drop" : undefined);

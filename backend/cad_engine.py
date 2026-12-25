@@ -510,20 +510,19 @@ def export(feats, fmt, pmi=(), looks=None, paint=()):
     if fmt in exchange.MESHES:
         with _lock:
             return whole(exchange.write_mesh([(names.get(bid, bid), s) for bid, s in bodies.items()], fmt), fmt), errors
-    suffix = {"step": ".step", "stl": ".stl", "brep": ".brep", "iges": ".igs"}[fmt]
+    if fmt == "step":
+        with _lock:
+            return whole(gdt.write(build_state(feats, True), names, pmi, looks or {}, paint), fmt), errors
+    suffix = {"stl": ".stl", "brep": ".brep", "iges": ".igs"}[fmt]
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, "out" + suffix)
-        if fmt == "step":
-            with _lock:
-                gdt.write(build_state(feats, True), names, pmi, looks or {}, paint, path)
+        comp = cq.Compound.makeCompound(list(bodies.values()))
+        if fmt == "stl":
+            comp.exportStl(path, tolerance=0.01, angularTolerance=0.1)
+        elif fmt == "brep":
+            comp.exportBrep(path)
         else:
-            comp = cq.Compound.makeCompound(list(bodies.values()))
-            if fmt == "stl":
-                comp.exportStl(path, tolerance=0.01, angularTolerance=0.1)
-            elif fmt == "brep":
-                comp.exportBrep(path)
-            else:
-                _write_iges(comp, path)
+            _write_iges(comp, path)
         with open(path, "rb") as fh:
             return whole(fh.read(), fmt), errors
 

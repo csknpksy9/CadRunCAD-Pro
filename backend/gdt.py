@@ -4,6 +4,8 @@ What is written has two sides: the meaning, tied to faces and edges, which measu
 lines and letters beside the model, which every viewer shows. Entries come from the browser with their places solved:
 { k, refs, v, up, lo, code, mark, on, at, lines, rows, letter, text }, see frontend/src/cad/pmi.js.
 """
+import io
+import logging
 import math
 import re
 
@@ -110,8 +112,8 @@ def colour(s):
     return Quantity_Color(*(int(s[i:i + 2], 16) / 255 for i in (0, 2, 4)), Quantity_TOC_sRGB)
 
 
-def write(st, names, pmi, looks, paint, path):
-    """The bodies of a model with their names, colours, sizes and tolerances. → texts about what could not be written
+def write(st, names, pmi, looks, paint):
+    """The bodies of a model with their names, colours, sizes and tolerances. → the file
 
     looks: colours by body, paint: [{ref, color}] for single faces."""
     doc = TDocStd_Document(TCollection_ExtendedString("XmlOcaf"))
@@ -275,16 +277,17 @@ def write(st, names, pmi, looks, paint, path):
         if not w.Transfer(doc, STEPControl_AsIs):
             raise ValueError("STEP dosyası oluşturulamadı")
         APIHeaderSection_MakeHeader(w.ChangeWriter().Model()).SetName(_text("CADRUN"))
-        if w.Write(path) != IFSelect_RetDone:
+        out = io.BytesIO()  # not by way of a file: a full disk or a folder name cannot spoil it
+        if w.WriteStream(out) != IFSelect_RetDone:
             raise ValueError("STEP dosyası yazılamadı")
     finally:
         Interface_Static.SetCVal_s("write.step.schema", old)
-    with open(path, "rb") as fh:
-        text = fh.read()
+    if notes:
+        logging.warning("not written to the STEP file: %s", "; ".join(notes))
+    text = out.getvalue()
     if not text.isascii():  # letters beyond ASCII have a spelling of their own in these files
-        with open(path, "wb") as fh:
-            fh.write(re.sub(r"[^\x00-\x7f]+", lambda m: "\\X2\\" + m[0].encode("utf-16-be").hex().upper() + "\\X0\\", text.decode("utf-8", "replace")).encode("ascii"))
-    return notes
+        text = re.sub(r"[^\x00-\x7f]+", lambda m: "\\X2\\" + m[0].encode("utf-16-be").hex().upper() + "\\X0\\", text.decode("utf-8", "replace")).encode("ascii")
+    return text
 
 
 # ---------- reading ----------

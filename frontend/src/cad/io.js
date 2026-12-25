@@ -37,7 +37,7 @@ export async function download(data, name, type = "application/octet-stream") {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  setTimeout(() => URL.revokeObjectURL(url), 600000); // a browser that asks where to save reads it only after the answer
   return true;
 }
 
