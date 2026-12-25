@@ -1,5 +1,4 @@
 import { useEffect } from "react";
-import { Link } from "react-router-dom";
 import { AuthBridge, AuthButtons } from "@/components/auth/AuthControls";
 import { MenuBar } from "@/components/cad/MenuBar";
 import { Ribbon } from "@/components/cad/Ribbon";
@@ -32,9 +31,6 @@ const HeaderRight = () => (
     <button onClick={() => run("PROJECTS")} data-testid="header-projects-btn" className="flex h-[22px] items-center gap-1 rounded border border-[#3E485C] px-2 text-[11px] hover:border-[#00E5FF] hover:text-[#00E5FF]">
       <Icon name="Cloud" size={13} /> Projelerim
     </button>
-    <Link to="/native" data-testid="header-native-link" className="flex h-[22px] items-center gap-1 rounded border border-[#3E485C] px-2 text-[11px] hover:border-[#00E5FF] hover:text-[#00E5FF]">
-      <Icon name="Cpu" size={13} /> Native
-    </Link>
     <AuthButtons />
   </>
 );

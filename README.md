@@ -95,6 +95,15 @@ CLERK_PUBLISHABLE_KEY=...
 CLERK_SECRET_KEY=...
 ```
 
+Arayüz sunucudan ayrı bir adreste duruyorsa o adres `CORS_ORIGINS` ile bildirilir; bildirilmeyen sitelerin istekleri reddedilir.
+
+## Gizlilik
+
+- Program ölçüm, reklam ya da izleme kodu içermez. Çizimler bilgisayarda kalır.
+- Masaüstü programının motoru yalnız aynı bilgisayardan ve yalnız programın kendi penceresinden gelen istekleri yanıtlar.
+- Sayfa, sunucusundan başka bir adrese bağlanamaz; bunu tarayıcı uygular (Content-Security-Policy, `backend/server.py`).
+- Tek istisna, sunucuyu kuranın açtığı isteğe bağlı bulut kaydıdır: oturum Clerk ile açılır, giriş yapan kullanıcının kaydettiği çizimler o kurulumun veritabanına yazılır. Windows programında bu özellik kapalıdır.
+
 ## Testler
 
 ```bash
@@ -109,7 +118,6 @@ cd backend && ../.venv/bin/python -m pytest     # sunucu 8001 portunda açıkken
 - `backend/cam`: takım yolları (freze, torna) ve kumandaların G-kodu çıktısı
 - `dwg`: DWG dosyalarını DXF'e ve geri çeviren Rust kodu, derlenmişi `frontend/public/dwg` içinde
 - `desktop`: masaüstü penceresi, kurulum dosyası ve paket denemesi
-- `backend/native`: dondurulmuş, ayrı C++/Qt denemesi
 
 ## Lisans
 

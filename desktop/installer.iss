@@ -28,6 +28,10 @@ Name: "tr"; MessagesFile: "compiler:Languages\Turkish.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"
+; an update leaves nothing of the older version behind
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\_internal\native"
+Type: filesandordirs; Name: "{app}\_internal\frontend"
 [Files]
 Source: "..\dist\CADRUN\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 [Registry]

@@ -14,7 +14,7 @@ a = Analysis(
     [str(ROOT / "desktop" / "main.py")],
     pathex=[str(ROOT / "backend")],
     binaries=reader + mesher,
-    datas=[(str(ROOT / "frontend" / "build"), "frontend/build"), (str(ROOT / "backend" / "native"), "native"), (str(ROOT / "frontend" / "src" / "fonts"), "fonts"), (str(ROOT / "LICENSE"), "."), (str(ROOT / "backend" / "cadmpeg-LICENSE"), "."), *collect_data_files("pdfminer"), *copy_metadata("pyamg")],
+    datas=[(str(ROOT / "frontend" / "build"), "frontend/build"), (str(ROOT / "frontend" / "src" / "fonts"), "fonts"), (str(ROOT / "LICENSE"), "."), (str(ROOT / "backend" / "cadmpeg-LICENSE"), "."), *collect_data_files("pdfminer"), *copy_metadata("pyamg")],
     hiddenimports=["server", "cad_engine", "clerk_auth", *collect_submodules("uvicorn"), *collect_submodules("pyamg", filter=lambda n: ".tests" not in n)],
     excludes=["tkinter", "matplotlib", "IPython", "pytest", "PyQt5", "PyQt6", "PySide6"],
 )

@@ -1,8 +1,7 @@
-# Backend regression tests for CADRUN: CAD build/export/import, DXF import, projects (Clerk auth), native source
+# Backend regression tests for CADRUN: CAD build/export/import, DXF import, projects (Clerk auth)
 import io
 import os
 import sys
-import zipfile
 
 import pytest
 import requests
@@ -219,19 +218,3 @@ class TestProjects:
         finally:
             assert S.delete(f"{BASE_URL}/api/projects/{pid}", headers=ha).status_code == 200
         assert S.get(f"{BASE_URL}/api/projects/{pid}", headers=ha).status_code == 404
-
-
-# ---- Native sources ----
-class TestNative:
-    def test_files(self):
-        r = S.get(f"{BASE_URL}/api/native/files")
-        assert r.status_code == 200
-        files = r.json()
-        assert any(f["path"].endswith(".cpp") for f in files)
-        assert any(f["path"] == "CMakeLists.txt" for f in files)
-
-    def test_zip(self):
-        r = S.get(f"{BASE_URL}/api/native/zip")
-        assert r.status_code == 200
-        z = zipfile.ZipFile(io.BytesIO(r.content))
-        assert any(n.startswith("cadrun-native/") and n.endswith(".cpp") for n in z.namelist())

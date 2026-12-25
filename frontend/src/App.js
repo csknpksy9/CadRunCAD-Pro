@@ -1,9 +1,8 @@
 import "@/App.css";
-import { BrowserRouter, Routes, Route, Link } from "react-router-dom";
+import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router-dom";
 import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
 import { SignInPage, SignUpPage } from "@/components/auth/AuthControls";
 import Workspace from "@/pages/Workspace";
-import NativePage from "@/pages/NativePage";
 
 const AuthPage = ({ children }) => (
   <div className="flex min-h-screen flex-col items-center justify-center gap-6 bg-[#0B0D10] p-4">
@@ -18,7 +17,7 @@ function App() {
       <ClerkAuthProvider>
         <Routes>
           <Route path="/" element={<Workspace />} />
-          <Route path="/native" element={<NativePage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
           <Route path="/sign-in/*" element={<AuthPage><SignInPage /></AuthPage>} />
           <Route path="/sign-up/*" element={<AuthPage><SignUpPage /></AuthPage>} />
         </Routes>

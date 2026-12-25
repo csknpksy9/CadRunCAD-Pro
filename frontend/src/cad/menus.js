@@ -4,7 +4,7 @@ export const MENUS = [
     { l: "Yeni...", c: "NEW", k: "Ctrl+N" }, { l: "Aç...", c: "OPEN", k: "Ctrl+O" }, { l: "Projelerim (Bulut)", c: "PROJECTS" }, "-",
     { l: "Yeni Sekmede 2B Çizim", c: "NEWTAB" }, { l: "Kapat", c: "CLOSE" }, { l: "Kaydet", c: "QSAVE", k: "Ctrl+S" }, { l: "Farklı Kaydet (.cadrun)", c: "SAVEAS" }, { l: "Çizimi Yeniden Adlandır", c: "RENAME" }, "-",
     { l: "Farklı Biçimde Kaydet...", c: "EXPORT", strong: true }, { l: "Dışa Aktar → STEP (.stp)", c: "EXPORTSTEP", strong: true }, { l: "Farklı Kaydet → DWG (AutoCAD 2010)", c: "EXPORTDWG", strong: true }, { l: "Farklı Kaydet → DXF", c: "EXPORTDXF" }, { l: "Dışa Aktar → STL", c: "EXPORTSTL" }, { l: "Dışa Aktar → IGES", c: "EXPORTIGES" }, { l: "Dışa Aktar → SVG", c: "EXPORTSVG" }, "-", { l: "Sayfa Yapısı, Antet ve Çizdir...", c: "PLOT", k: "Ctrl+P" }, { l: "Tüm Paftaları Tek PDF Yap", c: "PUBLISH" }, { l: "Pafta Seti Yöneticisi...", c: "SHEETSET" }, "-",
-    { l: "İçe Aktar (DWG, DXF, PDF, PLT, SVG, STEP, FreeCAD, STL...)", c: "IMPORT" }, "-", { l: "Native Masaüstü Sürüm", c: "NATIVE" },
+    { l: "İçe Aktar (DWG, DXF, PDF, PLT, SVG, STEP, FreeCAD, STL...)", c: "IMPORT" },
   ] },
   { id: "duzen", label: "Düzen", items: [
     { l: "Geri Al", c: "U", k: "Ctrl+Z" }, { l: "Yinele", c: "REDO", k: "Ctrl+Y" }, "-", { l: "Kes", c: "CUTCLIP", k: "Ctrl+X" }, { l: "Kopyala", c: "COPYCLIP", k: "Ctrl+C" }, { l: "Taban Noktalı Kopyala", c: "COPYBASE", k: "Ctrl+Shift+C" }, { l: "Yapıştır", c: "PASTECLIP", k: "Ctrl+V" }, { l: "Orijinal Koordinatlara Yapıştır", c: "PASTEORIG" }, { l: "Blok Olarak Yapıştır", c: "PASTEBLOCK" }, "-", { l: "Hızlı Seçim...", c: "QSELECT" }, { l: "Benzerlerini Seç", c: "SELECTSIMILAR" }, "-", { l: "Silineni Geri Getir (OOPS)", c: "OOPS" }, { l: "Tümünü Seç", c: "SELECTALL", k: "Ctrl+A" }, { l: "Benzerlerini Seç", c: "SELECTSIMILAR" }, { l: "Sil", c: "ERASE", k: "Del" },
@@ -125,7 +125,7 @@ export const MENUS = [
     { l: "3B → Union", c: "UNION", m: "all" }, { l: "3B → Subtract", c: "SUBTRACT", m: "all" }, { l: "3B → Intersect", c: "INTERSECT", m: "all" }, 
     { l: "3B → Gövde Deseni", c: "PATTERN3D", m: "all" }, { l: "3B → Taşı", c: "MOVE3D", m: "all" }, { l: "3B → Döndür", c: "ROTATE3D", m: "all" }, { l: "3B → Ayna", c: "MIRROR3D", m: "all" },
   ] },
-  { id: "yardim", label: "Yardım", items: [{ l: "Komut Listesi", c: "HELP", k: "F1" }, { l: "Native Sürüm Kaynak Kodu", c: "NATIVE" }, { l: "Hakkında", c: "ABOUT" }] },
+  { id: "yardim", label: "Yardım", items: [{ l: "Komut Listesi", c: "HELP", k: "F1" }, { l: "Hakkında", c: "ABOUT" }] },
 ];
 
 export { RIBBON, toolsOf } from "./ribbon";

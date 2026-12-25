@@ -1,10 +1,8 @@
-import io
 import logging
 import math
 import os
 import tempfile
 import uuid
-import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -32,19 +30,18 @@ import pdf_read
 import texts
 
 try:  # launched as `backend.server` (the default)
-    from backend.clerk_auth import clerk_router, require_user
+    from backend.clerk_auth import clerk_config, clerk_router, require_user
 except ModuleNotFoundError:  # launched from inside backend/ as `server`
-    from clerk_auth import clerk_router, require_user
+    from clerk_auth import clerk_config, clerk_router, require_user
 
 ROOT_DIR = Path(__file__).parent
-NATIVE_DIR = ROOT_DIR / "native"
 load_dotenv(ROOT_DIR / ".env")
 
 # Cloud projects are optional: without MONGO_URL everything except /projects works.
 client = AsyncIOMotorClient(os.environ["MONGO_URL"]) if os.environ.get("MONGO_URL") else None
 db = client[os.environ.get("DB_NAME", "opencad")] if client else None
 
-app = FastAPI()
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)  # those pages load scripts from another company
 api_router = APIRouter(prefix="/api")
 
 
@@ -418,39 +415,13 @@ async def delete_project(pid: str, user: dict = Depends(require_user)):
     return {"ok": True}
 
 
-# ---------- native desktop source ----------
-
-def _native_files():
-    files = []
-    for p in sorted(NATIVE_DIR.rglob("*")):
-        if p.is_file() and "build" not in p.relative_to(NATIVE_DIR).parts:
-            files.append(p)
-    return files
-
-
-@api_router.get("/native/files")
-async def native_files():
-    return [{"path": str(p.relative_to(NATIVE_DIR)), "content": p.read_text(errors="replace"), "size": p.stat().st_size}
-            for p in _native_files()]
-
-
-@api_router.get("/native/zip")
-async def native_zip():
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        for p in _native_files():
-            z.write(p, "cadrun-native/" + str(p.relative_to(NATIVE_DIR)))
-    return Response(buf.getvalue(), media_type="application/zip",
-                    headers={"Content-Disposition": 'attachment; filename="cadrun-native.zip"'})
-
-
 app.include_router(api_router)
 app.include_router(clerk_router)
 
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
-    allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
+    allow_origins=[o.strip() for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()],  # other sites may not use this server
     allow_methods=["*"],
     allow_headers=["*"],
     expose_headers=["Content-Disposition", "X-Feature-Errors"],
@@ -464,13 +435,34 @@ logging.basicConfig(level=logging.INFO)
 WEB_DIR = Path(os.environ.get("CADRUN_WEB_DIR") or ROOT_DIR.parent / "frontend" / "build")
 
 
+def web_rules():
+    """Headers of the page. The browser itself then refuses to load from or send to any address but this server's,
+    whatever a drawing, a picture or a package in the page tries. Only a server with sign-in adds the addresses of Clerk."""
+    clerk = " https://*.clerk.accounts.dev https://*.clerk.com https://challenges.cloudflare.com" if clerk_config()["enabled"] else ""
+    code = "'unsafe-eval'" if os.environ.get("CADRUN_DESKTOP") else "'wasm-unsafe-eval'"  # the desktop window calls the page through eval
+    csp = {
+        "default-src": "'self'",
+        "script-src": f"'self' {code}{clerk}",
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": f"'self' data: blob:{clerk}",
+        "font-src": "'self' data:",
+        "connect-src": f"'self' data: blob:{clerk}",
+        "worker-src": "'self' blob:",
+        "frame-src": f"'self' blob:{clerk}",
+        "object-src": "'none'",
+        "base-uri": "'none'",
+        "form-action": f"'self'{clerk}",
+    }
+    return {"Content-Security-Policy": "; ".join(f"{k} {v}" for k, v in csp.items()), "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff"}
+
+
 @app.get("/{path:path}", include_in_schema=False)
 async def web_app(path: str):
     if path == "api" or path.startswith("api/") or not WEB_DIR.is_dir():
         raise HTTPException(404, "Not found")
     f = (WEB_DIR / path).resolve()
     inside = f.is_relative_to(WEB_DIR.resolve())
-    return FileResponse(f if inside and f.is_file() else WEB_DIR / "index.html")
+    return FileResponse(f if inside and f.is_file() else WEB_DIR / "index.html", headers=web_rules())
 
 
 @app.on_event("shutdown")

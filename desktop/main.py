@@ -207,6 +207,21 @@ class Api:
         threading.Timer(0.1, webview.windows[0].destroy).start()  # after this call has been answered
 
 
+class OwnPageOnly:
+    """The local engine answers only the program's own window: not a web site open in a browser on the same computer."""
+
+    def __init__(self, app, url):
+        self.app, self.origin, self.host = app, url.encode(), url.split("//")[1].encode()
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            h = dict(scope["headers"])
+            if h.get(b"host") != self.host or h.get(b"origin", self.origin) != self.origin:
+                await send({"type": "http.response.start", "status": 403, "headers": []})
+                return await send({"type": "http.response.body", "body": b""})
+        await self.app(scope, receive, send)
+
+
 def main():
     data = data_dir()
     if sys.stdout is None or sys.stderr is None:  # windowed programs have no console
@@ -215,6 +230,7 @@ def main():
     sock = listen()
     url = f"http://127.0.0.1:{sock.getsockname()[1]}"
     os.environ["CORS_ORIGINS"] = url
+    os.environ["CADRUN_DESKTOP"] = "1"
     os.environ["CADRUN_WEB_DIR"] = str(BUNDLE / "frontend" / "build")
     if not FROZEN:
         sys.path.insert(0, str(BUNDLE / "backend"))
@@ -236,7 +252,7 @@ def main():
     app.add_api_route("/desktop/file/{token}", give_file, include_in_schema=False)
     app.router.routes.insert(0, app.router.routes.pop())  # before the route that answers everything with the page
 
-    engine = uvicorn.Server(uvicorn.Config(app, log_level="info"))
+    engine = uvicorn.Server(uvicorn.Config(OwnPageOnly(app, url), log_level="info"))
     threading.Thread(target=engine.run, kwargs={"sockets": [sock]}, daemon=True).start()
     deadline = time.time() + 60
     while not engine.started:
