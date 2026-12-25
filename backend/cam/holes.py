@@ -124,6 +124,8 @@ def features(job):
         out.append({"k": "hole", "d": h["d"], "depth": h["top"] - h["bot"], "top": h["top"], "bot": h["bot"], "through": h["through"], "x": h["x"], "y": h["y"], "refs": own,
                     "sink": h.get("sink"), "bore": {"d": main["d"], "depth": main["top"] - main["bot"], "bot": main["bot"], "refs": [R[k] for k in h["faces"] if abs(M.span(k)[0][2] - main["bot"]) < 1e-3 and R[k]], "floors": [R[k] for k in h["floors"] if abs(M.span(k)[0][2] - main["bot"]) < 1e-3 and R[k]]} if main["d"] > h["d"] + 1e-3 else None})
     by = {}
+    if job.base is not None and job.base.kind == "turn":
+        taken |= rings(job.base)
     for k, z in M.flats():
         if k not in taken and z < zt - 1e-3 and z > M.lo[2] + 1e-3:
             by.setdefault(round(z, 3), []).append(k)
@@ -132,7 +134,7 @@ def features(job):
         for g in polys(grow(union([M.region([k]) for k in ks]), 1e-3)):
             own = [k for k in ks if M.region([k]).intersects(g)]
             room = g.difference(above)
-            if room.area < 1e-2:
+            if room.area < 1e-2 or width(room) < 0.05:
                 continue
             free = stock.difference(above)
             place = next((q for q in polys(free) if q.intersects(g.representative_point())), None)
@@ -144,6 +146,100 @@ def features(job):
     if free:
         out.append({"k": "surface", "refs": [R[k] for k in free if R[k]], "small": small(job, free)})
     return out
+
+
+def sides(job):
+    """Other directions from which flat faces and holes of the part look, seen from this clamping:
+    [{ref, n: direction, area, holes, flats}], the largest first. For machines that can turn the part or the tool."""
+    M, R, out = job.mesh, refs(job), []
+    round_ = job.kind == "turn"
+
+    def put(n, k, area, what):
+        n = np.array(n, float) + 0.0
+        if n[2] > 1 - 1e-6 and not round_ or n[2] < -1 + 1e-6 or not R[k]:
+            return
+        for q in out:
+            if np.dot(q["n"], n) > 1 - 1e-6:
+                break
+        else:
+            q = {"n": n.tolist(), "ref": None, "best": 0.0, "area": 0.0, "holes": 0, "flats": 0}
+            out.append(q)
+        q["area"] += area
+        q[what] += 1
+        if what == "flats" and area > q["best"] or q["ref"] is None:
+            q["ref"], q["best"] = R[k], area
+    for k in np.unique(M.own):
+        m, s = M.own == k, BRepAdaptor_Surface(M.faces[int(k)][1])
+        V = M.tris[m]
+        area = float((np.linalg.norm(np.cross(V[:, 1] - V[:, 0], V[:, 2] - V[:, 0]), axis=1) / 2).sum())
+        if s.GetType() == GeomAbs_Plane:
+            n = M.n[m].mean(0)
+            if round_ and abs(n[2]) > 1 - 1e-6 and (n[2] < 0 or V[0, 0, 2] > job.part_top - 1e-3 or int(k) in rings(job)):
+                continue
+            c = V.mean(1)[np.argmax(np.linalg.norm(np.cross(V[:, 1] - V[:, 0], V[:, 2] - V[:, 0]), axis=1))]
+            if struck(M.tris, c + n * 1e-4, n):
+                continue  # the wall of a pocket: made from above
+            put(n / np.linalg.norm(n), k, area, "flats")
+        elif s.GetType() == GeomAbs_Cylinder:
+            a = s.Cylinder().Axis()
+            d = M.T[:, :3] @ np.array([a.Direction().X(), a.Direction().Y(), a.Direction().Z()])
+            o = M.T[:, :3] @ np.array([a.Location().X(), a.Location().Y(), a.Location().Z()]) + M.T[:, 3]
+            c = V.mean(1) - o
+            c = c - np.outer(c @ d, d)
+            if (c * M.n[m]).sum() > 0 or (round_ and abs(d[2]) > 1 - 1e-6 and math.hypot(o[0], o[1]) < 1e-3):
+                continue
+            # a hole: from the side on which it is open
+            P = V.reshape(-1, 3) @ d
+            mid, tris = o - d * (o @ d), M.tris
+            for q in (1.0, -1.0):
+                if not struck(tris, mid + d * ((P.max() + P.min()) / 2), d * q):
+                    put(d * q, k, 0.0, "holes")
+                    break
+    out = [{q: ([round(float(v), 9) for v in x] if q == "n" else x) for q, x in e.items() if q != "best"} for e in out if e["flats"] or e["holes"]]
+    for e in out:  # whether the direction that the face itself gives has to be turned round
+        try:
+            n = job.st.frame(e["ref"]).n
+        except ValueError:
+            n = job.st.axis(e["ref"])[1]
+        e["flip"] = int(np.dot(M.T[:, :3] @ np.array(n.toTuple()), e["n"]) < 0)
+    return sorted(out, key=lambda e: (-e["holes"], -e["area"]))
+
+
+def rings(job):
+    """Flat faces square to the axis that run all around it: made by turning."""
+    M, out = job.mesh, set()
+    for k in np.unique(M.own):
+        m = M.own == k
+        if abs(M.n[m][0, 2]) < 1 - 1e-6 or np.ptp(M.tris[m][:, :, 2]) > 1e-4:
+            continue
+        V = M.tris[m]
+        area = float((np.linalg.norm(np.cross(V[:, 1] - V[:, 0], V[:, 2] - V[:, 0]), axis=1) / 2).sum())
+        r1 = np.hypot(V[:, :, 0], V[:, :, 1]).max()
+        ring = math.pi * (r1 ** 2 - (0.0 if area > math.pi * r1 ** 2 * 0.98 else inner(V)) ** 2)
+        if abs(area - ring) < 0.02 * ring:
+            out.add(int(k))
+    return out
+
+
+def inner(V):
+    """How near a flat face comes to the axis, also between its corners."""
+    a, b = V.reshape(-1, 3)[:, :2], np.roll(V, -1, 1).reshape(-1, 3)[:, :2]
+    d = b - a
+    t = np.clip(-(a * d).sum(1) / np.maximum((d * d).sum(1), 1e-18), 0, 1)
+    return float(np.hypot(*(a + d * t[:, None]).T).min())
+
+
+def struck(T, o, d):
+    """Whether a line from o in direction d meets a triangle."""
+    e1, e2 = T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]
+    p = np.cross(d, e2)
+    det = (e1 * p).sum(1)
+    ok = np.abs(det) > 1e-12
+    t = o - T[ok][:, 0]
+    u = (t * p[ok]).sum(1) / det[ok]
+    q = np.cross(t, e1[ok])
+    v, w = q @ d / det[ok], (e2[ok] * q).sum(1) / det[ok]
+    return bool(((u >= 0) & (v >= 0) & (u + v <= 1) & (w > 1e-6)).any())
 
 
 def width(g):

@@ -2,12 +2,16 @@
 import * as THREE from "three";
 import { getState, log, runtime, setState } from "@/cad/store";
 import { MillStock, TurnStock, arcPoints, insertOf, pieces, profileOf } from "@/cad/camsim";
-import { camOf, opName, ready } from "@/cad/cam";
+import { OPS, camOf, opName, ready } from "@/cad/cam";
+import { cutting, holding } from "@/cad/camtools";
 import { setupNow } from "@/cad/commandsCam";
 
 export const OP_COLORS = ["#4FC3F7", "#81C784", "#FFB74D", "#BA68C8", "#F06292", "#4DB6AC", "#DCE775", "#9575CD", "#FF8A65", "#90A4AE"];
 const RAPID = new THREE.Color("#FFD54F"), RAW = new THREE.Color("#8D9BB0"), OK = new THREE.Color("#4CAF7A"), LEFT = new THREE.Color("#4F8FE8"), BAD = new THREE.Color("#FF4D4D");
 const line = (P, color, o = {}) => new THREE.LineSegments(new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(P, 3)), new THREE.LineBasicMaterial({ color, ...o }));
+
+// A leaning ball tool cuts as the upright one with the same middle of the ball
+const upright = (moves, r) => moves.map((m) => (m[0] === 5 ? [1, m[1] + r * m[4], m[2] + r * m[5], m[3] + r * m[6] - r, m[7]] : m));
 
 export function camScene(scene) {
   const g = new THREE.Group(), pathG = new THREE.Group(), baseG = new THREE.Group(), simG = new THREE.Group();
@@ -70,12 +74,11 @@ export function camScene(scene) {
       m.position.y = 0; out.add(m);
       return out;
     }
-    const p = profileOf(t), P = [], len = Math.max(t.l || p.R * 5, p.h(p.R) + 1);
-    for (let i = 0; i <= 14; i++) { const d = (p.R * i) / 14; P.push(new THREE.Vector2(d, p.h(d))); }
-    P.push(new THREE.Vector2(p.R, len), new THREE.Vector2(0, len));
-    const body = new THREE.Mesh(new THREE.LatheGeometry(P, 28), steel), H = Math.max(p.R * 1.3, 6), hold = new THREE.Mesh(new THREE.CylinderGeometry(H, H, Math.max(16, H * 2), 28), grey);
-    hold.position.y = len + Math.max(16, H * 2) / 2;
-    const q = new THREE.Group(); q.add(body, hold); q.rotation.x = Math.PI / 2; out.add(q);
+    // the cutting part, then neck, shank and holder
+    const q = new THREE.Group(), C = cutting(t), top = C[C.length - 1];
+    q.add(new THREE.Mesh(new THREE.LatheGeometry([...C, [0, top[1]]].map((p) => new THREE.Vector2(...p)), 32), steel));
+    for (const [i, [r, z0, z1]] of holding(t).entries()) { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, z1 - z0, 28), i === holding(t).length - 1 ? grey : steel); m.position.y = (z0 + z1) / 2; q.add(m); }
+    q.rotation.x = Math.PI / 2; out.add(q);
     return out;
   };
   const clipTall = (S, top) => { const s = Math.sign(S.reduce((a, p) => a + p[1], 0)) || 1; return S.map((p, i) => { if (Math.abs(p[1]) <= top || p[1] * s < 0) return p; const n = [S[i - 1], S[i + 1], S[0], S[S.length - 1]].filter(Boolean).find((q) => Math.abs(q[1]) < top); if (!n) return [p[0], s * top]; const k = (s * top - n[1]) / (p[1] - n[1]); return [n[0] + (p[0] - n[0]) * k, s * top]; }); };
@@ -86,16 +89,16 @@ export function camScene(scene) {
     let at = 0;
     setup.ops.forEach((o, i) => {
       const q = r.ops[o.id], t = c.tools.find((x) => x.id === o.tool), full = ready(o, c);
-      if (o.off || !q?.moves || !t) return;
-      const L = pieces(q.moves, full, turn), time = L.reduce((a, p) => a + p.t, 0);
+      if (o.off || !q?.moves || !t || (!turn && OPS[o.k].round)) return; // what turns with the part can not be shown on a field of heights
+      const L = pieces(o.k === "five" ? upright(q.moves, t.d / 2) : q.moves, full, turn), time = L.reduce((a, p) => a + p.t, 0);
       list.push({ o, op: full, t, n: i, L, start: at, time, prof: turn ? null : profileOf(t) }); at += time;
     });
     if (!list.length) return null;
     const me = { r, setup, turn, list, total: at, bad: [], told: false, mesh: null, tool: null, compared: null };
     // a tilted plane goes on with what the operations before it in the same clamping have left
     const left = setup.on && c.setups.find((q) => q.id === setup.on), was = left && s.camRes[left.id];
-    const before = was?.ops && was.frame && new MillStock(was);
-    if (before) for (const o of left.ops) { const q = was.ops[o.id], t = c.tools.find((x) => x.id === o.tool); if (!o.off && q?.moves && t) for (const p of pieces(q.moves, ready(o, c), false)) before.cut(p, profileOf(t)); }
+    const spun = left?.kind === "turn", before = was?.ops && was.frame && (spun ? new TurnStock(was, +left.stock?.hole || 0) : new MillStock(was));
+    if (before) for (const o of left.ops) { const q = was.ops[o.id], t = c.tools.find((x) => x.id === o.tool), full = ready(o, c); if (!o.off && q?.moves && t) for (const p of pieces(q.moves, full, spun)) spun ? before.cut(p, t, full) : before.cut(p, profileOf(t)); }
     const axes = (F) => [F.x, [F.n[1] * F.x[2] - F.n[2] * F.x[1], F.n[2] * F.x[0] - F.n[0] * F.x[2], F.n[0] * F.x[1] - F.n[1] * F.x[0]], F.n];
     const start = () => {
       const S = new MillStock(r);

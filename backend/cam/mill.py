@@ -10,7 +10,7 @@ from kernel import find_edge, find_face
 
 from .drop import Dropper, along
 from .geom import EMPTY, EPS, LineString, Point, edge_points, grow, lines, longest_mid, merged, polys, ring_left, started, turned, union
-from .path import Path, cut
+from .path import Path, arc_points, cut
 
 AIR = 1.0  # beside the raw stock the tool goes down this far away from it, mm
 
@@ -43,6 +43,10 @@ class Mill:
         self.f, self.fz = more(op, "f", 500, "İlerleme"), more(op, "fz", num(op, "f", 500) / 3, "Dalma ilerlemesi")
         self.angle = min(30.0, max(0.5, num(op, "ramp", 3)))
         self.allow, self.allowz = num(op, "allow"), num(op, "allowz")
+        self.shape = [tuple(map(float, q)) for q in tool.get("shape") or []] if tool.get("k") in ("form", "round") else []  # [(radius, height)] from the tip upwards
+        self.under = bool(tool.get("under"))  # wider below than above: only sideways into the part
+        if self.shape:
+            self.r = max(q[0] for q in self.shape)
         self.path = Path(job.clear)
         self.stock, self.avoid = job.stock, job.avoid
         self.S = grow(self.stock, self.r + AIR)
@@ -54,7 +58,9 @@ class Mill:
         k = (round(z, 4), round(extra, 5))
         if k not in self._blocked:
             zz, a = z - self.allowz + EPS, self.allow + extra
-            if self.rc:
+            if self.shape:
+                g = union([grow(self.mesh.slab(max(zz, z - self.allowz + h0 + EPS), z - self.allowz + h1 - EPS) if self.under else self.mesh.shadow(zz + max(0.0, h0 - EPS)), w + a) for h0, h1, w in self.discs(z - self.allowz)])
+            elif self.rc:
                 n, L = max(8, min(40, math.ceil(math.sqrt(self.rc) * 9))), []
                 H = {self.rc * (1 - math.cos(math.pi / 2 * i / n)) for i in range(n + 1)}  # the round end as a stack of discs
                 H |= {h for v in self.mesh.ends() if 0 < (h := v - zz + EPS) < self.rc}  # and exactly where faces end, for their sharp edges
@@ -68,6 +74,29 @@ class Mill:
                 g = union([g, grow(self.avoid, self.r + 0.5)])
             self._blocked[k] = g
         return self._blocked[k]
+
+    def discs(self, z, fine=40):
+        """The outline of a formed tool as a stack of discs that holds it: [(from, to, radius)]"""
+        P, H = self.shape, {q[1] for q in self.shape}
+        top = max(H)
+        H |= {top * i / fine for i in range(fine + 1)}
+        if not self.under:  # exactly where faces end
+            H |= {h for v in self.mesh.ends() if 0 < (h := round(v - z, 6)) < top}
+        out, Z = [], sorted(H)
+        for h0, h1 in zip(Z, Z[1:]):
+            if h1 - h0 < 1e-6:
+                continue
+            w = 0.0
+            for (r0, a), (r1, b) in zip(P, P[1:]):
+                if b < h0 + 1e-9 or a > h1 - 1e-9:
+                    continue
+                at = lambda h: r0 if b - a < 1e-9 else r0 + (r1 - r0) * (min(max(h, a), b) - a) / (b - a)  # noqa: B023,E731
+                w = max(w, at(h0), at(h1))
+            if out and abs(out[-1][2] - w) < 1e-6:
+                out[-1] = (out[-1][0], h1, w)
+            elif w > 0:
+                out.append((h0, h1, w))
+        return out + [(top, top + 1e4, P[-1][0])] if self.under else out
 
     def over(self, x, y, z):
         """To above a surface: rapid only as far down as the operations before are known to have cleared."""
@@ -355,7 +384,7 @@ class Mill:
             Z = self.levels(top, zb)
             if window is None:  # only the outside of the part, not its holes
                 hull = union([shapely.Polygon(q.exterior) for q in polys(sheet)])
-                window = self.S.difference(grow(hull, reach - 0.05))
+                window = self.S.difference(grow(hull, (reach if not self.shape else self.discs(0.0)[0][2] + self.allow) - 0.05))
             at_bottom = self.walls(zb, window)
             if not at_bottom:
                 raise ValueError("Bu takım seçilen duvara ulaşamıyor; daha küçük çaplı bir takım seçin")
@@ -427,6 +456,71 @@ class Mill:
         leave(z0)
         p.up()
 
+    def undercut(self):
+        """T-slots, dovetails and grooves behind an overhang: the tool comes in from the side at full depth and never goes straight down in the part."""
+        F = self.faces()
+        if not F:
+            raise ValueError("Alttan kesilecek yerin tabanını veya yan duvarlarını seçin")
+        spans = [self.mesh.span(k) for k in F]
+        zb, zt = min(s[0][2] for s in spans) + self.allowz, max(s[1][2] for s in spans)
+        head = next((b for (r0, a), (r1, b) in zip(self.shape[::-1][1:], self.shape[::-1]) if r0 > r1 + 1e-6), self.shape[-1][1]) if self.shape else 2 * self.r
+        W = [LineString(t[[0, 1, 2, 0], :2]) for k in F for t in self.mesh.tris[self.mesh.own == k]]
+        window = grow(union(W + [self.mesh.region(F)]), self.r + self.allow + 0.05)
+        Z = [zb] if zt - head <= zb + 1e-3 else [max(zb, zt - head - (zt - head - zb) * i / n) for n in [max(1, math.ceil((zt - head - zb) / more(self.op, "ap", head, "Paso derinliği") - 1e-6))] for i in range(n + 1)]
+        ae, p, did = more(self.op, "ae", self.r / 2, "Yana paso"), self.path, 0
+        for z in Z:
+            free = self.S.difference(self.blocked(z))
+            open_ = free.difference(self.mesh.shadow(z).buffer(self.r))  # here the tool may also go up and down
+            deep = grow(self.stock, self.r)  # where the stock is left around the part
+            for comp in polys(free):
+                doors = [q for q in polys(comp.intersection(open_)) if q.area > 1e-4]
+                way_in = [q for q in doors if not q.difference(deep).is_empty] or doors
+                if not comp.intersects(window):
+                    continue
+                if not way_in:
+                    raise ValueError("Takımın başı bu yere yandan giremiyor; kanalın bir ucu açık olmalı veya daha küçük bir takım seçin")
+                walls = []
+                n = max(1, math.ceil(num(self.op, "wide") / ae)) if num(self.op, "wide") > 0 else 1
+                for i in range(n - 1, -1, -1):  # from the middle of the groove to its wall
+                    inner = grow(comp, -ae * i) if i else comp
+                    air = self.S.boundary.buffer(2e-3 + ae * i)
+                    for q in (r for c in polys(inner) for r in ring_left(c)):
+                        g = q.difference(air) if q.intersects(air) else q
+                        walls += [l for l in merged(g.intersection(window)) if l.length > 0.05]
+                for q in walls:
+                    ends = [min((d.distance(Point(c)), k) for k, d in enumerate(way_in)) for c in (q.coords[0], q.coords[-1])]
+                    if self.op.get("way") == "conv" or (ends[1][0] < ends[0][0] - 1e-6 and not q.is_ring):
+                        q, ends = q.reverse(), ends[::-1]
+                    a, b = q.coords[0], q.coords[-1]
+                    if ends[0][0] < 1e-3:
+                        s = a
+                    else:
+                        s = shapely.shortest_line(way_in[ends[0][1]], Point(a)).coords[0]
+                        if not grow(comp, 2e-3).covers(LineString([s, a])):
+                            p.note("Duvarların bir bölümüne yandan düz bir yolla girilemiyor; orası işlenmedi")
+                            continue
+                    # begin in the air: out from the door until the tool is beside the stock
+                    here = p.at
+                    if not (here and abs(here[2] - z) < 1e-6 and grow(comp, 2e-3).covers(LineString([here[:2], s]))):
+                        p.over(*s, z + p.gap if self.in_air(s) else self.job.top_now + p.gap)
+                        p.feed(*s, z, self.fz)
+                    p.feed(*s, z, self.f)
+                    p.feed(*a, z, self.f)
+                    p.follow(q.coords, z, self.f)
+                    did += 1
+                    e = b if ends[1][0] < 1e-3 else a if grow(comp, 2e-3).covers(LineString([b, a])) and not q.is_ring else None
+                    if e is None and q.is_ring:
+                        e = a
+                    if e is None:  # back the way it came
+                        p.follow(q.reverse().coords, z, self.f)
+                        e = a
+                    if e == a and ends[0][0] >= 1e-3:
+                        p.feed(*s, z, self.f)
+            p.up()
+        if not did:
+            raise ValueError("Bu takımın başı seçilen yere sığmıyor veya oraya ulaşmıyor")
+        p.note("Alttan kesmeden önce kanalın boynu parmak freze ile açılmış olmalı; simülasyon çıkıntının altını göstermez")
+
     def engrave(self):
         """Along picked edges and sketches: on them, or beside them."""
         C = self.curves()
@@ -469,7 +563,10 @@ class Mill:
             raise ValueError("Pah kırılacak kenarları seçin")
         down = w / math.tan(half) + deep  # the tip stays below the chamfer, so that the edge of the tool cuts and not its point
         off = tip + deep * math.tan(half)
-        if (tip + (deep + w / math.tan(half)) * math.tan(half)) > self.r + 1e-6:
+        if self.tool.get("k") == "round":  # rounds the edge with its own radius
+            off = self.shape[1][0]
+            down = max(h for _, h in self.shape if h <= num(self.tool, "rc", 1) + 1e-6)
+        elif (tip + (deep + w / math.tan(half)) * math.tan(half)) > self.r + 1e-6:
             raise ValueError("Pah bu takıma göre çok büyük")
         for g, z in joined(C):
             if g.is_ring:
@@ -510,6 +607,10 @@ class Mill:
     def dropper(self):
         # with an allowance the tool is taken as larger all round and then lowered by it
         a = self.allow
+        if self.under:
+            raise ValueError("Boyunlu takım yüzey işlemede kullanılamaz; küresel veya konik takım seçin")
+        if self.shape:
+            return Stack(self, a, self.bottom() - a), a
         return Dropper(self.mesh.tris, self.mesh.n, self.r + a, self.rc + a if self.rc else 0, self.bottom() - a), a
 
     def parallel(self):
@@ -596,7 +697,7 @@ class Mill:
             top = self.ztop(h)
             if k == "spot":
                 want = num(self.op, "w", h["d"] + 0.5) / 2
-                z = top - min(want / math.tan(math.radians(num(self.tool, "ang", 90) / 2)), self.r / math.tan(math.radians(num(self.tool, "ang", 90) / 2)))
+                z = top - min(want / math.tan(math.radians(num(self.tool, "ang", 90) / 2)), self.r / math.tan(math.radians(num(self.tool, "ang", 90) / 2))) - num(self.tool, "pil")
             elif self.op.get("depth") not in (None, "") and h["faces"]:
                 z = top - num(self.op, "depth")
             elif h["through"]:
@@ -703,14 +804,51 @@ class Mill:
                 self.half(x, y, R, z, -1)
             p.up()
 
-    KINDS = {"face": face, "pocket": pocket, "rough": rough, "contour": contour, "engrave": engrave, "chamfer": chamfer, "parallel": parallel, "waterline": waterline, "drill": drill, "helix": helix, "threadmill": threadmill}
+    KINDS = {"face": face, "pocket": pocket, "rough": rough, "contour": contour, "engrave": engrave, "chamfer": chamfer, "parallel": parallel, "waterline": waterline, "drill": drill, "helix": helix, "threadmill": threadmill, "under": undercut}
+
+    def held(self):
+        """Whether the neck, the shank or the holder touches the part, when it is known how far the tool stands out."""
+        P, at = [], None
+        for m in self.path.moves:
+            if m[0] == "comp":
+                continue
+            P += [at] + arc_points(m, at, chord=0.5) if m[0] in (2, 3) else [tuple(m[1:4])]
+            at = tuple(m[1:4])
+        P = np.array([p for p in P if p is not None], float)
+        P = P[P[:, 2] < self.job.part_top] if len(P) else P
+        P = P[:: max(1, len(P) // 6000)]
+        worst = 0.0
+        for i, (r, z0, _z1) in enumerate(self.tool.get("rest") or []):
+            if not len(P) or (r <= self.r + 1e-6 and not self.under and i < len(self.tool["rest"]) - 1):
+                continue
+            h = Dropper(self.mesh.tris, self.mesh.n, r, 0, self.job.part_bottom - 1e3)(P[:, :2]) if not self.under else np.full(len(P), -1e9)
+            deep = float((h - P[:, 2] - z0).max())
+            if deep > 0.05 and deep > worst:
+                worst = deep
+                self.path.note(f"{'Tutucu' if i == len(self.tool['rest']) - 1 else 'Takım sapı'} parçaya değiyor: takımı en az {math.ceil(deep * 10) / 10:g} mm daha uzun bağlayın veya daha uzun takım seçin")
 
     def run(self):
         self.KINDS[self.op["k"]](self)
         self.path.end()
         if not self.path.moves:
             raise ValueError("Bu değerlerle takım yolu çıkmadı")
+        self.held()
         return self.path
+
+
+class Stack:
+    """A formed tool dropped on the part: the round end of a tapered ball exactly, the rest as discs that hold it."""
+
+    def __init__(self, mill, a, floor):
+        d, M = num(mill.tool, "tipd") / 2, mill.mesh
+        ball = d if d and abs(mill.shape[0][1]) < 1e-9 and mill.shape[1][1] > 1e-9 else 0.0
+        self.floor, self.parts = floor, [(0.0, Dropper(M.tris, M.n, ball + a, ball + a, floor))] if ball else []
+        for h0, _h1, w in mill.discs(0.0, 30):
+            if not ball or w > ball + 1e-6:
+                self.parts.append((h0, Dropper(M.tris, M.n, w + a, min(a, w), floor)))
+
+    def __call__(self, P):
+        return np.max([q(P) - h for h, q in self.parts], axis=0).clip(self.floor)
 
 
 def near_inside(poly, m):

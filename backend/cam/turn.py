@@ -7,9 +7,10 @@ import cadquery as cq
 import numpy as np
 import shapely
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+from OCP.BRepBuilderAPI import BRepBuilderAPI_Sewing
 from shapely.ops import substring
 
-from kernel import find_face
+from kernel import find_face, solid
 
 from .geom import EMPTY, LineString, Point, edge_points, fit, grow, lines, polys, union
 from .holes import refs, rounds
@@ -28,7 +29,7 @@ def profile(job):
     P = [f.at(r * math.cos(a), r * math.sin(a), z) for r, z in ((0, z0), (R, z0), (R, z1), (0, z1), (0, z0))]
     half, L = cq.Face.makeFromWires(cq.Wire.makePolygon(P)), []
     for b in job.bodies.values():
-        c = BRepAlgoAPI_Common(half.wrapped, b.shape)
+        c = BRepAlgoAPI_Common(half.wrapped, whole(b))
         for face in cq.Shape.cast(c.Shape()).Faces():
             rings = []
             for w in (face.outerWire(), *face.innerWires()):
@@ -41,11 +42,31 @@ def profile(job):
     T = np.stack([M.tris[:, :, 2], np.hypot(M.tris[:, :, 0], M.tris[:, :, 1])], 2)
     area = np.abs((T[:, 1, 0] - T[:, 0, 0]) * (T[:, 2, 1] - T[:, 0, 1]) - (T[:, 2, 0] - T[:, 0, 0]) * (T[:, 1, 1] - T[:, 0, 1])) / 2
     swept = shapely.union_all(shapely.polygons(T[area > 1e-5])) if (area > 1e-5).any() else EMPTY
+    # a flat wall comes nearer to the axis between its corners
+    B = np.array([(i / 6, j / 6, 1 - (i + j) / 6) for i in range(7) for j in range(7 - i)])
+    P = np.einsum("bk,tkc->tbc", B, M.tris)
+    rr = np.hypot(P[:, :, 0], P[:, :, 1])
+    dip = rr.min(1) < T[:, :, 1].min(1) - 0.01
+    if dip.any():
+        swept = union([swept, *shapely.convex_hull(shapely.multipoints(np.stack([P[dip][:, :, 2], rr[dip]], 2)))])
     more = [q for q in polys(swept.difference(g.buffer(0.01))) if q.area > 0.01]
     if more:
         g = union([g, *(q.buffer(0.011) for q in more)]).buffer(0)
     j = [[round(v, 4) for c in q.exterior.coords for v in c] for q in polys(g)]
     return {"g": g, "round": not more, "json": j, "features": features(job, g)}
+
+
+def whole(b):
+    """The shape of a body, with loose faces sewn together to a solid where they close."""
+    if b.cq().Solids():
+        return b.shape
+    sew = BRepBuilderAPI_Sewing(0.02)
+    sew.Add(b.shape)
+    sew.Perform()
+    L = [solid(cq.Solid.makeSolid(s).wrapped) for s in cq.Shape.cast(sew.SewedShape()).Shells() if s.wrapped.Closed()]
+    if not L:
+        raise ValueError("Parça kapalı değil, yüzeylerinin arasında boşluk var. Tornalamak için önce Yüzeyler sekmesindeki Dikiş ile katıya çevirin")
+    return cq.Compound.makeCompound([cq.Shape.cast(q) for q in L]).wrapped
 
 
 def ring(E):
@@ -79,7 +100,7 @@ def features(job, g):
         thru = z < job.part_bottom - 0.5
         z = max(z, job.part_bottom)
         r = min(lower(g, t) for t in np.linspace(z + 0.05, job.part_top - 0.05, 200))
-        out.append({"k": "inside", "d": round(2 * r, 4), "big": round(2 * max(lower(g, t) for t in np.linspace(z + 0.05, job.part_top - 0.05, 200)), 4), "z": round(z, 4), "l": round(job.part_top - z, 4), "through": thru, "rounds": [names[q["k"]] for q in S if q["hollow"] and names[q["k"]]]})
+        out.append({"k": "inside", "d": round(2 * r, 4), "big": round(2 * max(lower(g, t) for t in np.linspace(z + 0.05, job.part_top - 0.05, 200)), 4), "z": round(z, 4), "l": round(job.part_top - z, 4), "through": thru, **({} if any(q["hollow"] for q in S) or not rounds(job) else {"milled": True}), "rounds": [names[q["k"]] for q in S if q["hollow"] and names[q["k"]]]})
     return out
 
 
@@ -218,7 +239,7 @@ class Turn:
         """The insert as points around the middle of its nose: a wedge from the nose upwards."""
         lead, eps = math.radians(fnum(self.tool, "lead", 5)), math.radians(fnum(self.tool, "ang", 80))
         A, B = (math.sin(lead), math.cos(lead)), (math.sin(lead + eps), math.cos(lead + eps))
-        u = np.linspace(0, 2 * math.pi, 48, endpoint=False)
+        u = np.linspace(0, 2 * math.pi, 48 if self.rn <= 1.6 else 192, endpoint=False)
         c = np.c_[np.cos(u), np.sin(u)] * max(self.rn, 1e-3)
         return np.vstack([c, c + np.multiply(A, FAR), c + np.multiply(B, FAR)])
 
@@ -283,6 +304,56 @@ class Turn:
         self.leave()
 
     def rough(self):
+        if self.op.get("dirn") == "x" and self.s > 0:
+            return self.rough_in()
+        self.rough_along()
+        if self.s > 0:
+            self.canned()
+
+    def canned(self):
+        """The same work for the roughing cycle of the control: the finished shape, when it only grows towards the chuck."""
+        way = self.path
+        self.path = Path(self.job.clear)
+        allow, self.allow = self.allow, 0.0
+        try:
+            self.finish()
+            k = next(i for i, m in enumerate(self.path.moves) if m[0] != 0)
+            P = [[1, *self.path.moves[k - 1][1:4], self.f], *(m for m in self.path.moves[k:] if m[0] != 0)][:-1]
+            up = all(b[1] >= a[1] - 1e-4 and b[3] <= a[3] + 1e-4 for a, b in zip(P, P[1:]))
+            if len(P) > 1 and up:
+                way.cycle = {"k": "g71", "ap": self.more("ap", 2, "Paso"), "allow": allow, "f": self.f, "start": [round(self.R + 2, 4), round(self.job.top + 2, 4)], "moves": P}
+        except ValueError:
+            pass
+        self.path, self.allow = way, allow
+
+    def rough_in(self):
+        """Towards the axis, layer by layer from the front: for short parts of a large diameter."""
+        ap, bad = self.more("ap", 2, "Paso"), self.grown(self.insert(), self.allow)
+        ze, zt = self.zend() + self.allow, self.job.part_top
+        n, did = max(1, math.ceil((zt - ze) / ap - 1e-6)), 0
+        self.start()
+        self.rapid(r=self.R + 2)
+        for i in range(n):
+            z = zt - (zt - ze) * (i + 1) / n
+            free = [q for q in lines(LineString([(z + self.rn, self.R + 2 + self.rn), (z + self.rn, 0)]).difference(bad)) if q.bounds[3] > self.R + self.rn]
+            if not free or free[0].bounds[1] - self.rn > self.R - 0.05:
+                continue
+            r = free[0].bounds[1] - self.rn
+            self.rapid(z=z)
+            self.feed(z, r)
+            self.feed(z + 0.5, r)
+            self.rapid(r=self.R + 2)
+            did += 1
+        if not did:
+            raise ValueError("Bu takım burada talaş kaldıramıyor")
+        self.rapid(z=self.job.top + 2)
+        way = self.path  # then once along the shape, over the steps
+        self.path = Path(self.job.clear)
+        self.finish()
+        way.moves += self.path.moves[1:]
+        self.path = way
+
+    def rough_along(self):
         """Along the axis, layer by layer, each time as far as the finished shape lets the insert go."""
         ap = self.more("ap", 2, "Paso")
         bad = self.grown(self.insert(), self.allow)
@@ -451,6 +522,37 @@ class Turn:
                 self.rapid(r=over)
         self.leave()
 
+    def face_groove(self):
+        """A ring cut into the face, straight in along the axis."""
+        w, r0, r1 = self.wide(), self.more("d0", 20, "İç çap") / 2, self.more("d1", 30, "Dış çap") / 2
+        top, deep = fnum(self.op, "top", self.job.part_top), self.more("depth", 3, "Derinlik")
+        if r1 - r0 < w - 1e-4:
+            raise ValueError(f"Kanal {r1 - r0:g} mm, takım {w:g} mm: takım kanala sığmıyor")
+        if self.job.turned()["g"].intersection(shapely.box(top - deep + 0.01, r0 + 0.01, top, r1 - 0.01)).area > 0.02:
+            raise ValueError("Bu ölçülerdeki kanal parçanın içine giriyor; iç çapı, dış çapı ve derinliği denetleyin")
+        n = max(1, math.ceil((r1 - r0 - w) / (0.8 * w) - 1e-6))
+        R = [r1 - w - (r1 - r0 - w) * i / n for i in range(n + 1)] if r1 - r0 - w > 1e-3 else [r0]
+        self.start()
+        self.rapid(z=self.job.top + 2)
+        q, z = fnum(self.op, "q"), top - deep
+        for r in R:
+            self.rapid(r=r)
+            self.rapid(z=top + 1)
+            h = top
+            while q > 0 and h - q > z:
+                h -= q
+                self.feed(h, r)
+                self.rapid(z=h + 0.3)
+            self.feed(z, r)
+            self.rapid(z=top + 1)
+        if len(R) > 1:  # the floor level once more
+            self.rapid(r=R[0])
+            self.feed(z, R[0])
+            self.feed(z, R[-1])
+            self.rapid(z=top + 1)
+        self.rapid(z=self.job.clear)
+        self.path.note("Programlanan nokta takımın eksene yakın köşesidir. Simülasyon alın kanalını göstermez")
+
     def wide(self):
         w = fnum(self.tool, "w", 3)
         if w <= 0:
@@ -491,6 +593,8 @@ class Turn:
         D = [(h - last) * math.sqrt((i + 1) / n) for i in range(n)] + ([h] if last > 0 else []) if n > 1 else [h]
         D += [h] * int(fnum(self.op, "spring"))
         starts = max(1, int(fnum(self.op, "starts", 1)))
+        if starts == 1:
+            self.path.cycle = {"k": "g76", "h": h, "first": min(first, h), "last": last, "spring": int(fnum(self.op, "spring")), "ang": 55 if abs(fnum(self.tool, "ang", 60) - 55) < 1 else 60, "pitch": P, "x": 2 * abs(r0 - h), "z": z1, "start": [abs(r0 + 2 if self.s > 0 else r0 + min(2.0, max(0.3, -r0 - 1))), z0 + run]}
         safe = r0 + 2 if self.s > 0 else r0 + min(2.0, max(0.3, -r0 - 1))
         self.start()
         self.rapid(z=z0 + run + 1)
@@ -524,12 +628,26 @@ class Turn:
         self.path.feed(0, 0, z, self.f)
         self.path.rapid(z=self.job.clear)
 
-    KINDS = {"tface": face, "trough": rough, "tfinish": finish, "bore": rough, "borefin": finish, "groove": groove, "partoff": part_off, "thread": thread, "tdrill": drill}
+    def fits(self):
+        """What the sizes of the tool say against the work."""
+        k, P = self.op["k"], [m for m in self.path.moves if m[0] not in (0, "comp")]
+        if self.s < 0 and k != "thread" and 0 < 2 * self.pilot < fnum(self.tool, "d") + 0.5:
+            self.path.note(f"Bara Ø{fnum(self.tool, 'd'):g}, ön delik Ø{2 * self.pilot:g}: bara deliğe girmiyor veya sıkışıyor")
+        if self.s < 0 and fnum(self.tool, "out") > 0 and P and self.job.part_top - min(m[3] for m in P) > fnum(self.tool, "out"):
+            self.path.note(f"Bara {fnum(self.tool, 'out'):g} mm çıkıyor, delik {self.job.part_top - min(m[3] for m in P):.4g} mm derin: tutucu alına değer")
+        deep = {"groove": lambda: abs(fnum(self.op, "z0")) and max(m[1] * self.s for m in self.path.moves if m[0] != "comp") - min(m[1] * self.s for m in P) - 0.5, "partoff": lambda: self.R, "fgroove": lambda: fnum(self.op, "depth", 3)}.get(k)
+        if deep and fnum(self.tool, "dep") > 0 and deep() > fnum(self.tool, "dep") + 2.01:
+            self.path.note(f"Takımın kanal derinliği {fnum(self.tool, 'dep'):g} mm; bu iş daha derin. Daha uzun bıçaklı takım seçin")
+        if k in ("trough", "bore") and fnum(self.tool, "le") > 0 and fnum(self.op, "ap", 2) > 0.7 * fnum(self.tool, "le"):
+            self.path.note("Paso, uç kenarının üçte ikisinden büyük; uç kırılabilir")
+
+    KINDS = {"tface": face, "trough": rough, "tfinish": finish, "bore": rough, "borefin": finish, "groove": groove, "fgroove": face_groove, "partoff": part_off, "thread": thread, "tdrill": drill}
 
     def run(self):
         if self.op["k"] in ("trough", "tfinish", "bore", "borefin") and not self.job.turned()["round"]:
             self.path.note("Parça tam dönel değil; en dıştaki ölçüleri tornalanıyor")
         self.KINDS[self.op["k"]](self)
+        self.fits()
         if self.s > 0 and min((m[1] for m in self.path.moves if m[0] != "comp"), default=0) < -self.rn - self.wide() - 3:
             raise ValueError("Takım parçanın ekseninin öbür yanına geçiyor; ölçüleri denetleyin")  # never let such a path out
         return self.path

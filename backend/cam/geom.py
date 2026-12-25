@@ -72,7 +72,7 @@ def ring_left(poly):
 class Mesh:
     """Triangles of bodies in the coordinates of the setup, each with the face it belongs to."""
 
-    def __init__(self, bodies, T, fine=FINE):
+    def __init__(self, bodies, T, fine=FINE, loose=()):
         self.T, P, own, self.faces = T, [], [], []  # faces: [(body id, face of the model, names)]
         for bid, b in bodies.items():
             cp = BRepBuilderAPI_Copy(b.shape)
@@ -95,12 +95,15 @@ class Mesh:
                 own += [k] * len(I)
         self.tris = self.put(np.concatenate(P)) if P else np.zeros((0, 3, 3))
         self.own = np.array(own, int)
+        for bid in loose:  # not a solid: its faces do not say by themselves which side is the outside
+            m = np.isin(self.own, [k for k, f in enumerate(self.faces) if f[0] == bid])
+            self.tris[m] = outwards(self.tris[m])
         n = np.cross(self.tris[:, 1] - self.tris[:, 0], self.tris[:, 2] - self.tris[:, 0])
         L = np.linalg.norm(n, axis=1)
         self.n = n / np.where(L > 0, L, 1)[:, None]
         self.tris, self.own, self.n = self.tris[L > 1e-14], self.own[L > 1e-14], self.n[L > 1e-14]
         self.lo, self.hi = (self.tris.reshape(-1, 3).min(0), self.tris.reshape(-1, 3).max(0)) if len(self.tris) else (np.zeros(3), np.zeros(3))
-        self._shadow, self._ends = {}, None
+        self._shadow, self._slabs, self._ends = {}, {}, None
 
     def put(self, P):
         """Points of the model in the coordinates of the setup."""
@@ -124,6 +127,35 @@ class Mesh:
                 g = union([g, self._shadow[above]])
             self._shadow[z] = g.buffer(1e-4, join_style="mitre").buffer(-1e-4, join_style="mitre")
         return self._shadow[z]
+
+    def slab(self, z0, z1):
+        """What of the part lies between two heights, looked at from above: its cut at z0 and all surfaces in between."""
+        k = (round(float(z0), 4), round(float(z1), 4))
+        if k not in self._slabs:
+            m = (self.tris[:, :, 2].max(1) > z0) & (self.tris[:, :, 2].min(1) < z1)
+            t, n, S = self.tris[m], self.n[m], []
+            low = t[:, :, 2].min(1) < z0
+            for q, u in zip(t[low], n[low]):  # where the surface passes z0, run with the material on the left
+                P = []
+                for a, b in ((q[i], q[(i + 1) % 3]) for i in range(3)):
+                    if (a[2] >= z0) != (b[2] >= z0):
+                        a, b = (a, b) if tuple(a) < tuple(b) else (b, a)
+                        P.append(a[:2] + (b[:2] - a[:2]) * (z0 - a[2]) / (b[2] - a[2]))
+                if len(P) == 2 and math.dist(*P) > 1e-9:
+                    d = P[1] - P[0]
+                    S.append(LineString(np.round(P if d[0] * u[1] - d[1] * u[0] < 0 else P[::-1], 6)))
+            rings = [q for q in (merged(union(S)) if len(S) < 2 else lines(shapely.line_merge(MultiLineString(S), directed=True))) if len(q.coords) > 3 and math.dist(q.coords[0], q.coords[-1]) < 1e-3]
+            g = EMPTY
+            for q in sorted((shapely.Polygon(q.coords) for q in rings), key=lambda p: -p.area):
+                g = union([g, q.buffer(0)]) if shapely.is_ccw(q.exterior) else g.difference(q.buffer(0))
+            L = [g]
+            wide = np.abs((t[:, 1, 0] - t[:, 0, 0]) * (t[:, 2, 1] - t[:, 0, 1]) - (t[:, 2, 0] - t[:, 0, 0]) * (t[:, 1, 1] - t[:, 0, 1])) > 1e-9
+            for q in t[wide]:
+                c = between(q, z0, z1)
+                if len(c) > 2:
+                    L.append(Polygon(c).buffer(0))
+            self._slabs[k] = union(L).buffer(1e-4, join_style="mitre").buffer(-1e-4, join_style="mitre")
+        return self._slabs[k]
 
     def region(self, faces, up=False):
         """Faces (their numbers) looked at from above."""
@@ -161,6 +193,41 @@ class Mesh:
         return out
 
 
+def outwards(tris):
+    """Triangles of a surface turned so that neighbours agree and the volume they enclose is positive. An open surface looks up."""
+    if not len(tris):
+        return tris
+    V, idx = np.unique(np.round(tris.reshape(-1, 3), 3), axis=0, return_inverse=True)
+    I, by, out = idx.reshape(-1, 3), {}, tris.copy()
+    for k, t in enumerate(I.tolist()):
+        for a, b in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
+            by.setdefault((a, b) if a < b else (b, a), []).append((k, a < b))
+    flip, seen = np.zeros(len(I), bool), np.zeros(len(I), bool)
+    for s in range(len(I)):
+        if seen[s]:
+            continue
+        seen[s], todo, part, whole = True, [s], [s], True
+        while todo:
+            k = todo.pop()
+            t = I[k].tolist()
+            for a, b in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
+                E = by[(a, b) if a < b else (b, a)]
+                whole = whole and len(E) == 2
+                mine = (a < b) != flip[k]
+                for q, way in E if len(E) == 2 else ():
+                    if not seen[q]:
+                        seen[q], flip[q] = True, way == mine
+                        todo.append(q)
+                        part.append(q)
+        part = np.array(part)
+        P = tris[part]
+        v = np.einsum("ij,ij->i", P[:, 0], np.cross(P[:, 1], P[:, 2])) if whole else np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])[:, 2]
+        if (v * np.where(flip[part], -1, 1)).sum() < 0:
+            flip[part] = ~flip[part]
+    out[flip] = out[flip][:, ::-1]
+    return out
+
+
 def clip(t, z):
     """The part of a triangle above z, as seen from above. Shared edges are cut at the same point from both sides."""
     out = []
@@ -173,6 +240,23 @@ def clip(t, z):
             k = (z - p[2]) / (q[2] - p[2])
             out.append((p[0] + k * (q[0] - p[0]), p[1] + k * (q[1] - p[1])))
     return out
+
+
+def between(t, z0, z1):
+    """The part of a triangle between two heights, seen from above."""
+    P = [tuple(p) for p in t]
+    for z, s in ((z0, 1), (z1, -1)):
+        out = []
+        for a, b in zip(P, P[1:] + P[:1]):
+            if s * (a[2] - z) >= 0:
+                out.append(a)
+            if (s * (a[2] - z) >= 0) != (s * (b[2] - z) >= 0):
+                k = (z - a[2]) / (b[2] - a[2])
+                out.append(tuple(a[i] + k * (b[i] - a[i]) for i in range(3)))
+        P = out
+        if len(P) < 3:
+            return []
+    return [p[:2] for p in P]
 
 
 def edge_points(edge, T, fine=FINE):

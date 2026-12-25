@@ -191,6 +191,7 @@ class CamIn(FeaturesIn):
     setup: dict
     ops: List[dict] = []
     tools: List[dict] = []
+    mach: Optional[dict] = None
 
 
 class ProgramIn(FeaturesIn):
@@ -207,12 +208,12 @@ async def cam_answer(work, *a):
 
 @api_router.post("/cam/features")
 async def cam_features(body: CamIn):
-    return await cam_answer(cam.recognise, body.features, body.setup)
+    return await cam_answer(cam.recognise, body.features, body.setup, body.mach)
 
 
 @api_router.post("/cam/paths")
 async def cam_paths(body: CamIn):
-    return await cam_answer(cam.compute, body.features, body.setup, body.ops, body.tools)
+    return await cam_answer(cam.compute, body.features, body.setup, body.ops, body.tools, body.mach)
 
 
 @api_router.post("/cam/program")
