@@ -185,9 +185,10 @@ try {
   check(true, "a technical drawing of the solid on its own sheet");
   await sleep(1500);
   await page.screenshot({ path: path.join(out, "window.png") });
-  const pdfs = () => fs.readdirSync(out).filter((f) => f.endsWith(".pdf")), before = pdfs();
+  const pdfs = () => fs.readdirSync(out).filter((f) => f.endsWith(".pdf"));
+  for (const f of pdfs()) fs.rmSync(path.join(out, f)); // the next one may have the same name
   await cmd("EXPORTPDF");
-  const withLogo = await until(async () => pdfs().find((f) => !before.includes(f)), "PDF of the drawing");
+  const withLogo = await until(async () => pdfs()[0], "PDF of the drawing");
   check(fs.readFileSync(path.join(out, withLogo), "latin1").includes("/Subtype /Image"), "the logo is in the PDF");
   // saved where the user says, then again in the same place, and closed without a question
   const own = () => fs.readdirSync(out).find((f) => f.endsWith(".cadrun"));

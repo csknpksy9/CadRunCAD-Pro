@@ -41,7 +41,10 @@ export function openDrawing(layout) {
   log(`"${layout.name}" paftası hazır (ölçek ${scaleLabel(layout.sheet.scale)}). Ölçü, tolerans ve semboller Teknik Resim sekmesinde, antet için antete çift tıklayın.`, "result");
 }
 register("VIEWBASE", () => {
-  if (!payload(doc()).length) return log("Önce 3B sekmesinde katı bir model oluşturun", "err");
+  if (!payload(doc()).length) { // a flat drawing has a sheet and a title block too
+    log("3B model olmadığı için 2B çizimin sayfası ve anteti açıldı. Modelden görünüş çıkarmak için önce katı bir model oluşturun.", "warn");
+    return setState({ dialog: "plot", mode: "2d" });
+  }
   setState({ dialog: "drawing" });
 }, { alias: ["GORUNUS", "SOLVIEW", "FLATSHOT", "TEKNIKRESIM", "DRAWING"] });
 // The Teknik Resim tab: the last drawing of the model, or a new one
