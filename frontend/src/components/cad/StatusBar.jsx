@@ -37,7 +37,7 @@ export const StatusBar = () => {
         <span ref={coord} className="w-[190px] font-mono text-[#C9D1D9]" data-testid="status-coords">0.000, 0.000, 0.000</span>
         <div className="flex rounded border border-[#2A313E]">
           {["2d", "3d"].map((m) => (
-            <button key={m} data-testid={`status-mode-${m}`} onClick={() => setState({ mode: m, ribbon: m === "3d" ? "3b" : "giris" })}
+            <button key={m} data-testid={`status-mode-${m}`} onClick={() => setState({ mode: m, ...(m === "3d" ? { ribbon: "3b" } : { ribbon: "giris", area: "2d" }) })}
               className={`px-2 font-mono transition-colors ${mode === m ? "bg-[#00E5FF]/20 text-[#00E5FF]" : "hover:text-white"}`}>
               {m === "2d" ? "MODEL 2B" : "MODEL 3B"}
             </button>

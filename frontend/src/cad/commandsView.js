@@ -53,6 +53,7 @@ register("DRAWINGTAB", () => {
   if (doc().space?.kind === "layout") return;
   if (L.length) goSpace({ kind: "layout", id: L[L.length - 1].id });
   else if (payload(doc()).length) setState({ dialog: "drawing" });
+  else { const drawn = layoutsOf(doc()).filter((l) => l.entities?.length || doc().startAs === "sheet"); if (drawn.length) goSpace({ kind: "layout", id: drawn[drawn.length - 1].id }); }
 }, {});
 
 const onSheet = () => { if (doc().space?.kind === "layout" && hasViews(doc().entities)) return true; log("Bu komut 3B modelden yapılmış bir teknik resim paftasında çalışır. Önce VIEWBASE ile pafta oluşturun.", "err"); return false; };

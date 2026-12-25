@@ -27,11 +27,12 @@ import { loadSet } from "@/cad/sheetset";
 import { fetchGiven, openFiles } from "@/cad/io";
 import "@/cad/commandsApp";
 
-const HeaderRight = () => (
-  <>
-    <button onClick={() => run("EXPORTSTEP")} data-testid="export-step-btn" className="flex h-[22px] items-center gap-1 rounded bg-[#00E5FF] px-2.5 text-[11px] font-semibold text-[#0B0D10] transition-colors hover:bg-[#5cefff]">
+const HeaderRight = () => {
+  const solid = useStore((s) => s.area !== "2d" || s.doc.features.length > 0); // a flat drawing has nothing for a STEP file
+  return <>
+    {solid && <button onClick={() => run("EXPORTSTEP")} data-testid="export-step-btn" className="flex h-[22px] items-center gap-1 rounded bg-[#00E5FF] px-2.5 text-[11px] font-semibold text-[#0B0D10] transition-colors hover:bg-[#5cefff]">
       <Icon name="PackageCheck" size={13} /> STEP
-    </button>
+    </button>}
     <button onClick={() => run("PROJECTS")} data-testid="header-projects-btn" className="flex h-[22px] items-center gap-1 rounded border border-[#3E485C] px-2 text-[11px] hover:border-[#00E5FF] hover:text-[#00E5FF]">
       <Icon name="Cloud" size={13} /> Projelerim
     </button>
@@ -39,8 +40,8 @@ const HeaderRight = () => (
       <Icon name="Cpu" size={13} /> Native
     </Link>
     <AuthButtons />
-  </>
-);
+  </>;
+};
 
 const DocTitle = () => {
   const name = useStore((s) => s.doc.name);

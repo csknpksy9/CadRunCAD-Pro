@@ -122,6 +122,7 @@ export const RightPanel = () => {
   const selF = useStore((s) => s.selectedFeature), sim = useStore((s) => s.ribbon === "sim" || !!s.sim.view), studied = useStore((s) => !!s.doc.studies?.length);
   const features = useStore((s) => s.doc.features), parts = useStore((s) => s.doc.parts);
   const cam = useStore((s) => s.ribbon === "cam" && s.mode === "3d");
+  const area = useStore((s) => s.area);
   const [collapsed, setCollapsed] = useState(false);
   const f = features.find((x) => x.id === selF);
   // While designing, the tree stays in its place above the properties: it must not move between the two clicks of a double click
@@ -139,12 +140,11 @@ export const RightPanel = () => {
         {mode === "3d" && sim && !cam && <><H>Analiz</H><StudyPanel /></>}
         {mode === "3d" && !f ? null : mode === "3d" ? <><H>Özellik: {f.name}</H><FeatureProps f={f} /></> : <><H>Seçili nesne</H><EntityProps /></>}
         {mode === "3d" && !sim && !cam && studied && !f && <><H>Analiz</H><StudyPanel /></>}
-        {!first && tree}
+        {!first && (area !== "2d" || features.length > 0) && tree}
         {parts && Object.keys(parts).length > 0 && <><H>Parçalar</H><PartList /></>}
         {mode === "3d" && <PmiList />}
         {mode === "3d" && <MarkList />}
-        <H>Katmanlar</H>
-        <LayersQuick />
+        {!["cae", "cam"].includes(area) && <><H>Katmanlar</H><LayersQuick /></>}
       </div>
     </div>
   );

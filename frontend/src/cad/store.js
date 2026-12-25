@@ -1,3 +1,4 @@
+import { areaOfTab } from "./areas";
 import { useSyncExternalStore } from "react";
 import { gctx, uid } from "./geom";
 import { RIBBON } from "./menus";
@@ -36,7 +37,7 @@ let state = {
   selectedFeature: null,
   selectedBody: null,
   mode: "2d",
-  ribbon: "giris", ribbonTabs: {},
+  ribbon: "giris", ribbonTabs: {}, area: "2d", areaTabs: {}, allTabs: false, // the work area, the tab open last in each, and whether areas are switched off
   osnap: true, ortho: false, grid: true, polar: false, snap: false, otrack: true, dyn: true, polarInc: 15,
   snaps: { end: true, mid: true, cen: true, quad: true, int: true, perp: true, tan: true, node: true, ins: true, ext: true, gcen: false, near: false, par: false },
   snapOnce: null, angleLock: null, removing: false,
@@ -64,6 +65,7 @@ const spot = (d) => d.space && `${d.space.kind}:${d.space.id || d.space.name}:${
 export function setState(patch) {
   const was = state, p = typeof patch === "function" ? patch(state) : patch;
   state = { ...state, ...p };
+  if (p.ribbon && p.ribbon !== "taslak") { state.area = areaOfTab(p.ribbon, state.area); state.areaTabs = { ...state.areaTabs, [state.area]: p.ribbon }; }
   // every change of the drawing is unsaved work, unless the caller knows better; looking at another space of it is none
   if (p.doc && p.doc !== was.doc && !("dirty" in p) && spot(p.doc) === spot(was.doc)) state.dirty = true;
   if (state.mode === "3d" && state.doc.space) state = { ...state, doc: enter(state.doc, null), selection: [] }; // solids are built from the model
@@ -206,10 +208,10 @@ export function expandGroups(ids) {
 const parked = {};
 export function switchTab(id) {
   if (id === state.activeTab) return;
-  parked[state.activeTab] = { doc: state.doc, dirty: state.dirty, file: state.file, past: [...past], future: [...future] };
+  parked[state.activeTab] = { ui: { mode: state.mode, ribbon: state.ribbon, area: state.area }, doc: state.doc, dirty: state.dirty, file: state.file, past: [...past], future: [...future] };
   const p = parked[id] || { doc: newDoc(), past: [], future: [] };
   past.length = 0; future.length = 0; past.push(...p.past); future.push(...p.future);
-  setState({ doc: p.doc, dirty: !!p.dirty, file: p.file || null, activeTab: id, selection: [], pick3d: [], selectedFeature: null, ghost: null, tabs: state.tabs.map((t) => (t.id === state.activeTab ? { ...t, name: state.doc.name } : t)), zoomFit2d: Date.now(), opened: id, sim: { ...state.sim, active: null, item: null, view: null, probes: [], cut: null } });
+  setState({ ...p.ui, doc: p.doc, dirty: !!p.dirty, file: p.file || null, activeTab: id, selection: [], pick3d: [], selectedFeature: null, ghost: null, tabs: state.tabs.map((t) => (t.id === state.activeTab ? { ...t, name: state.doc.name } : t)), zoomFit2d: Date.now(), opened: id, sim: { ...state.sim, active: null, item: null, view: null, probes: [], cut: null } });
 }
 export const tabDoc = (id) => (id === state.activeTab ? state.doc : parked[id]?.doc);
 export const tabDirty = (id) => (id === state.activeTab ? state.dirty : !!parked[id]?.dirty);

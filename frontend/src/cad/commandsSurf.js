@@ -249,7 +249,7 @@ export async function drawFlat(params, features) {
   if (q.forms?.length && !doc().layers.some((l) => l.name === M)) commit((d) => ({ ...d, layers: [...d.layers, { name: M, color: "#5ac8fa", ltype: "Dashed", on: true, locked: false, lw: 0.25 }] }));
   if (!doc().layers.some((l) => l.name === L)) commit((d) => ({ ...d, layers: [...d.layers, { name: L, color: "#ff9f0a", ltype: "Center", on: true, locked: false, lw: 0.25 }] }));
   setEntities((l) => [...l, ...out]);
-  setState({ mode: "2d", ribbon: "giris", zoomFit2d: Date.now() });
+  setState({ mode: "2d", ribbon: "giris", area: "2d", zoomFit2d: Date.now() });
   log(`Açınım çizildi: ${fmt(q.w, 2)} × ${fmt(q.h, 2)} mm, kalınlık ${fmt(q.t, 2)}, ${q.bends.length} büküm. Büküm çizgileri "${L}" katmanında; lazer kesim için DXF alırken bu katmanı kapatabilirsiniz`, "result");
 }
 register("SHEETFLAT", function* () {

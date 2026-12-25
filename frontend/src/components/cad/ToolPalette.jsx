@@ -1,12 +1,14 @@
 import { PALETTE_2D, PALETTE_3D } from "@/cad/menus";
 import { run } from "@/cad/engine";
+import { areaBy } from "@/cad/areas";
 import { useStore } from "@/cad/store";
 import { Icon } from "./Icon";
 
 export const ToolPalette = ({ list: given, side = "left" }) => {
   const mode = useStore((s) => s.mode);
   const active = useStore((s) => s.activeCmd);
-  const list = given || (mode === "3d" ? PALETTE_3D : PALETTE_2D);
+  const own = useStore((s) => areaBy(s.area).tools);
+  const list = given || (mode === "3d" && own) || (mode === "3d" ? PALETTE_3D : PALETTE_2D);
   return (
     <div className={`z-10 flex w-[40px] select-none flex-col items-center gap-0.5 overflow-y-auto bg-[#1A1E27] py-1.5 ${side === "left" ? "border-r" : "border-l"} border-[#2C3342]`} data-testid={side === "left" ? "tool-palette" : "tool-palette-right"}>
       {list.map((t, i) =>

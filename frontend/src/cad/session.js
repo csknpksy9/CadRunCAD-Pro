@@ -10,7 +10,7 @@ const KINDS = {
   part: { name: "Parça", ui: { mode: "3d", ribbon: "3b" }, tip: "Yeni parça. Bir düzlem seçip TASLAK ile çizmeye başlayın ya da hazır bir katı ekleyin." },
   asm: { name: "Montaj", ui: { mode: "3d", ribbon: "montaj" }, tip: "Yeni montaj. Montaj sekmesindeki Parça Ekle ile parçaları getirin." },
   sheet: { name: "Resim", ui: { mode: "2d", ribbon: "teknik" }, tip: "Yeni teknik resim paftası. Antet bilgileri için antete çift tıklayın." },
-  flat: { name: "Çizim", ui: { mode: "2d", ribbon: "giris" }, tip: "Yeni 2B çizim" },
+  flat: { name: "Çizim", ui: { mode: "2d", ribbon: "giris", area: "2d" }, tip: "Yeni 2B çizim" },
 };
 const freshName = (word) => { const used = new Set(getState().tabs.map((t) => tabDoc(t.id)?.name)); let i = 1; while (used.has(`${word}${i}`)) i++; return word + i; };
 // The way a drawing is shown when it opens: as it was started, and older files by what is in them
@@ -61,7 +61,7 @@ export async function closeDoc(id = getState().activeTab) {
   if (isActive()) cancel(true);
   if (getState().tabs.length > 1) return closeTab(id);
   resetDoc(newDoc());
-  setState({ mode: "2d", ribbon: "giris", dialog: "start" });
+  setState({ mode: "2d", ribbon: "giris", area: "2d", dialog: "start" });
 }
 
 const desktop = () => window.pywebview?.api;

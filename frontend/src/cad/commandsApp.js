@@ -18,6 +18,7 @@ import "./commandsMach";
 import "./commandsEval";
 import "./commandsShape";
 import "./commandsRef";
+import "./tabs";
 import "./commandsPlane";
 import "./commandsMesh";
 import "./commandsDirect";
@@ -86,7 +87,7 @@ register("SNAP", toggle("snap", "Kenetleme"), { transparent: true, alias: ["SN"]
 register("POLAR", toggle("polar", "Polar izleme"), { transparent: true });
 register("OTRACK", toggle("otrack", "Nesne izleme"), { transparent: true });
 register("DYN", toggle("dyn", "Dinamik giriş"), { transparent: true });
-register("2D", () => setState({ mode: "2d", ribbon: "giris" }), { alias: ["PLAN", "2B"] });
+register("2D", () => setState({ mode: "2d", ribbon: "giris", area: "2d" }), { alias: ["PLAN", "2B"] });
 register("3D", () => setState({ mode: "3d", ribbon: "3b" }), { alias: ["3B", "MODEL"] });
 register("ZE", () => setState(getState().mode === "3d" ? { zoomFit3d: Date.now() } : { zoomFit2d: Date.now() }), { alias: ["ZOOMEXTENTS"] });
 register("REGEN", () => setState({ regen: Date.now() }), { alias: ["RE"], transparent: true });

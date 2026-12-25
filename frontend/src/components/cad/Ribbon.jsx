@@ -2,8 +2,9 @@ import { idSet, entById } from "@/cad/lookup";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RIBBON } from "@/cad/menus";
 import { setPredict } from "@/cad/predict";
-import { setTab, tabOn } from "@/cad/tabs";
-import { isActive, run, submitText } from "@/cad/engine";
+import { areaBy } from "@/cad/areas";
+import { openTab, setAllTabs, setTab, shownTabs, tabOn, tabsOf } from "@/cad/tabs";
+import { run, submitText } from "@/cad/engine";
 import { useStore, setState, getState, setEntities } from "@/cad/store";
 import { Icon } from "./Icon";
 
@@ -98,18 +99,19 @@ const Tool = ({ t }) => {
   );
 };
 
-// Which tabs are shown
-const TabMenu = ({ x, own, tab, close }) => {
-  const predict = useStore((s) => s.predict);
+const Check = ({ on, children, ...o }) => <button {...o} className="flex w-full items-center gap-2 px-3 py-[5px] text-left hover:bg-[#00E5FF]/15 hover:text-white"><span className={`grid h-4 w-4 shrink-0 place-items-center rounded-sm border ${on ? "border-[#00E5FF] text-[#00E5FF]" : "border-[#4A5568]"}`}>{on && <Icon name="Check" size={12} />}</span>{children}</button>;
+// Which tabs of the work area are shown
+const TabMenu = ({ x, own, tab, area, allTabs, close }) => {
+  const predict = useStore((s) => s.predict), home = areaBy(area).tabs[0];
   useAway("[data-testid=tab-menu],[data-testid=ribbon-tabs-menu]", close);
-  const flip = (k) => { const on = !tabOn(k, own); setTab(k, on); if (!on && k === tab) setState({ ribbon: RIBBON[k].d3 ? "3b" : "giris" }); };
+  const flip = (k) => { const on = !tabOn(k, own); setTab(k, on); if (!on && k === tab) openTab(home); };
   return (
-    <div data-testid="tab-menu" className="fixed top-[60px] z-50 max-h-[80vh] w-[230px] overflow-y-auto rounded-md border border-[#2F3746] bg-[#1E222B] py-1 text-[12px] text-[#D1D7E0] shadow-2xl shadow-black/60" style={{ left: Math.max(4, Math.min(x, window.innerWidth - 240)) }}>
-      {Object.entries(RIBBON).filter(([k]) => !["taslak", "giris", "3b"].includes(k)).map(([k, r]) => {
-        const on = tabOn(k, own);
-        return <button key={k} data-testid={`tab-toggle-${k}`} onClick={() => flip(k)} className="flex w-full items-center gap-2 px-3 py-[5px] text-left hover:bg-[#00E5FF]/15 hover:text-white"><span className={`grid h-4 w-4 place-items-center rounded-sm border ${on ? "border-[#00E5FF] text-[#00E5FF]" : "border-[#4A5568]"}`}>{on && <Icon name="Check" size={12} />}</span>{r.label}</button>;
-      })}
-      <button data-testid="tab-toggle-predict" onClick={() => setPredict(!predict)} className="mt-1 flex w-full items-center gap-2 border-t border-[#2F3746] px-3 py-[5px] text-left hover:bg-[#00E5FF]/15 hover:text-white"><span className={`grid h-4 w-4 place-items-center rounded-sm border ${predict ? "border-[#00E5FF] text-[#00E5FF]" : "border-[#4A5568]"}`}>{predict && <Icon name="Check" size={12} />}</span>Komut Tahmini</button>
+    <div data-testid="tab-menu" className="fixed top-[88px] z-50 max-h-[calc(100vh-100px)] w-[250px] overflow-y-auto rounded-md border border-[#2F3746] bg-[#1E222B] py-1 text-[12px] text-[#D1D7E0] shadow-2xl shadow-black/60" style={{ left: Math.max(4, Math.min(x, window.innerWidth - 260)) }}>
+      <Check on={allTabs} data-testid="tab-toggle-all" onClick={() => { setAllTabs(!allTabs); close(); }}>Bütün alanları bir arada göster</Check>
+      <div className="mt-1 border-t border-[#2F3746] px-3 pb-1 pt-1.5 text-[10.5px] text-[#8C97A7]">{allTabs ? "Bütün sekmeler" : `${areaBy(area).label} sekmeleri`}</div>
+      {tabsOf({ area, allTabs }).filter((k) => k !== home).map((k) => <Check key={k} on={tabOn(k, own)} data-testid={`tab-toggle-${k}`} onClick={() => flip(k)}>{RIBBON[k].label}</Check>)}
+      <div className="my-1 border-t border-[#2F3746]" />
+      <Check on={predict} data-testid="tab-toggle-predict" onClick={() => setPredict(!predict)}>Komut Tahmini</Check>
     </div>
   );
 };
@@ -118,23 +120,20 @@ export const Ribbon = () => {
   const tab = useStore((s) => s.ribbon);
   const panels = RIBBON[tab].panels;
   const sketch = useStore((s) => s.doc.space?.kind === "sketch");
-  const pick = (k) => {
-    setState({ ribbon: k, mode: RIBBON[k].d3 ? "3d" : "2d", ...(RIBBON[k].d3 ? { ghost: null } : {}) });
-    if (k === "teknik" && !isActive()) run("DRAWINGTAB");
-  };
+  const area = useStore((s) => s.area), allTabs = useStore((s) => s.allTabs), { color } = areaBy(area);
   const own = useStore((s) => s.ribbonTabs), [menu, setMenu] = useState(null), hide = useCallback(() => setMenu(null), []);
   return (
-    <div className="z-20 flex select-none flex-col border-b border-[#1A1D24] bg-[#252B37] shadow-md" data-testid="ribbon">
+    <div className="z-[35] flex select-none flex-col border-b border-[#1A1D24] bg-[#252B37] shadow-md" data-testid="ribbon" style={{ borderTop: `2px solid ${color}` }}>
       <div className="flex h-[28px] items-end gap-0.5 overflow-x-auto overflow-y-hidden bg-[#1E222B] px-2 [scrollbar-width:none]" onContextMenu={(e) => { e.preventDefault(); setMenu(e.clientX); }}>
-        {Object.entries(RIBBON).filter(([k]) => (k === "taslak" ? sketch : k === tab || tabOn(k, own))).map(([k, r]) => (
-          <button key={k} data-testid={`ribbon-tab-${k}`} onClick={() => pick(k)}
-            className={`h-[24px] shrink-0 whitespace-nowrap rounded-t px-2.5 text-[11.5px] font-semibold tracking-wide transition-colors ${tab === k ? "bg-[#252B37] text-[#00E5FF]" : "text-[#9DA7B3] hover:text-white"}`}>
-            {r.label}
+        {shownTabs({ area, allTabs, sketch, ribbon: tab, ribbonTabs: own }).map((k) => (
+          <button key={k} data-testid={`ribbon-tab-${k}`} onClick={() => openTab(k)} style={tab === k ? { color } : undefined}
+            className={`h-[24px] shrink-0 whitespace-nowrap rounded-t px-2.5 text-[11.5px] font-semibold tracking-wide transition-colors ${tab === k ? "bg-[#252B37]" : "text-[#9DA7B3] hover:text-white"}`}>
+            {RIBBON[k].label}
           </button>
         ))}
         <button data-testid="ribbon-tabs-menu" title="Sekmeleri göster veya gizle" onClick={(e) => setMenu(menu == null ? e.clientX : null)} className="mb-[3px] ml-1 flex h-[18px] shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 text-[11px] text-[#9DA7B3] hover:bg-[#343D4E] hover:text-white"><Icon name="ListChecks" size={13} />Sekmeler</button>
       </div>
-      {menu != null && <TabMenu x={menu} own={own} tab={tab} close={hide} />}
+      {menu != null && <TabMenu x={menu} own={own} tab={tab} area={area} allTabs={allTabs} close={hide} />}
       <div className="flex h-[92px] items-stretch overflow-x-auto px-1">
         {panels.map((p) => {
           const big = p.tools.filter((t) => t[3]), small = p.tools.filter((t) => !t[3]);

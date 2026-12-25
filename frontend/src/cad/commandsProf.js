@@ -103,7 +103,7 @@ export function openEnds(curves) {
 register("PROFILESECTION", function* () {
   const { prof, mirror } = getState().profSet, d = withProf(doc(), prof), curves = curvesOfProf(prof, d);
   if (!curves.length) return log("Önce PROFIL ile bir profil seçin", "err");
-  if (getState().mode === "3d" && !doc().space) setState({ mode: "2d", ribbon: "giris" });
+  if (getState().mode === "3d" && !doc().space) setState({ mode: "2d", ribbon: "giris", area: "2d" });
   const shape = mirror ? mirrored(curves) : curves, layer = doc().space?.kind === "sketch" ? "0" : doc().currentLayer, make = (at) => asShapes(shape, at, () => ({ id: uid(), layer, color: "BYLAYER" }));
   const r = yield { kind: "point", msg: `${profName(prof, d)} kesitinin orta noktası <0,0>`, preview: make };
   if (r.type === "cancel") return;
@@ -157,7 +157,7 @@ register("CUTLIST", function* () {
   for (const n of new Set(L.map((r) => r.name))) log(`${n}: toplam ${fmt(L.filter((r) => r.name === n).reduce((s, r) => s + r.l * r.n, 0) / 1000, 3)} m`, "result");
   const r = yield { kind: "text", msg: "Çizime tablo olarak konsun mu? [Evet/Hayır] <Hayır>" };
   if (r.type === "cancel" || !/^e/i.test(r.s || "")) return;
-  setState({ mode: "2d", ribbon: "giris" });
+  setState({ mode: "2d", ribbon: "giris", area: "2d" });
   const cells = [["Poz", "Adet", "Profil", "Boy (mm)", "Uç açıları", "Kütle (kg)"], ...L.map((q, i) => [String(i + 1), String(q.n), q.name, fmt(q.l, 1), ends(q), q.mass == null ? "" : fmt(q.mass / 1000, 2)])], h = doc().settings.textH;
   const make = (p) => ({ id: uid(), type: "table", anno: true, p, rows: cells.length, cols: 6, cw: 30, cws: [12, 14, 48, 28, 32, 26], rh: h * 2.8, h, cells, layer: doc().currentLayer, color: "BYLAYER" });
   const at = yield { kind: "point", msg: "Tablonun sol üst köşesi", preview: (c) => [make(c)] };
