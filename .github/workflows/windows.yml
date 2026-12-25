@@ -10,6 +10,7 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
       - uses: actions/setup-node@v7
         with: { node-version: 22, cache: yarn, cache-dependency-path: frontend/yarn.lock }
       - uses: actions/setup-python@v7
@@ -25,6 +26,12 @@ jobs:
         if: steps.cadmpeg.outputs.cache-hit != 'true'
         with: { path: backend/bin, key: "${{ steps.cadmpeg.outputs.cache-primary-key }}" }
       - run: pip install -r desktop/requirements.txt
+      - name: Version (the last number counts the changes since the version in package.json was set, see SURUMLER.md)
+        working-directory: frontend
+        shell: bash
+        run: |
+          set=$(git log -1 --format=%H -G'"version":' -- package.json)
+          npm version "$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')").$(git rev-list --count "$set^..HEAD")" --no-git-tag-version
       - run: yarn install --frozen-lockfile && yarn build
         working-directory: frontend
         shell: bash

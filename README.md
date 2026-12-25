@@ -27,6 +27,8 @@ Arayüzü geliştirirken sunucuyu açık bırakıp `frontend` klasöründe `yarn
 
 Aynı arayüz ve 3B motoru tek bir pencerede, internetsiz çalışır (`desktop/main.py`). Windows kurulum dosyasını GitHub Actions'taki `windows` işi üretir ve kurup dener. Windows 10/11 ve WebView2 gerekir; WebView2, Windows 11 ile birlikte gelir.
 
+Sürüm numaralarının anlamı ve her sürümün getirdikleri: [SURUMLER.md](SURUMLER.md).
+
 Kendiniz derlemek için, `frontend` klasöründe `yarn build` çalıştırdıktan sonra:
 
 ```bash

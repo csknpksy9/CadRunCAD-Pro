@@ -95,6 +95,8 @@ try {
   await page.waitForSelector("[data-testid=cmd-input]");
   await page.waitForSelector("[data-testid=start-flat]", { timeout: 10000 });
   await page.screenshot({ path: path.join(out, "start.png") });
+  const { version } = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "..", "frontend", "package.json"), "utf8"));
+  check((await page.$eval("[data-testid=start-version]", (e) => e.textContent)) === `Sürüm ${version}`, `the program shows its version ${version}`);
   await page.click("[data-testid=start-flat]"); await sleep(300);
   check(true, "the program asks what to start with");
   const cmd = async (...lines) => { for (const l of lines) { await page.click("[data-testid=cmd-input]"); await page.keyboard.type(l); await page.keyboard.press("Enter"); await sleep(250); } };

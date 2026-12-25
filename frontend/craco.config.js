@@ -1,5 +1,6 @@
 // craco.config.js
 const path = require("path");
+process.env.REACT_APP_VERSION = require("./package.json").version; // shown on the start screen and in Hakkında
 
 function makeDevServerV5Compatible(devServerConfig) {
   const {

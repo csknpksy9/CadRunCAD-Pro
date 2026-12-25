@@ -58,7 +58,7 @@ export const StartDialog = () => {
   const models = tabs.filter((t) => tabDoc(t.id)?.features.length);
   return (
     <DialogContent className={`${DLG} max-w-[760px]`} data-testid="start-modal">
-      <div className="text-[#F4F6F8]"><Logo size={34} /></div>
+      <div className="flex items-end gap-3 text-[#F4F6F8]"><Logo size={34} /><span data-testid="start-version" className="pb-0.5 text-[11px] text-[#8C97A7]">Sürüm {process.env.REACT_APP_VERSION}</span></div>
       <Head title="Ne yapmak istiyorsunuz?">{sheet ? "Teknik resim neden yapılsın?" : "Yeni bir çalışma başlatın ya da kayıtlı bir dosya açın."}</Head>
       {sheet ? (
         <div className="flex flex-col gap-2">
