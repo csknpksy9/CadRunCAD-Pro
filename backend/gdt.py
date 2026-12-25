@@ -282,8 +282,8 @@ def write(st, names, pmi, looks, paint, path):
     with open(path, "rb") as fh:
         text = fh.read()
     if not text.isascii():  # letters beyond ASCII have a spelling of their own in these files
-        with open(path, "w", encoding="ascii") as fh:
-            fh.write(re.sub(r"[^\x00-\x7f]+", lambda m: "\\X2\\" + m[0].encode("utf-16-be").hex().upper() + "\\X0\\", text.decode("utf-8", "replace")))
+        with open(path, "wb") as fh:
+            fh.write(re.sub(r"[^\x00-\x7f]+", lambda m: "\\X2\\" + m[0].encode("utf-16-be").hex().upper() + "\\X0\\", text.decode("utf-8", "replace")).encode("ascii"))
     return notes
 
 

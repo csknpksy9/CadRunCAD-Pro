@@ -99,6 +99,12 @@ class TestExport:
         assert r.content.startswith(b"ISO-10303-21")
         assert ".step" in r.headers.get("content-disposition", "")
 
+    @pytest.mark.parametrize("name", ["TUTUCU ÇENE", "Şase ığİ", 'a"b', "iki\nsatır", "漢字"])
+    def test_a_document_may_have_any_name(self, name):
+        r = S.post(f"{BASE_URL}/api/cad/export/step", json={"features": [{**BOX, "name": name}], "name": name}, timeout=120)
+        assert r.status_code == 200 and r.content.startswith(b"ISO-10303-21;") and r.content.rstrip().endswith(b"END-ISO-10303-21;")
+        assert r.content.isascii()
+
     def test_stl(self):
         r = S.post(f"{BASE_URL}/api/cad/export/stl", json={"features": [BOX]}, timeout=120)
         assert r.status_code == 200 and len(r.content) > 100

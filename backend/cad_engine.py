@@ -509,7 +509,7 @@ def export(feats, fmt, pmi=(), looks=None, paint=()):
     names = {f["id"]: f.get("name", f["id"]) for f in feats}
     if fmt in exchange.MESHES:
         with _lock:
-            return exchange.write_mesh([(names.get(bid, bid), s) for bid, s in bodies.items()], fmt), errors
+            return whole(exchange.write_mesh([(names.get(bid, bid), s) for bid, s in bodies.items()], fmt), fmt), errors
     suffix = {"step": ".step", "stl": ".stl", "brep": ".brep", "iges": ".igs"}[fmt]
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, "out" + suffix)
@@ -525,7 +525,14 @@ def export(feats, fmt, pmi=(), looks=None, paint=()):
             else:
                 _write_iges(comp, path)
         with open(path, "rb") as fh:
-            return fh.read(), errors
+            return whole(fh.read(), fmt), errors
+
+
+def whole(data, fmt):
+    """The file as it is, or an error when it is empty or cut off: a full disk makes the writers stop without a word."""
+    if not data or fmt == "step" and not (data.lstrip()[:12] == b"ISO-10303-21" and data.rstrip().endswith(b"END-ISO-10303-21;")):
+        raise ValueError(f"{fmt.upper()} dosyası eksik yazıldı. Diskte boş yer olduğunu denetleyip yeniden deneyin.")
+    return data
 
 
 def _write_iges(shape, path):

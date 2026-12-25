@@ -60,6 +60,8 @@ def write_whole(path, data: bytes):
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, path)
+        if os.path.getsize(path) != len(data):
+            raise OSError("Dosya diske eksik yazıldı")
     except OSError:
         tmp.unlink(missing_ok=True)
         raise
@@ -142,9 +144,12 @@ class Api:
     def open_recent(self, path):
         return self._give(path) if path in self._recent() and os.path.isfile(path) else None
 
-    def save_file(self, name, content):
+    def save_file(self, name, content, size=None):
         import webview
         try:
+            data = base64.b64decode(content)
+            if not data or size not in (None, len(data)):  # before the question where to save
+                raise ValueError("Dosyanın içi boş ya da eksik geldi")
             test_dir = os.environ.get("CADRUN_TEST_SAVE_DIR")  # automated tests cannot click a dialog
             if test_dir:
                 path = os.path.join(test_dir, os.path.basename(name))
@@ -155,7 +160,7 @@ class Api:
                 if not picked:
                     return {"path": None}
                 path = picked if isinstance(picked, str) else picked[0]
-            write_whole(path, base64.b64decode(content))
+            write_whole(path, data)
             if path.lower().endswith(OWN):
                 self._places.add(path)
                 self._remember(path)

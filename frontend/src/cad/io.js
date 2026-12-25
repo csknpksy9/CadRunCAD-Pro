@@ -26,9 +26,10 @@ const toBase64 = (blob) => new Promise((res, rej) => {
 // Resolves to false when the user cancels or the file cannot be written, and to its path in the desktop program.
 export async function download(data, name, type = "application/octet-stream") {
   const blob = data instanceof Blob ? data : new Blob([data], { type });
+  if (!blob.size) { log(`${name} kaydedilmedi: dosyanın içi boş çıktı`, "err"); return false; }
   const desktop = window.pywebview?.api;
   if (desktop) {
-    const r = await desktop.save_file(name, await toBase64(blob));
+    const r = await desktop.save_file(name, await toBase64(blob), blob.size);
     if (r.error) log(`Dosya kaydedilemedi: ${r.error}`, "err");
     else if (!r.path) log("Kaydetme iptal edildi", "warn");
     return r.path || false;
@@ -130,6 +131,12 @@ async function picturesOf(doc) {
 
 const safe = (s) => (s || "model").replace(/[^\w\-ğüşöçıİĞÜŞÖÇ ]/g, "").trim().replace(/\s+/g, "_") || "model";
 
+// What the engine says about a file it could not make. Its answer comes as a blob, and is not always JSON.
+export async function refused(e) {
+  const d = e.response?.data, text = d instanceof Blob ? await d.text() : "";
+  try { return JSON.parse(text).detail || e.message; } catch { return text || e.message; }
+}
+
 export async function exportSolid(fmt) {
   const { doc, bodies } = getState();
   const feats = payload(doc, { mesh: true });
@@ -143,7 +150,7 @@ export async function exportSolid(fmt) {
     const ext = fmt === "iges" ? "igs" : fmt;
     if (await download(r.data, `${safe(doc.name)}.${ext}`)) log(`${safe(doc.name)}.${ext} kaydedildi (${(r.data.size / 1024).toFixed(1)} KB)`, "result");
   } catch (e) {
-    const msg = e.response?.data instanceof Blob ? JSON.parse(await e.response.data.text()).detail : e.message;
+    const msg = await refused(e);
     log(`Dışa aktarma hatası: ${msg}`, "err");
   }
 }

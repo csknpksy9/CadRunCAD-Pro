@@ -92,3 +92,15 @@ def test_a_logo_is_read_but_not_a_recent_file(api, tmp_path, monkeypatch):
     got = api.pick_files(["png"])
     assert got[0]["name"] == "logo.cadrun" and api.take(got[0]["url"].split("/")[-1]) == str(f)
     assert api.recent() == [] and api.save_to(str(f), b64("y"))["error"]
+
+
+def test_an_empty_or_cut_off_file_is_not_saved(api, tmp_path, monkeypatch):
+    monkeypatch.setitem(__import__("sys").modules, "webview", object())
+    monkeypatch.setenv("CADRUN_TEST_SAVE_DIR", str(tmp_path))
+    old = tmp_path / "TUTUCU ÇENE.step"
+    old.write_text("old")
+    for content, size in (("", 0), (b64("half"), 9)):
+        got = api.save_file(old.name, content, size)
+        assert got["path"] is None and got["error"]
+    assert old.read_text() == "old"
+    assert api.save_file(old.name, b64("whole"), 5) == {"path": str(old)} and old.read_text() == "whole"

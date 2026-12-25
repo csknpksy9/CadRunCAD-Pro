@@ -8,6 +8,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from urllib.parse import quote
 
 from dotenv import load_dotenv
 from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, UploadFile
@@ -284,10 +285,13 @@ async def cad_export(fmt: str, body: FeaturesIn):
         data, errors = await run_in_threadpool(cad_engine.export, body.features, fmt, body.pmi, body.looks, body.paint)
     except ValueError as e:
         raise HTTPException(400, str(e))
+    except Exception as e:
+        logging.exception("export %s", fmt)
+        raise HTTPException(500, f"{fmt.upper()} dosyası oluşturulamadı: {e}")
     ext = {"step": "step", "stl": "stl", "brep": "brep", "iges": "igs"}.get(fmt, fmt)
-    fname = f"{(body.name or 'model').replace(' ', '_')}.{ext}"
+    fname = quote(f"{(body.name or 'model').replace(' ', '_')}.{ext}", safe="", errors="replace")  # a header holds only plain letters
     return Response(data, media_type="application/octet-stream",
-                    headers={"Content-Disposition": f'attachment; filename="{fname}"', "X-Feature-Errors": str(len(errors))})
+                    headers={"Content-Disposition": f"attachment; filename=\"model.{ext}\"; filename*=UTF-8''{fname}", "X-Feature-Errors": str(len(errors))})
 
 
 @api_router.post("/cad/import")
