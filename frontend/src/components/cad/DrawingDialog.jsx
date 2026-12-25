@@ -14,6 +14,7 @@ import { renderSheet } from "@/cad/plot";
 import { uid } from "@/cad/geom";
 import { DLG, Head, MAIN, inputCls } from "./DraftDialogs";
 import { Icon } from "./Icon";
+import { LogoPick, useLogo } from "./LogoPick";
 import { TitleBlockEditor } from "./TitleBlockEditor";
 
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -62,6 +63,7 @@ export const DrawingDialog = () => {
   }, [made, editing]); // eslint-disable-line react-hooks/exhaustive-deps
   const flip = (v) => setViews((L) => (L.includes(v) ? L.filter((x) => x !== v) : [...L, v]));
   const project = (p) => { upd({ projection: p }); setViews((L) => { const a = p === 3 ? "left" : "right", b = p === 3 ? "right" : "left"; return L.includes(a) && !L.includes(b) ? L.map((x) => (x === a ? b : x)) : L; }); };
+  const [askLogo, badLogo] = useLogo((logo) => upd({ logo, frame: true }));
   const taken = layoutsOf(doc).some((l) => l.name === o.name.trim());
   const create = () => {
     keepTemplate(sheet);
@@ -106,8 +108,9 @@ export const DrawingDialog = () => {
             </div>
           </div>
           <div className="border-t border-[#2F3746] pt-2">
-            <div className="mb-1 flex items-center justify-between"><p className="text-[11px] text-[#D1D7E0]">Antet bilgileri</p><button data-testid="drawing-tb" onClick={() => setEditing(true)} className="flex h-6 items-center gap-1 rounded border border-[#3E485C] px-2 text-[11px] hover:border-[#00E5FF]"><Icon name="PanelBottom" size={12} />Logo, firma ve alan boyutları</button></div>
-            <div className="grid max-h-[250px] grid-cols-3 gap-x-2 gap-y-1.5 overflow-y-auto pr-1">
+            <div className="mb-1 flex items-center justify-between"><p className="text-[11px] text-[#D1D7E0]">Antet bilgileri</p><button data-testid="drawing-tb" onClick={() => setEditing(true)} className="flex h-6 items-center gap-1 rounded border border-[#3E485C] px-2 text-[11px] hover:border-[#00E5FF]"><Icon name="PanelBottom" size={12} />Anteti düzenle (firma, alan boyutları)</button></div>
+            <div className="mb-2"><LogoPick id="drawing-logo" logo={sheet.logo} ask={askLogo} bad={badLogo} onRemove={() => upd({ logo: undefined })} /></div>
+            <div className="grid max-h-[214px] grid-cols-3 gap-x-2 gap-y-1.5 overflow-y-auto pr-1">
               <datalist id="drawing-mats">{materialNames(doc).map((m) => <option key={m} value={m} />)}</datalist>
               {fieldsOf(sheet).map(([k, l]) => <Lab key={k} label={l}><input data-testid={`drawing-f-${k}`} value={sheet[k] ?? ""} list={k === "material" ? "drawing-mats" : undefined} onChange={(e) => (k === "material" ? setMaterial(e.target.value) : upd({ [k]: e.target.value }))} className={inputCls} /></Lab>)}
             </div>

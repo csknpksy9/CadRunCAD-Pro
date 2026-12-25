@@ -67,27 +67,27 @@ export const fetchGiven = (list) => Promise.all(list.map(async ({ name, path, ur
   return Object.assign(new File([await r.blob()], name), { path });
 }));
 
-export function pickFile(accept) {
+// Files that are read into the drawing. The desktop program shows its own dialog; the one of the page is for browsers.
+export async function pickFiles(accept, many = true) {
+  const desktop = window.pywebview?.api;
+  if (desktop?.pick_files) {
+    const exts = accept.replace("image/*", Object.keys(TYPES).map((e) => `.${e}`).join(",")).split(",").map((e) => e.trim().slice(1));
+    try { return await fetchGiven(await desktop.pick_files(exts, many)); } catch (e) { log(`Dosya penceresi açılamadı: ${e.message}`, "err"); return []; }
+  }
   return new Promise((res) => {
-    const i = document.createElement("input");
-    i.type = "file"; i.accept = accept;
-    i.onchange = () => res(i.files[0] || null);
+    const i = document.createElement("input"), end = (F) => { i.remove(); res(F); };
+    i.type = "file"; i.accept = accept.replace("image/*", "image/*,.tif,.tiff"); i.multiple = many; i.style.display = "none";
+    i.onchange = () => end([...i.files]);
+    i.oncancel = () => end([]);
+    document.body.append(i); // some browsers forget an input that is not on the page
     i.click();
   });
 }
-
-export function pickFiles(accept) {
-  return new Promise((res) => {
-    const i = document.createElement("input");
-    i.type = "file"; i.accept = accept; i.multiple = true;
-    i.onchange = () => res([...i.files]);
-    i.click();
-  });
-}
+export const pickFile = async (accept) => (await pickFiles(accept, false))[0] || null;
 
 // ---------- pictures: DWG and DXF only name the files of their pictures, so the files travel beside the drawing in a ZIP ----------
 const zipper = () => import("three/examples/jsm/libs/fflate.module.js");
-const TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", bmp: "image/bmp", webp: "image/webp", svg: "image/svg+xml" };
+const TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", jfif: "image/jpeg", gif: "image/gif", bmp: "image/bmp", webp: "image/webp", svg: "image/svg+xml", avif: "image/avif", ico: "image/x-icon", tif: "image/tiff", tiff: "image/tiff" };
 // The files inside a ZIP, and all other files as they are
 async function unpack(files) {
   const out = [];
@@ -219,10 +219,22 @@ const detail = (e) => {
 export const exportDXF = () => saveDrawing(getState().doc, "dxf");
 export const exportDWG = () => saveDrawing(getState().doc, "dwg");
 
+const dataURL = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(blob); });
+// Browsers do not show TIFF
+async function fromTiff(file) {
+  const { default: UTIF } = await import("three/examples/jsm/libs/utif.module.js"), buf = await file.arrayBuffer(), pages = UTIF.decode(buf), page = pages[0];
+  if (!page) throw new Error("TIFF dosyasında resim yok");
+  UTIF.decodeImage(buf, page, pages);
+  const c = document.createElement("canvas"); c.width = page.width; c.height = page.height;
+  c.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(UTIF.toRGBA8(page)), page.width, page.height), 0, 0);
+  return c.toDataURL("image/png");
+}
 export async function readImage(file) {
-  const src = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(file); });
+  // told by the name and the content: Windows does not know the type of every picture, and an SVG without it is not shown
+  const head = new Uint8Array(await file.slice(0, 4).arrayBuffer()).join(), tiff = head === "73,73,42,0" || head === "77,77,0,42";
+  const type = TYPES[extOf(file.name)] || file.type, src = tiff ? await fromTiff(file) : await dataURL(type === file.type ? file : new Blob([file], { type }));
   const i = new Image();
-  await new Promise((res, rej) => { i.onload = res; i.onerror = () => rej(new Error("resim biçimi tanınmadı")); i.src = src; });
+  await new Promise((res, rej) => { i.onload = res; i.onerror = () => rej(new Error("bu dosya resim olarak açılamadı; PNG, JPG, SVG, BMP, GIF, WebP ya da TIFF seçin")); i.src = src; });
   return { src, name: file.name, w: i.naturalWidth || 100, h: i.naturalHeight || 100 };
 }
 

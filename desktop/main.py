@@ -94,13 +94,16 @@ class Api:
             except OSError:
                 logging.exception("recent files")
 
-    def _give(self, path, alone=True):
+    def _hand(self, path):
         token = secrets.token_urlsafe(24)
         self._given[token] = path
+        return {"name": os.path.basename(path), "path": path, "url": f"/desktop/file/{token}"}
+
+    def _give(self, path, alone=True):
         self._places.add(path)
         if alone:  # the parts of an assembly would push everything else off the list
             self._remember(path)
-        return {"name": os.path.basename(path), "path": path, "url": f"/desktop/file/{token}"}
+        return self._hand(path)
 
     def take(self, token):
         """The path behind a token, for the local engine. Works once."""
@@ -111,15 +114,21 @@ class Api:
         out, self._files = [self._give(os.path.abspath(p)) for p in self._files if os.path.isfile(p)], []
         return out
 
-    def open_files(self, exts):
+    def _ask(self, exts, many=True):
         import webview
-        test = os.environ.get("CADRUN_TEST_OPEN")  # automated tests cannot click a dialog
+        test = os.environ.get("CADRUN_TEST_OPEN")  # a file given without the dialog
         if test:
-            picked = [test]
-        else:
-            kinds = ";".join(f"*.{e}" for e in exts if re.fullmatch(r"\w+", e))
-            picked = webview.windows[0].create_file_dialog(webview.FileDialog.OPEN, allow_multiple=True, file_types=(f"Açılabilen dosyalar ({kinds})", "Tüm dosyalar (*.*)"))
-        return [self._give(p, len(picked) == 1) for p in picked or []]
+            return [test]
+        kinds = ";".join(f"*.{e}" for e in exts if re.fullmatch(r"\w+", e))
+        return webview.windows[0].create_file_dialog(webview.FileDialog.OPEN, allow_multiple=many, file_types=(f"Açılabilen dosyalar ({kinds})", "Tüm dosyalar (*.*)")) or []
+
+    def open_files(self, exts):
+        picked = self._ask(exts)
+        return [self._give(p, len(picked) == 1) for p in picked]
+
+    def pick_files(self, exts, many=False):
+        """Files that are only read into the drawing, such as a logo: not a place to save to, and not in the recent files."""
+        return [self._hand(p) for p in self._ask(exts, many)]
 
     def recent(self):
         out = []

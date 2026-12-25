@@ -4,10 +4,10 @@ import { log } from "@/cad/store";
 import { drawTitleBlock, sheetGeom } from "@/cad/sheet";
 import { CONTENTS, ISO, LABELS, MIN, addRow, borderAt, isOwn, keepTemplate, moveBorder, removed, resized, setCell, setSide, sizeOf, split, template } from "@/cad/titleblock";
 import { loaded } from "@/cad/pictures";
-import { pickFile, readLogo } from "@/cad/io";
 import { uid } from "@/cad/geom";
 import { Head, MAIN, inputCls } from "./DraftDialogs";
 import { Icon } from "./Icon";
+import { LogoPick, useLogo } from "./LogoPick";
 
 const BTN = "flex h-7 items-center justify-center gap-1 rounded border border-[#3E485C] px-2 text-[11.5px] hover:border-[#00E5FF] disabled:opacity-40 disabled:hover:border-[#3E485C]";
 const Lab = ({ label, children, className = "" }) => <label className={`flex flex-col gap-0.5 text-[10.5px] text-[#8C97A7] ${className}`}>{label}{children}</label>;
@@ -60,17 +60,13 @@ export const TitleBlockEditor = ({ sheet: given, onDone, onCancel }) => {
   };
   const up = () => { drag.current = null; setHot(null); };
   const content = (v) => shape(setCell(tb, sel, { key: v === "own" ? uid("f_") : v, label: v === "own" ? "Yeni alan" : undefined, size: undefined, text: undefined }));
-  const pickLogo = async () => {
-    const f = await pickFile("image/*"); if (!f) return;
-    try { put({ logo: await readLogo(f) }); } catch (e) { log(`Logo okunamadı: ${e.message}`, "err"); setBad(`Logo okunamadı: ${e.message}`); }
-  };
-  const [bad, setBad] = useState(null);
+  const [askLogo, bad] = useLogo((logo) => put({ logo }));
   const own = template(), saved = own.tb || own.logo || own.company, tooBig = tb.w > frame.w + 0.01 || tb.h > frame.h * 0.8;
   const done = () => { if (keepIt && !keepTemplate(shown, ["owner", "company", "logo", "tb"])) log("Antet sonraki çizimler için saklanamadı: tarayıcının yeri dolu", "warn"); onDone({ owner: sheet.owner, company: sheet.company, logo: sheet.logo, tb: tb === ISO ? undefined : tb, ...Object.fromEntries(Object.entries(sheet).filter(([q]) => isOwn(q))) }); };
   return (
     <div className="min-w-0 space-y-3" data-testid="tb-editor" onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); undo(); } }}>
       <Head title="Anteti Düzenle">Alanların sınırlarını sürükleyerek boyutlarını değiştirin. İçeriğini değiştirmek istediğiniz alana tıklayın.</Head>
-      <div ref={box} className="min-w-0 overflow-hidden"><canvas ref={cv} data-testid="tb-canvas" style={{ width: wide, height: H, cursor: hot ? (hot.axis === "x" ? "col-resize" : "row-resize") : "default", touchAction: "none" }} className="rounded border border-[#2F3746]" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={() => !drag.current && setHot(null)} /></div>
+      <div ref={box} className="min-w-0 overflow-hidden"><canvas ref={cv} data-testid="tb-canvas" style={{ width: wide, height: H, cursor: hot ? (hot.axis === "x" ? "col-resize" : "row-resize") : "default", touchAction: "none" }} className="rounded border border-[#2F3746]" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={() => !drag.current && setHot(null)} onDoubleClick={() => ["logo", "owner"].includes(cell?.key) && askLogo()} /></div>
       {tooBig && <p className="rounded border border-[#FFB300]/40 bg-[#FFB300]/10 px-2 py-1 text-[11.5px] text-[#FFB300]" data-testid="tb-toobig">Antet bu kâğıdın çerçevesinden büyük; paftada sığacak kadar küçültülür.</p>}
       <div className="grid grid-cols-3 gap-4">
         <div className="space-y-2" data-testid="tb-cell">
@@ -84,6 +80,7 @@ export const TitleBlockEditor = ({ sheet: given, onDone, onCancel }) => {
             </div>
             {!["logo", "projection"].includes(cell.key) && <Lab label="Alanın adı"><input data-testid="tb-label" className={inputCls} value={cell.label ?? LABELS[cell.key] ?? ""} onChange={(e) => shape(setCell(tb, sel, { label: e.target.value }))} /></Lab>}
             {isOwn(cell.key) && <Lab label="Değeri (bu çizimde)"><input data-testid="tb-value" className={inputCls} value={sheet[cell.key] ?? ""} onChange={(e) => put({ [cell.key]: e.target.value })} /></Lab>}
+            {cell.key === "logo" && <button data-testid="tb-cell-logo" className={BTN} onClick={askLogo}><Icon name="Image" size={13} />{sheet.logo ? "Logoyu değiştir" : "Firma logosu ekle"}</button>}
             {cell.key === "text" && <Lab label="Yazı"><textarea data-testid="tb-text" rows={2} className={`${inputCls} h-auto py-1`} value={cell.text ?? ""} onChange={(e) => shape(setCell(tb, sel, { text: e.target.value }))} /></Lab>}
             <div className="flex flex-wrap gap-2">
               <button data-testid="tb-split-w" className={BTN} disabled={cell.w < 2 * MIN} onClick={() => { const r = split(tb, sel, "w"); shape(r.tb); setSel(r.id); }}><Icon name="Columns2" size={13} />Yana böl</button>
@@ -96,12 +93,8 @@ export const TitleBlockEditor = ({ sheet: given, onDone, onCancel }) => {
           <p className="text-[11px] text-[#D1D7E0]">Firma</p>
           <Lab label="Firma adı (yasal sahip)"><input data-testid="tb-owner" className={inputCls} value={sheet.owner ?? ""} onChange={(e) => put({ owner: e.target.value })} /></Lab>
           <Lab label="Firma bilgisi (adres, telefon, web; her satır ayrı)"><textarea data-testid="tb-company" rows={3} className={`${inputCls} h-auto py-1`} value={sheet.company ?? ""} onChange={(e) => put({ company: e.target.value })} /></Lab>
-          <div className="flex items-center gap-2">
-            <button data-testid="tb-logo" className={BTN} onClick={pickLogo}><Icon name="Image" size={13} />{sheet.logo ? "Logoyu değiştir" : "Logo ekle"}</button>
-            {sheet.logo && <><img src={sheet.logo.src} alt="Logo" data-testid="tb-logo-shown" className="h-7 max-w-[90px] rounded bg-white object-contain p-0.5" /><button data-testid="tb-logo-remove" className={BTN} onClick={() => put({ logo: undefined })}>Kaldır</button></>}
-          </div>
-          {bad && <p className="text-[11px] text-[#FFB4B4]">{bad}</p>}
-          <p className="text-[10.5px] text-[#8C97A7]">Logo ve firma bilgisi yasal sahip alanında görünür. Kendi alanlarında dursun isterseniz bir alanın bilgisini Logo ya da Firma bilgisi yapın.</p>
+          <LogoPick id="tb-logo" logo={sheet.logo} ask={askLogo} bad={bad} onRemove={() => put({ logo: undefined })} />
+          <p className="text-[10.5px] text-[#8C97A7]">Logo ve firma bilgisi yasal sahip alanında görünür. O alana çift tıklayarak da logo seçebilirsiniz. Kendi alanlarında dursun isterseniz bir alanın bilgisini Logo ya da Firma bilgisi yapın.</p>
         </div>
         <div className="space-y-2">
           <p className="text-[11px] text-[#D1D7E0]">Antetin tamamı</p>

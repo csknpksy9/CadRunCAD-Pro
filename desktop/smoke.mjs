@@ -48,6 +48,42 @@ async function stop({ proc, browser, page }, answer) {
   await sleep(1000);
 }
 
+// Answers the real "open file" window of Windows: types the path and presses Open, or presses Cancel.
+const DIALOG = `
+Add-Type @"
+using System; using System.Text; using System.Runtime.InteropServices;
+public class Dlg {
+  delegate bool Each(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr h, IntPtr after, string cls, string text);
+  [DllImport("user32.dll")] static extern IntPtr GetDlgItem(IntPtr h, int id);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, string l);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  static IntPtr Box(IntPtr h) { return FindWindowEx(FindWindowEx(FindWindowEx(h, IntPtr.Zero, "ComboBoxEx32", null), IntPtr.Zero, "ComboBox", null), IntPtr.Zero, "Edit", null); }
+  public static IntPtr Find() {
+    IntPtr got = IntPtr.Zero;
+    EnumWindows((h, l) => { var s = new StringBuilder(64); GetClassName(h, s, 64); if (s.ToString() == "#32770" && IsWindowVisible(h) && Box(h) != IntPtr.Zero) got = h; return got == IntPtr.Zero; }, IntPtr.Zero);
+    return got;
+  }
+  public static void Answer(IntPtr h, string file) {
+    if (file != "") SendMessage(Box(h), 0x000C, IntPtr.Zero, file);
+    PostMessage(GetDlgItem(h, file != "" ? 1 : 2), 0x00F5, IntPtr.Zero, IntPtr.Zero);
+  }
+}
+"@
+for ($i = 0; $i -lt 100; $i++) {
+  $h = [Dlg]::Find()
+  if ($h -ne [IntPtr]::Zero) { Start-Sleep -Milliseconds 700; [Dlg]::Answer($h, $env:DIALOG_FILE); for ($k = 0; $k -lt 50; $k++) { if ([Dlg]::Find() -eq [IntPtr]::Zero) { exit 0 }; Start-Sleep -Milliseconds 100 }; exit 4 }
+  Start-Sleep -Milliseconds 200
+}
+exit 3`;
+const answerDialog = (file = "") => new Promise((res) => {
+  const p = spawn("pwsh", ["-NoProfile", "-EncodedCommand", Buffer.from(DIALOG, "utf16le").toString("base64")], { env: { ...process.env, DIALOG_FILE: file }, stdio: ["ignore", "inherit", "ignore"] });
+  p.once("exit", (code) => res({ 0: "answered", 3: "no dialog", 4: "dialog stays open" }[code] || `code ${code}`));
+});
+
 let app = await start();
 try {
   const { page } = app;
@@ -69,8 +105,8 @@ try {
   await cmd("EXPORTDWG");
   const dwg = await until(async () => fs.readdirSync(out).find((f) => f.endsWith(".dwg")), "DWG file");
   check(fs.readFileSync(path.join(out, dwg), "latin1").startsWith("AC10"), "DWG saved");
-  const [chooser] = await Promise.all([page.waitForFileChooser({ timeout: 20000 }), cmd("IMPORT")]);
-  await chooser.accept([path.join(out, dwg)]);
+  const [opened] = await Promise.all([answerDialog(path.join(out, dwg)), cmd("IMPORT")]);
+  check(opened === "answered", `the file window of Windows for IMPORT: ${opened}`);
   await until(async () => /4 nesne/.test(await text(page)), "DWG read back");
   check(true, "a changed dimension, DWG saved and read back (4 objects)");
   await cmd("U");
@@ -133,11 +169,26 @@ try {
   check(true, "PDF saved");
   await cmd("VIEWBASE");
   await page.waitForSelector("[data-testid=drawing-create]:not([disabled])", { timeout: 60000 });
+  // the company logo through the real file window: cancelled first, then chosen
+  const logo = path.join(out, "Firma logosu ığş.png");
+  fs.copyFileSync(path.join(out, "start.png"), logo);
+  for (const f of ["", logo]) {
+    const [told] = await Promise.all([answerDialog(f), page.click("[data-testid=drawing-logo]")]);
+    check(told === "answered", `the file window of Windows for the logo${f ? "" : ", cancelled"}: ${told}`);
+  }
+  await page.waitForSelector("[data-testid=drawing-logo-shown]", { timeout: 15000 });
+  check(true, "a logo with Turkish letters in its name is on the title block");
+  await sleep(500);
+  await page.screenshot({ path: path.join(out, "logo.png") });
   await page.click("[data-testid=drawing-create]");
   await until(async () => (await text(page)).includes('"Resim1" paftası hazır'), "drawing sheet");
   check(true, "a technical drawing of the solid on its own sheet");
   await sleep(1500);
   await page.screenshot({ path: path.join(out, "window.png") });
+  const pdfs = () => fs.readdirSync(out).filter((f) => f.endsWith(".pdf")), before = pdfs();
+  await cmd("EXPORTPDF");
+  const withLogo = await until(async () => pdfs().find((f) => !before.includes(f)), "PDF of the drawing");
+  check(fs.readFileSync(path.join(out, withLogo), "latin1").includes("/Subtype /Image"), "the logo is in the PDF");
   // saved where the user says, then again in the same place, and closed without a question
   const own = () => fs.readdirSync(out).find((f) => f.endsWith(".cadrun"));
   await page.keyboard.down("Control"); await page.keyboard.press("s"); await page.keyboard.up("Control");

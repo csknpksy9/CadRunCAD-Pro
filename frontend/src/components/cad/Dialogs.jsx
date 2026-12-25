@@ -16,8 +16,9 @@ import { plot, renderSheet } from "@/cad/plot";
 import { PAPERS, SCALES, scaleLabel, fitScale, placement } from "@/cad/sheet";
 import { FORMS, fromForm } from "@/cad/symbols";
 import { DrawingDialog } from "./DrawingDialog";
+import { LogoPick, useLogo } from "./LogoPick";
 import { TitleBlockEditor } from "./TitleBlockEditor";
-import { fieldsOf, template } from "@/cad/titleblock";
+import { fieldsOf, keepTemplate, template } from "@/cad/titleblock";
 import { facts, given } from "@/cad/modeldata";
 import { materialNames } from "@/cad/materials";
 import { loaded } from "@/cad/pictures";
@@ -189,6 +190,7 @@ const PlotDialog = () => {
   }, [doc, layout, editing]); // eslint-disable-line react-hooks/exhaustive-deps
   const now = facts(doc, bodies), behind = Object.keys(now).some((k) => (sheet[k] ?? "") !== now[k]);
   const setMaterial = (material) => { const mats = given(doc, bodies, material); if (mats) { commit((d) => ({ ...d, mats })); const q = facts({ ...doc, mats }, bodies); upd({ ...q, from: q, material }); } else upd({ material }); };
+  const setLogo = (logo) => { upd(logo ? { logo, frame: true } : { logo }); keepTemplate({ logo }, ["logo"]); }, [askLogo, badLogo] = useLogo(setLogo);
   const Sel = ({ k, label, options, parse = (x) => x }) => (
     <label className="flex flex-col gap-1 text-[11px] text-[#8C97A7]">{label}
       <select data-testid={`plot-${k}`} value={sheet[k]} onChange={(e) => upd({ [k]: parse(e.target.value) })} className={inputCls}>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
@@ -215,8 +217,9 @@ const PlotDialog = () => {
             <label className="mt-[22px] flex items-center gap-2 text-[11.5px]"><input type="checkbox" data-testid="plot-mono" checked={sheet.mono} onChange={(e) => upd({ mono: e.target.checked })} /> Siyah beyaz bas</label>
             <label className="flex items-center gap-2 text-[11.5px]"><input type="checkbox" data-testid="plot-frame" checked={sheet.frame !== false} onChange={(e) => upd({ frame: e.target.checked })} /> Çerçeve ve antet</label>
           </div>
-          <div className="flex flex-wrap gap-2 border-t border-[#2F3746] pt-2">
-            <button data-testid="plot-tb" onClick={() => setEditing(true)} className="h-7 flex-1 rounded border border-[#3E485C] px-2 text-[11.5px] hover:border-[#00E5FF]">Logo, firma ve alan boyutları</button>
+          <div className="flex flex-wrap items-start gap-2 border-t border-[#2F3746] pt-2">
+            <LogoPick id="plot-logo" logo={sheet.logo} ask={askLogo} bad={badLogo} onRemove={() => setLogo(undefined)} />
+            <button data-testid="plot-tb" onClick={() => setEditing(true)} className="h-7 flex-1 whitespace-nowrap rounded border border-[#3E485C] px-2 text-[11.5px] hover:border-[#00E5FF]">Anteti düzenle</button>
             {behind && <button data-testid="plot-facts" onClick={() => upd({ ...now, from: now })} title="Malzeme, kütle ve ölçüleri modelden yeniden al" className="h-7 rounded border border-[#3E485C] px-2 text-[11.5px] hover:border-[#00E5FF]">Modelden al</button>}
           </div>
           <div className="grid grid-cols-2 gap-x-2 gap-y-1.5">

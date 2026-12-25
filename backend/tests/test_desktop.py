@@ -83,3 +83,12 @@ def test_closing_asks_while_work_is_unsaved(api):
     assert api.closing(w, now=lambda: 65) is True  # the page hangs: the window can still be closed
     api.unsaved(False)
     assert api.closing(w) is True
+
+
+def test_a_logo_is_read_but_not_a_recent_file(api, tmp_path, monkeypatch):
+    f = tmp_path / "logo.cadrun"  # even with a name of our own
+    f.write_text("x")
+    monkeypatch.setattr(api, "_ask", lambda exts, many: [str(f)])
+    got = api.pick_files(["png"])
+    assert got[0]["name"] == "logo.cadrun" and api.take(got[0]["url"].split("/")[-1]) == str(f)
+    assert api.recent() == [] and api.save_to(str(f), b64("y"))["error"]
