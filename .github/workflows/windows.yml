@@ -9,19 +9,19 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 22, cache: yarn, cache-dependency-path: frontend/yarn.lock }
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with: { python-version: "3.13", cache: pip, cache-dependency-path: "*/requirements.txt" }
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v6
         id: cadmpeg
         with: { path: backend/bin, key: "cadmpeg-${{ runner.os }}-${{ hashFiles('backend/cadmpeg.sh') }}" }
       - name: Reader for SolidWorks, CATIA and NX files
         if: steps.cadmpeg.outputs.cache-hit != 'true'
         shell: bash
         run: sh backend/cadmpeg.sh
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@v6
         if: steps.cadmpeg.outputs.cache-hit != 'true'
         with: { path: backend/bin, key: "${{ steps.cadmpeg.outputs.cache-primary-key }}" }
       - run: pip install -r desktop/requirements.txt
@@ -45,8 +45,8 @@ jobs:
           cd desktop; npm install --no-save --no-package-lock puppeteer-core@24
           node smoke.mjs "$env:RUNNER_TEMP\app\CADRUN.exe" ..\smoke
           if ($LASTEXITCODE) { Get-Content "$env:LOCALAPPDATA\CADRUN\cadrun.log"; exit 1 }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with: { name: smoke, path: smoke, if-no-files-found: ignore }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with: { name: CADRUN-Windows, path: dist/CADRUN-Kurulum-*.exe, compression-level: 0 }
