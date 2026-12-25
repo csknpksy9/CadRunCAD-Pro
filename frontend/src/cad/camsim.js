@@ -1,6 +1,8 @@
 // Cutting the raw stock along tool paths for the simulation: a field of heights for milling, an inner and an outer radius along
 // the axis for turning. Everything in the coordinates of the setup. Pure, no drawing.
 
+import { cutting, kindOf, widest } from "./camtools";
+
 // The points of an arc move that starts at a, without the first; turning: x is a radius and the arc lies in z and x.
 export function arcPoints(m, a, turning, chord = 0.05) {
   if (turning) return arcPoints([m[0], m[3], m[1], 0, m[5], m[4], m[6]], [a[2], a[0], 0], false, chord).map((q) => [q[1], 0, q[0]]);
@@ -11,16 +13,17 @@ export function arcPoints(m, a, turning, chord = 0.05) {
   for (let i = 1; i < n; i++) out.push([cx + r * Math.cos(t0 + (turn * s * i) / n), cy + r * Math.sin(t0 + (turn * s * i) / n), a[2] + ((z - a[2]) * i) / n]);
   return [...out, [x, y, z]];
 }
+const LIVE = ["drill", "rotary", "rline"]; // done with a driven tool on a lathe
 // The moves of an operation as straight pieces: [{ a, b, rapid, l, t (min), i (move) }]
 export function pieces(moves, op, turning) {
-  const out = [], per = turning && op.k !== "tdrill" && op.k !== "drill";
+  const out = [], per = turning && op.k !== "tdrill" && !LIVE.includes(op.k);
   let at = null;
   moves.forEach((m, i) => {
     if (m[0] === "comp") return;
     const arc = m[0] === 2 || m[0] === 3, P = !at ? [] : arc ? arcPoints(m, at, turning) : [m.slice(1, 4)], rapid = m[0] === 0, f = m[0] === "thread" ? m[4] : m[m.length - 1];
     for (const b of P) {
       const l = Math.hypot(b[0] - at[0], b[1] - at[1], b[2] - at[2]), r = Math.max(0.5, (Math.abs(at[0]) + Math.abs(b[0])) / 2);
-      const v = rapid ? 15000 : turning && op.k !== "drill" ? f * (per && op.vc ? Math.min((op.vc * 1000) / (2 * Math.PI * r), op.smax || 3000) : op.s || 1000) : f;
+      const v = rapid ? 15000 : turning && !LIVE.includes(op.k) ? f * (per && op.vc ? Math.min((op.vc * 1000) / (2 * Math.PI * r), op.smax || 3000) : op.s || 1000) : f;
       if (l > 1e-9) out.push({ a: at, b, rapid, l, t: l / Math.max(v, 1e-6), i });
       at = b;
     }
@@ -32,9 +35,14 @@ export function pieces(moves, op, turning) {
 // ---------- milling ----------
 // How high the tool stands above its tip at a distance from its axis
 export function profileOf(t) {
-  // a thread is not in the model, so what cuts it is taken as slim as its core
-  const R = t.k === "tap" ? (t.d - 1.0825 * (t.pitch || 1)) / 2 - 0.05 : t.k === "tmill" ? Math.max(0.1, t.d / 2 - 0.6 * (t.pitch || 1)) : t.d / 2, rc = t.k === "ball" ? R : t.k === "bull" ? Math.min(R, t.rc || 0) : 0, tip = (t.tip || 0) / 2, slope = ["drill", "spot", "chamfer"].includes(t.k) ? 1 / Math.tan(((t.ang || 118) * Math.PI) / 360) : 0;
-  return { R, h: (d) => (rc && d > R - rc ? rc - Math.sqrt(Math.max(0, rc * rc - (d - R + rc) ** 2)) : 0) + (slope && d > tip ? (d - tip) * slope : 0) };
+  const P = cutting(t), R = widest(t), N = 160, H = new Float64Array(N + 1).fill(Infinity);
+  if (["flat", "hog"].includes(t.k)) return { R, h: () => 0 };
+  if (t.k === "ball") return { R, h: (d) => R - Math.sqrt(Math.max(0, R * R - d * d)) };
+  for (let i = 0; i <= N; i++) { // the lowest place of the outline that is at least this far from the axis
+    const r = (R * i) / N;
+    for (let k = 1; k < P.length; k++) { const [r0, z0] = P[k - 1], [r1, z1] = P[k]; if (Math.max(r0, r1) < r - 1e-9) continue; const z = r0 >= r - 1e-9 ? z0 : z0 + ((z1 - z0) * (r - r0)) / (r1 - r0); if (z < H[i]) H[i] = z; }
+  }
+  return { R, h: (d) => { const u = Math.min(N, (d / R) * N), i = Math.min(N - 1, Math.floor(u)); return H[i] + (H[i + 1] - H[i]) * (u - i); } };
 }
 export class MillStock {
   // res: what the server answered (box, outline), n: cells along the longer side
@@ -52,9 +60,11 @@ export class MillStock {
     this.clean();
   }
   clean() { this.dirty = [this.nx, this.ny, -1, -1]; }
+  // Whether there is material at a place of this setup
+  solid(q) { const u = (q[0] - this.x0) / this.c, v = (q[1] - this.y0) / this.c, i = Math.floor(u), j = Math.floor(v); if (i < 0 || j < 0 || i >= this.nx - 1 || j >= this.ny - 1 || q[2] < this.z0 - 1e-6) return false; const k = i * this.ny + j, a = u - i, b = v - j, G = this.H; return q[2] < (1 - a) * ((1 - b) * G[k] + b * G[k + 1]) + a * ((1 - b) * G[k + this.ny] + b * G[k + this.ny + 1]); }
   // What another setup of the same clamping has left, seen from here. there: this place → the place in the other setup
   seen(from, there) {
-    const { nx, ny, x0, y0, c, z0, z1, H } = this, n = Math.ceil((z1 - z0) / Math.max(from.c * 0.8, (z1 - z0) / 400)), solid = (x, y, z) => { const q = there(x, y, z), u = (q[0] - from.x0) / from.c, v = (q[1] - from.y0) / from.c, i = Math.floor(u), j = Math.floor(v); if (i < 0 || j < 0 || i >= from.nx - 1 || j >= from.ny - 1 || q[2] < from.z0 - 1e-6) return false; const k = i * from.ny + j, a = u - i, b = v - j, G = from.H; return q[2] < (1 - a) * ((1 - b) * G[k] + b * G[k + 1]) + a * ((1 - b) * G[k + from.ny] + b * G[k + from.ny + 1]); };
+    const { nx, ny, x0, y0, c, z0, z1, H } = this, n = Math.ceil((z1 - z0) / Math.max((from.c || from.dz) * 0.8, (z1 - z0) / 400)), solid = (x, y, z) => from.solid(there(x, y, z));
     for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
       const k = i * ny + j, x = x0 + i * c, y = y0 + j * c, top = H[k];
       if (top <= z0) continue;
@@ -128,9 +138,9 @@ export class MillStock {
 // ---------- turning ----------
 // The cutting end of a turning tool as [z, r] points around the programmed tip; s: -1 when it works inside
 export function insertOf(t, op) {
-  if (t.d && ["drill", "spot", "tap", "ream"].includes(t.k)) return null;
+  if (t.d && ["drill", "spot", "tap", "ream", "flat"].includes(kindOf(t))) return null;
   const s = op.inside || op.k === "bore" || op.k === "borefin" ? -1 : 1, H = 60;
-  if (t.k === "groove") { const w = t.w || 3; return [[0, 0], [w, 0], [w, s * H], [0, s * H]]; }
+  if (kindOf(t) === "groove") { const w = t.w || 3; return [[0, 0], [w, 0], [w, s * H], [0, s * H]]; }
   if (t.k === "thread") return [[0, 0], [H * 0.577, s * H], [-H * 0.577, s * H]];
   const rn = Math.max(t.rc || 0, 1e-3), lead = ((t.lead ?? 5) * Math.PI) / 180, e = lead + ((t.ang ?? 80) * Math.PI) / 180, P = [];
   // the nose from the flank at the left, under it, to the flank at the right
@@ -143,12 +153,13 @@ export class TurnStock {
     const [x0, , z0, , , z1] = res.box;
     Object.assign(this, { z0, z1, R: -x0, n, dz: (z1 - z0) / n, out: new Float32Array(n + 1).fill(-x0), in: new Float32Array(n + 1).fill(hole / 2), dirty: true });
   }
+  solid(q) { const k = Math.round((q[2] - this.z0) / this.dz), r = Math.hypot(q[0], q[1]); return k >= 0 && k <= this.n && r <= this.out[k] && r >= this.in[k]; }
   cut(q, tool, op) {
     const { z0, dz, n } = this, { a, b, rapid } = q;
     let bad = 0;
     const lower = (k, r) => { if (k >= 0 && k <= n && r < this.out[k]) { if (rapid && this.out[k] > this.in[k]) bad = Math.max(bad, this.out[k] - Math.max(r, this.in[k])); this.out[k] = Math.max(r, 0); this.dirty = true; } };
     const raise = (k, r) => { if (k >= 0 && k <= n && r > this.in[k]) { if (rapid && this.in[k] < this.out[k]) bad = Math.max(bad, Math.min(r, this.out[k]) - this.in[k]); this.in[k] = Math.min(r, this.R); this.dirty = true; } };
-    if (op.k === "drill") return 0; // a driven tool beside the axis: not to be seen in a turned shape
+    if (LIVE.includes(op.k) || op.k === "fgroove") return 0; // a driven tool beside the axis: not to be seen in a turned shape
     const shape = insertOf(tool, op);
     if (!shape) { // a drill on the axis
       const R = (tool.d || 10) / 2, tip = R / Math.tan(((tool.ang || 118) * Math.PI) / 360), zt = Math.min(a[2], b[2]);

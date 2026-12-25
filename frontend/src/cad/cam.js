@@ -1,6 +1,7 @@
 // CAM: tools, cutting values and the operations made from what was recognised on a part. Pure functions; the commands are in
 // commandsCam.js, the paths come from the server (backend/cam). doc.cam = { mat, post, prog, mach, tools, setups: [{ …, ops }], tbm }.
 import { uid } from "./geom";
+import { COARSE, LIBRARY, TOOL_FIELDS, TOOL_KINDS, kindOf, mm, newTool, toolName, widest } from "./camtools";
 import { sizesOn } from "./tbm";
 
 const R2 = (v, n = 2) => +v.toFixed(n);
@@ -24,45 +25,19 @@ export const POSTS = [["fanuc", "Fanuc"], ["siemens", "Siemens Sinumerik"], ["ma
 export const postName = (k) => (POSTS.find((p) => p[0] === k) || POSTS[0])[1];
 
 // ---------- tools ----------
-// k: [label, needs a diameter, sizes shown beside it]
-export const TOOL_KINDS = {
-  flat: { l: "Parmak freze", f: ["d", "z", "l"] }, face: { l: "Alın freze", f: ["d", "z", "l"] }, ball: { l: "Küresel freze", f: ["d", "z", "l"] }, bull: { l: "Köşe radyüslü freze", f: ["d", "rc", "z", "l"] },
-  drill: { l: "Matkap", f: ["d", "ang", "l"] }, spot: { l: "Punta matkabı", f: ["d", "ang", "l"] }, chamfer: { l: "Pah frezesi", f: ["d", "ang", "tip", "z", "l"] }, tap: { l: "Kılavuz", f: ["d", "pitch", "l"] }, ream: { l: "Rayba", f: ["d", "l"] }, bore: { l: "Delik işleme barası", f: ["d", "l"] },
-  tmill: { l: "Diş frezesi", f: ["d", "pitch", "rows", "z", "l"] },
-  tod: { l: "Dış kater", f: ["rc", "ang", "lead"], turn: 1 }, tid: { l: "İç kater", f: ["rc", "ang", "lead", "d"], turn: 1 }, groove: { l: "Kanal / kesme kateri", f: ["w", "rc"], turn: 1 }, thread: { l: "Diş kateri", f: ["pitch"], turn: 1 },
-};
-export const TOOL_FIELDS = { d: "Çap", rc: "Köşe radyüsü", z: "Ağız sayısı", l: "Kesme boyu", ang: "Uç açısı°", tip: "Uç düzlüğü", pitch: "Hatve", rows: "Diş sırası", lead: "Boşluk açısı°", w: "Genişlik" };
-const mm = (v) => String(R2(+v || 0, 3)).replace(".", ",");
-export function toolName(t) {
-  if (!t) return "Takım seçilmedi";
-  if (t.name) return t.name;
-  const k = TOOL_KINDS[t.k]?.l || t.k;
-  if (t.k === "tap") return `Kılavuz M${mm(t.d)}×${mm(t.pitch || 1)}`;
-  if (t.k === "tod" || t.k === "tid") return `${k} ${t.ang}° R${mm(t.rc || 0)}`;
-  if (t.k === "groove") return `${k} ${mm(t.w || 3)} mm`;
-  if (t.k === "thread") return k;
-  return `${k} Ø${mm(t.d)}${t.k === "bull" ? ` R${mm(t.rc || 0)}` : t.k === "chamfer" || t.k === "spot" ? ` ${t.ang}°` : ""}`;
-}
-export const COARSE = { 3: 0.5, 4: 0.7, 5: 0.8, 6: 1, 8: 1.25, 10: 1.5, 12: 1.75, 16: 2, 20: 2.5, 24: 3 };
-const mill = (k, d, o = {}) => ({ k, d, z: d < 3 ? 2 : d < 12 ? 3 : 4, l: R2(Math.max(d * 2.5, 3), 1), mat: "carb", ...o });
-export const LIBRARY = [
-  mill("face", 50, { z: 5, l: 40 }), mill("face", 80, { z: 6, l: 40 }),
-  ...[1, 1.5, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20].map((d) => mill("flat", d)), ...[2, 3, 4, 6, 8, 10, 12].map((d) => mill("ball", d, { z: 2 })), mill("bull", 10, { rc: 1 }), mill("bull", 16, { rc: 2 }),
-  { k: "spot", d: 10, ang: 90, l: 20, mat: "hss" }, mill("chamfer", 10, { ang: 90, tip: 0, l: 5 }), mill("tmill", 6, { pitch: 1.25, rows: 1 }),
-  ...Object.entries(COARSE).map(([d, pitch]) => ({ k: "tap", d: +d, pitch, l: R2(d * 2.5, 1), mat: "hss" })),
-  { k: "tod", rc: 0.8, ang: 80, lead: 5, mat: "carb" }, { k: "tod", rc: 0.4, ang: 35, lead: 3, mat: "carb" }, { k: "tid", rc: 0.4, ang: 55, lead: 3, d: 8, mat: "carb" }, { k: "groove", w: 3, rc: 0.2, mat: "carb" }, { k: "thread", pitch: 1.5, mat: "carb" },
-];
+export { COARSE, LIBRARY, TOOL_FIELDS, TOOL_KINDS, toolName };
 const drillOf = (d) => ({ k: "drill", d: R2(d, 3), ang: 118, l: R2(Math.max(20, d * 6), 1), mat: "hss" });
 
+// Of the sizes in the library a plan takes only the ones that most workshops have
+const usual = (t) => (t.k === "flat" ? [1, 1.5, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20].includes(t.d) : t.k === "face" ? !t.kr && [50, 80].includes(t.d) : t.k === "bull" ? t.d === 10 ? t.rc === 1 : t.d === 16 && t.rc === 2 : t.k === "drill" ? false : true);
 // The tools of the document while a plan is made. A tool that is taken from the library gets the next free number.
 export class Crib {
-  constructor(tools, own = []) { this.tools = [...tools]; this.all = [...tools, ...own, ...LIBRARY]; }
+  constructor(tools, own = []) { this.tools = [...tools]; this.all = [...tools, ...own, ...LIBRARY.filter(usual)]; }
   put(t) {
     if (this.tools.includes(t)) return t;
-    const same = this.tools.find((q) => ["k", "d", "rc", "ang", "pitch", "w", "name"].every((f) => (q[f] ?? null) === (t[f] ?? null)));
+    const same = this.tools.find((q) => ["k", "d", "rc", "ang", "pitch", "w", "name", "d1", "taper", "kr", "tip", "ins", "left"].every((f) => (q[f] ?? null) === (t[f] ?? null)));
     if (same) return same;
-    const used = new Set(this.tools.map((q) => q.n)); let n = 1; while (used.has(n)) n++;
-    const q = { ...t, id: uid("tl"), n };
+    const q = newTool(this.tools, t);
     this.tools.push(q);
     return q;
   }
@@ -82,6 +57,8 @@ const T = {
   holes: { k: "refs", l: "Delikler", t: "refs", acc: ["face"] }, pilot: { k: "pilot", l: "Ön delik çapı", none: "önceki delmeden" },
 };
 const HOLE = [T.holes, T.sketches, T.depth, T.top, { ...T.below, d: 1 }, { k: "rp", l: "Yaklaşma", d: 2 }, { k: "dwell", l: "Bekleme (s)", d: 0 }];
+// Whether a tool can do an operation
+export const fitsOp = (k, t) => { const D = TOOL_KINDS[t.k]; return !!D && (D.on ? D.on.includes(k) || (OPS[k].tools.includes(D.as) && D.as !== "form") : OPS[k].tools.includes(t.k) || OPS[k].tools.includes(D.as)); };
 export const OPS = {
   face: { l: "Alın frezeleme", icon: "PanelTop", tools: ["face", "flat", "bull"], p: [T.refs, T.ap, T.ae, T.allowz, T.last, T.dir, T.bot] },
   rough: { l: "Kaba boşaltma", icon: "Layers", tools: ["flat", "bull", "ball", "face"], p: [T.refs, T.ap, T.ae, { ...T.allow, d: 0 }, T.allowz, T.pattern, T.dir, T.rest, T.top, T.bot, T.ramp] },
@@ -90,54 +67,68 @@ export const OPS = {
   drill: { l: "Delme", icon: "CircleDot", both: 1, tools: ["drill", "spot", "tap", "ream", "bore", "flat", "chamfer"], need: "Deliklerin yüzlerini seçin", p: [{ k: "cycle", l: "Çevrim", t: "sel", d: "drill", o: [["spot", "Punta"], ["drill", "Delme"], ["peck", "Gagalama"], ["chip", "Talaş kırma"], ["ream", "Raybalama"], ["bore", "Baralama"], ["tap", "Kılavuz"]] }, ...HOLE, { k: "q", l: "Gaga boyu", none: "yarıçap", when: (o) => ["peck", "chip"].includes(o.cycle) }, { k: "w", l: "Punta çapı", none: "delik + 0,5", when: (o) => o.cycle === "spot" }] },
   helix: { l: "Helisel delik", icon: "Tornado", tools: ["flat", "bull"], need: "Deliklerin yüzlerini seçin", p: [T.holes, { k: "d", l: "Bitiş çapı", none: "modelden" }, { ...T.ap, l: "Tur başına iniş" }, T.allow, { k: "solid", l: "Dolu malzemeden", t: "bool" }, T.depth, T.top, { ...T.below, d: 0.5 }] },
   threadmill: { l: "Diş frezeleme", icon: "Tornado", tools: ["tmill"], need: "Deliklerin yüzlerini seçin", p: [T.holes, { k: "d", l: "Diş çapı", none: "delikten" }, { k: "left", l: "Sol diş", t: "bool" }, T.depth, T.top] },
+  under: { l: "Alttan kesme (T-kanal, kırlangıç)", icon: "AlignVerticalJustifyEnd", tools: ["tslot", "dove", "lolli", "saw"], need: "Alttan kesilecek kanalın tabanını veya duvarlarını seçin", p: [{ ...T.refs, l: "Taban / duvarlar" }, T.ap, T.ae, { k: "wide", l: "Duvardan içeri genişlik", none: "tek geçiş" }, T.allow, T.allowz, T.way] },
   engrave: { l: "Çizgi izleme / kazıma", icon: "PenTool", tools: ["flat", "ball", "chamfer", "bull"], need: "Kenarları veya taslağı seçin", p: [{ ...T.refs, l: "Kenarlar", acc: ["edge"] }, T.sketches, { k: "side", l: "Taraf", t: "sel", d: "on", o: [["on", "Çizginin üstü"], ["out", "Dışı"], ["in", "İçi"]] }, { k: "depth", l: "Derinlik", d: 0.5 }, T.ap, T.allow, T.top] },
-  chamfer: { l: "Pah kırma", icon: "TriangleRight", tools: ["chamfer", "spot"], need: "Kenarları seçin", p: [{ ...T.refs, l: "Kenarlar", acc: ["edge"] }, { k: "w", l: "Pah", d: 0.5 }, { k: "extra", l: "Ucun altta kalması", d: 0.5 }] },
+  chamfer: { icon: "TriangleRight", l: "Pah kırma / kenar yuvarlatma", tools: ["chamfer", "spot"], need: "Kenarları seçin", p: [{ ...T.refs, l: "Kenarlar", acc: ["edge"] }, { k: "w", l: "Pah (yuvarlatmada takımdan)", d: 0.5 }, { k: "extra", l: "Ucun altta kalması", d: 0.5 }] },
   parallel: { l: "Paralel yüzey", icon: "AlignJustify", tools: ["ball", "bull", "flat"], p: [{ ...T.refs, none: "Bütün parça" }, T.ae, T.allow, T.dir, { k: "oneway", l: "Tek yönlü", t: "bool" }, { k: "a0", l: "En az eğim°", d: 0 }, { k: "a1", l: "En çok eğim°", d: 90 }, { k: "over", l: "Kenardan taşma", d: 0 }, { k: "tol", l: "Hassasiyet", d: 0.01 }, T.bot] },
   waterline: { l: "Sabit Z yüzey", icon: "Waves", tools: ["ball", "bull", "flat"], p: [{ ...T.refs, none: "Bütün parça" }, T.ap, T.allow, T.way, { k: "a0", l: "En az eğim°", d: 0 }, { k: "a1", l: "En çok eğim°", d: 90 }, T.top, T.bot] },
+  five: { l: "5 eksen yüzey finişi", icon: "Rotate3d", tools: ["ball"], p: [{ ...T.refs, none: "Bütün parça" }, T.ae, { k: "tilt", l: "En çok eğilme°", d: 30 }, T.allow, T.dir, { k: "a0", l: "En az eğim°", d: 0 }, { k: "a1", l: "En çok eğim°", d: 90 }, { k: "tol", l: "Hassasiyet", d: 0.01 }, T.bot] },
+  rotary: { l: "Döner yüzey (sürekli C/A ekseni)", icon: "RefreshCw", both: 1, round: 1, tools: ["ball", "bull", "flat"], p: [{ ...T.refs, none: "Bütün boy" }, { k: "pattern", l: "Desen", t: "sel", d: "around", o: [["around", "Çevresinde halkalar"], ["along", "Eksen boyunca"]] }, T.ae, { k: "ap", l: "Kat kat paso", none: "tek geçiş" }, T.allow, { k: "z0", l: "Eksende başlangıç", none: "modelden" }, { k: "z1", l: "Eksende bitiş", none: "modelden" }, { k: "a0", l: "Başlangıç açısı°", d: 0 }, { k: "a1", l: "Bitiş açısı°", d: 360 }] },
+  rline: { l: "Silindirde çizgi izleme", icon: "PenTool", both: 1, round: 1, tools: ["flat", "ball", "chamfer", "bull"], need: "Yuvarlak yüzdeki kenarları veya taslağı seçin", p: [{ ...T.refs, l: "Kenarlar", acc: ["edge"] }, T.sketches, { k: "depth", l: "Derinlik", d: 0.5 }, { k: "ap", l: "Paso derinliği", none: "tek geçiş" }] },
   tface: { l: "Alın tornalama", icon: "PanelRight", turn: 1, tools: ["tod"], p: [T.ap, { ...T.allow, l: "Talaş payı" }, T.bot] },
-  trough: { l: "Kaba tornalama", icon: "Layers", turn: 1, tools: ["tod"], p: [T.ap, { ...T.allow, l: "Talaş payı" }, { k: "into", l: "Kanalların içine gir", t: "bool" }, T.bot] },
-  tfinish: { l: "Finiş tornalama", icon: "Spline", turn: 1, tools: ["tod"], p: [{ ...T.allow, l: "Talaş payı" }, { k: "into", l: "Kanalların içine gir", t: "bool" }, { k: "face", l: "Alnı da işle", t: "bool" }, T.spring, T.bot] },
+  trough: { l: "Kaba tornalama", icon: "Layers", turn: 1, tools: ["tod"], p: [{ k: "dirn", l: "Paso yönü", t: "sel", d: "z", o: [["z", "Eksen boyunca"], ["x", "Eksene doğru (alın yönü)"]] }, T.ap, { ...T.allow, l: "Talaş payı" }, { k: "into", l: "Kanalların içine gir", t: "bool" }, T.bot] },
+  tfinish: { l: "Finiş tornalama", icon: "Spline", turn: 1, tools: ["tod"], p: [{ ...T.allow, l: "Talaş payı" }, { k: "ra", l: "İstenen Ra (µm)", d: 1.6 }, { k: "into", l: "Kanalların içine gir", t: "bool" }, { k: "face", l: "Alnı da işle", t: "bool" }, T.spring, T.bot] },
   tdrill: { l: "Puntadan delme", icon: "CircleDot", turn: 1, tools: ["drill", "spot"], p: [{ k: "cycle", l: "Çevrim", t: "sel", d: "peck", o: [["peck", "Gagalama"], ["drill", "Delme"]] }, { k: "q", l: "Gaga boyu", none: "yarıçap" }, { k: "through", l: "Boydan boya", t: "bool" }, T.bot] },
   bore: { l: "Kaba delik tornalama", icon: "Layers2", turn: 1, tools: ["tid"], p: [T.pilot, T.ap, { ...T.allow, l: "Talaş payı" }, T.bot] },
   borefin: { l: "Finiş delik tornalama", icon: "Circle", turn: 1, tools: ["tid"], p: [T.pilot, { ...T.allow, l: "Talaş payı" }, T.spring, T.bot] },
   groove: { l: "Kanal açma", icon: "AlignVerticalSpaceAround", turn: 1, tools: ["groove"], p: [{ k: "z0", l: "Sol Z", d: 0 }, { k: "z1", l: "Sağ Z", d: 0 }, { k: "inside", l: "Delik içinde", t: "bool" }, { ...T.allow, l: "Talaş payı" }, { k: "q", l: "Gaga boyu", d: 0 }] },
+  fgroove: { l: "Alın kanalı", icon: "AlignHorizontalSpaceAround", turn: 1, tools: ["gface"], p: [{ k: "d0", l: "İç çap", d: 20 }, { k: "d1", l: "Dış çap", d: 30 }, { k: "depth", l: "Derinlik", d: 3 }, { k: "top", l: "Başlangıç Z", none: "alın" }, { k: "q", l: "Gaga boyu", d: 0 }] },
   thread: { l: "Diş çekme", icon: "Tornado", turn: 1, tools: ["thread"], p: [{ k: "d", l: "Diş çapı", none: "dış çap" }, { k: "pitch", l: "Hatve", d: 1.5 }, { k: "z1", l: "Bitiş Z", none: "arka" }, { k: "z0", l: "Başlangıç Z", none: "alın" }, { k: "inside", l: "İç diş", t: "bool" }, { ...T.pilot, when: (o) => o.inside }, { k: "ap", l: "İlk paso", d: 0.25 }, { k: "last", l: "Son paso", d: 0.05 }, { k: "starts", l: "Ağız sayısı", d: 1 }, { ...T.spring, l: "Boş paso" }] },
   partoff: { l: "Kesme (kopartma)", icon: "Scissors", turn: 1, tools: ["groove"], p: [T.bot, { k: "q", l: "Gaga boyu", d: 0 }, { k: "pilot", l: "Ön delik çapı", d: 0 }] },
 };
 
-// Values of an operation that were left empty, from the tool and the material: { s, vc, f, fz, ap, ae }
+// Values of an operation that were left empty, from the tool and the material: { s, vc, f, fz, ap, ae }. What is written on the tool
+// itself (vc, fz per tooth, fn per turn, ap, ae) comes before the table.
+export const MAKE_SPEED = { hss: 0.25, coated: 1.25, cer: 2.5, cbn: 1.2, pcd: 2 };
 export function autoValues(op, tool, cam) {
   if (!tool) return {};
-  const C = cutOf(cam.mat), M = { smax: 8000, fmax: 5000, tmax: 3000, ...cam.mach }, d = Math.max(0.1, +tool.d || 10), hss = tool.mat === "hss", out = {};
+  const C = cutOf(cam.mat), M = { smax: 8000, fmax: 5000, tmax: 3000, live: undefined, ...cam.mach }, k = kindOf(tool), hss = tool.mat === "hss", make = MAKE_SPEED[tool.mat] || 1, out = {}, turned = OPS[op.k]?.turn;
+  const d = Math.max(0.1, tool.k === "form" ? 2 * widest(tool) : tool.k === "round" ? +tool.d1 + 2 * tool.rc : +tool.d || 10), own = (v) => (+v > 0 ? +v : null);
   const turnsAt = (vc, D = d, top = M.smax) => Math.max(1, Math.round(Math.min(top, (1000 * vc) / (Math.PI * D))));
   const S = () => +op.s || out.s, feed = (v) => R2(Math.min(M.fmax, Math.max(v, 1)), v < 10 ? 2 : 0);
-  if (OPS[op.k]?.turn && op.k !== "tdrill") {
-    const slow = { groove: 0.6, partoff: 0.55, thread: 0.5, bore: 0.8, borefin: 0.9 }[op.k] || 1;
-    out.vc = Math.round(C.turn * slow * (hss ? 0.25 : 1)); out.smax = M.tmax;
-    out.f = { trough: 0.25, bore: 0.15, tfinish: 0.1, borefin: 0.08, groove: 0.08, partoff: 0.06, tface: 0.15 }[op.k] || 0.1;
+  if (turned && op.k !== "tdrill") {
+    const slow = { groove: 0.6, fgroove: 0.5, partoff: 0.55, thread: 0.5, bore: 0.8, borefin: 0.9, tfinish: 1.15 }[op.k] || 1, rn = own(tool.rc) || 0.4, slim = tool.ins && ["V", "D"].includes(tool.ins) ? 0.75 : 1;
+    out.vc = Math.round(own(tool.vc) || C.turn * slow * make); out.smax = M.tmax;
+    // roughing takes about half the nose radius per turn; finishing leaves Ra 1,6: f = sqrt(0.032 rn Ra), a round insert more
+    const ra = +op.ra || 1.6, fine = Math.min(0.35, Math.sqrt(0.0312 * Math.min(rn, 2) * ra) * 0.9);
+    const table = { trough: Math.min(0.45, 0.45 * rn) * slim, bore: Math.min(0.3, 0.35 * rn), tfinish: fine, borefin: fine * 0.9, groove: Math.min(0.15, 0.03 * (+tool.w || 3)), fgroove: Math.min(0.1, 0.02 * (+tool.w || 3)), partoff: Math.min(0.12, 0.025 * (+tool.w || 3)), tface: Math.min(0.3, 0.35 * rn) }[op.k] || 0.1;
+    out.f = R2(own(tool.fn) || table, 3);
     if (op.k === "thread") out.s = turnsAt(out.vc, +op.d || 20, Math.min(M.tmax, 1500));
-    if (["tface", "trough", "bore"].includes(op.k)) out.ap = { tface: 1, trough: 2, bore: 1 }[op.k];
+    const edge = +tool.le > 0 && tool.ins !== "R" ? 0.33 * tool.le * slim : tool.ins === "R" ? 0.5 * rn : 3;
+    if (["tface", "trough", "bore"].includes(op.k)) out.ap = R2(own(tool.ap) || Math.min(edge, C.ap * { tface: 2.4, trough: 6, bore: 2.8 }[op.k]) , 1);
     return out;
   }
+  const smax = cam.setups?.some((s) => s.ops?.includes(op) && s.kind === "turn") && op.k !== "tdrill" && +M.lmax ? Math.min(M.smax, +M.lmax) : M.smax;
   if (op.k === "drill" || op.k === "tdrill") {
-    const c = op.k === "tdrill" ? "drill" : op.cycle || "drill", v = c === "tap" ? C.tap : c === "ream" ? C.hss * 0.4 : c === "bore" ? C.mill * (hss ? 0.3 : 0.8) : C.hss * (hss ? 1 : 3), top = op.k === "tdrill" ? M.tmax : M.smax;
+    const c = op.k === "tdrill" ? "drill" : op.cycle || "drill", v = own(tool.vc) || (c === "tap" ? C.tap * (tool.mat === "hss" ? 1 : 1.8) : c === "ream" ? C.hss * 0.4 : c === "bore" ? C.mill * (hss ? 0.3 : 0.8) : C.hss * (hss ? 1 : tool.k === "idrill" ? 6 : 3)), top = op.k === "tdrill" ? M.tmax : smax;
     out.s = turnsAt(v, d, c === "tap" ? Math.min(top, 1500) : top);
-    const turn = c === "tap" ? +tool.pitch || 1 : c === "ream" ? Math.min(0.5, 0.03 * d) : c === "bore" ? 0.08 : Math.min(0.4, C.fd * d) * (c === "spot" ? 0.5 : 1);
+    const turn = c === "tap" ? +tool.pitch || 1 : own(tool.fn) || (c === "ream" ? Math.min(0.5, 0.03 * d) : c === "bore" ? 0.08 : tool.k === "idrill" ? Math.min(0.14, 0.05 + 0.002 * d) : Math.min(0.4, C.fd * d) * (c === "spot" ? 0.5 : 1));
     out.f = op.k === "tdrill" ? R2(turn, 3) : feed(S() * turn);
     return out;
   }
-  const small = op.k === "chamfer" || op.k === "engrave" ? 0.5 : 1, z = +tool.z || 2;
-  out.s = turnsAt(C.mill * (hss ? 0.25 : 1), tool.k === "chamfer" ? d * 0.6 : d);
-  out.f = feed(S() * z * Math.min(tool.k === "face" ? 0.12 : 0.15, C.fz * d) * small);
-  out.fz = feed((+op.f || out.f) * (op.k === "helix" ? 0.6 : 0.3));
-  const round = tool.k === "ball" || tool.k === "bull";
-  if (["rough", "pocket"].includes(op.k)) { out.ap = R2(tool.k === "face" ? 1.5 : d * C.ap * (round ? 0.4 : 1)); out.ae = R2(d * (tool.k === "ball" ? 0.25 : tool.k === "face" ? 0.6 : 0.45)); }
-  if (op.k === "face") { out.ap = R2(Math.min(2, d * C.ap)); out.ae = R2(d * 0.7); }
-  if (op.k === "contour") out.ap = R2(d * (round ? 0.3 : 1));
-  if (op.k === "helix") out.ap = R2(Math.max(0.1, d * 0.15));
-  if (op.k === "engrave") out.ap = R2(Math.max(0.1, d * 0.25));
-  if (op.k === "parallel") out.ae = R2(Math.max(0.05, d * 0.06));
-  if (op.k === "waterline") out.ap = R2(Math.max(0.05, d * 0.06));
+  const small = op.k === "chamfer" || op.k === "engrave" ? 0.5 : op.k === "under" ? 0.4 : 1, z = +tool.z || 2, slim = tool.k === "saw" ? 0.02 : null, tipD = ["taper", "tball"].includes(tool.k) ? +tool.d : d;
+  out.s = turnsAt(own(tool.vc) || C.mill * (tool.k === "saw" ? 0.5 : 1) * make, k === "chamfer" ? d * 0.6 : d, smax);
+  out.f = feed(S() * z * (own(tool.fz) || slim || (tool.k === "hfeed" ? Math.min(1, 0.05 * d) : Math.min(tool.k === "face" ? 0.12 : 0.15, C.fz * tipD) * small)));
+  out.fz = feed((+op.f || out.f) * (op.k === "helix" ? 0.6 : tool.k === "hfeed" ? 0.15 : 0.3));
+  const round = k === "ball" || k === "bull", ap = own(tool.ap), ae = own(tool.ae);
+  if (["rough", "pocket"].includes(op.k)) { out.ap = R2(ap || (tool.k === "face" ? 1.5 : tool.k === "hfeed" ? 0.5 * tool.rc : tipD * C.ap * (round ? 0.4 : k === "form" ? 0.5 : 1))); out.ae = R2(ae || tipD * (k === "ball" || tool.k === "tball" ? 0.25 : tool.k === "face" || tool.k === "hfeed" ? 0.6 : 0.45)); }
+  if (op.k === "face") { out.ap = R2(ap || Math.min(2, d * C.ap)); out.ae = R2(ae || d * 0.7); }
+  if (op.k === "contour") out.ap = R2(ap || tipD * (round || k === "form" ? 0.3 : 1));
+  if (op.k === "under") { out.ap = R2(ap || (tool.k === "lolli" ? d * 0.1 : (+tool.w || 3) * 0.8)); out.ae = R2(ae || d * 0.15); }
+  if (op.k === "helix") out.ap = R2(ap || Math.max(0.1, d * 0.15));
+  if (op.k === "engrave") out.ap = R2(ap || Math.max(0.1, tipD * 0.25));
+  if (["parallel", "rotary", "five"].includes(op.k)) out.ae = R2(ae || Math.max(0.05, tipD * 0.06));
+  if (op.k === "waterline") out.ap = R2(ap || Math.max(0.05, tipD * 0.06));
   return out;
 }
 const blank = (v) => v === undefined || v === null || v === "";
@@ -152,15 +143,28 @@ export const opName = (op) => op.name || OPS[op.k]?.l || op.k;
 
 // ---------- document ----------
 export const newCam = (mat) => ({ mat: mat && (CUT[mat] || cutOf(mat) === CUT.Plastik) ? (CUT[mat] ? mat : "Plastik") : "Çelik", post: "fanuc", prog: { no: 1000 }, mach: { smax: 8000, fmax: 5000, tmax: 3000 }, tools: [], setups: [] });
+// What a machine can do, as in backend/cam/machine.py
+export const MACHINES = {
+  m3: { l: "3 eksen freze", t: "X, Y, Z. Parça bir yönden işlenir; başka yön için yeniden bağlanır.", mill: 1 },
+  m4: { l: "4 eksen freze (döner tabla)", t: "Tabla veya divizör parçayı A ya da B ekseninde çevirir: indeksli yüzler ve çevresinde sürekli dönen yol.", mill: 1, tilt: 1 },
+  m5: { l: "5 eksen freze", t: "İki döner eksen: her eğik yüz (3+2) ve aynı anda 5 eksen yüzey.", mill: 1, tilt: 2, five: 1 },
+  t2: { l: "2 eksen torna", t: "X ve Z. Yalnızca tornalama ve eksende delme.", turn: 1 },
+  tc: { l: "C eksenli torna, canlı takımlı", t: "Alından delme ve frezeleme (kutupsal), çevreden eksene bakan delik ve kanal.", turn: 1, live: 1 },
+  ty: { l: "C ve Y eksenli torna, canlı takımlı", t: "Alından ve çevreden düz yüzey, cep, kama kanalı ve eksen dışı delik.", turn: 1, live: 1, y: 1 },
+  mt: { l: "Çok görevli tezgah (Integrex tipi)", t: "Ayna ve taret yerine B ekseninde dönen freze mili: tornalama ve her yönden frezeleme aynı bağlamada.", turn: 1, live: 1, y: 1, b: 1, tilt: 2, five: 1 },
+};
+const ANY = { mill: 1, turn: 1, live: 1, y: 1, tilt: 2, five: 1 };
+export const machineOf = (cam) => MACHINES[cam?.mach?.kind] || ANY;
 export const camOf = (doc) => doc.cam || newCam();
 export function newSetup(cam, kind, o = {}) {
   let i = cam.setups.length + 1; while (cam.setups.some((s) => s.name === `Bağlama ${i}`)) i++;
-  return { id: uid("su"), name: `Bağlama ${i}`, kind, dir: { std: "XY" }, stock: kind === "turn" ? { k: "cyl", side: 2, top: 1, low: 10 } : { k: "box", side: 2, top: 1, low: 0 }, org: kind === "turn" ? { z: "part" } : { x: -1, y: -1, z: "part" }, clear: 10, wcs: 53 + Math.min(6, i), ops: [], ...o };
+  const table = kind === "mill" && cam.mach?.kind === "m4"; // the zero lies on the axis of the table
+  return { id: uid("su"), name: `Bağlama ${i}`, kind, dir: { std: "XY" }, stock: kind === "turn" ? { k: "cyl", side: 2, top: 1, low: 10 } : { k: "box", side: 2, top: 1, low: 0 }, org: kind === "turn" ? { z: "part" } : table ? (cam.mach.ax === "B" ? { x: 0, y: -1, z: "mid" } : { x: -1, y: 0, z: "mid" }) : { x: -1, y: -1, z: "part" }, clear: 10, wcs: 53 + Math.min(6, i), ops: [], ...o };
 }
 // Another direction in the same clamping (3+2 axes): shares the stock, the zero and the program of the setup it hangs on
 export function newTilt(cam, base, dir) {
-  let i = 1; while (cam.setups.some((s) => s.name === `Eğik düzlem ${i}`)) i++;
-  return { id: uid("su"), name: `Eğik düzlem ${i}`, kind: "mill", on: base.id, dir, clear: 10, ops: [] };
+  const word = base.kind === "turn" ? "Frezeleme yönü" : "Eğik düzlem"; let i = 1; while (cam.setups.some((s) => s.name === `${word} ${i}`)) i++;
+  return { id: uid("su"), name: `${word} ${i}`, kind: "mill", on: base.id, dir, clear: 10, ops: [] };
 }
 // Tilted planes stay behind the setup that they belong to
 export function putTilt(cam, tilt) { const L = [...cam.setups], k = L.reduce((m, s, i) => (s.id === tilt.on || s.on === tilt.on ? i : m), -1); L.splice(k + 1, 0, tilt); return { ...cam, setups: L }; }
@@ -267,7 +271,9 @@ function turning(rows, crib, add, notes, o) {
   const of = (k) => rows.filter((r) => r.k === k), rough = crib.first("tod", (t) => t.ang >= 60) || crib.first("tod"), fine = crib.first("tod", (t) => t.ang < 60) || rough;
   if (of("front")[0]) add("tface", rough);
   if (of("outside")[0]) add("trough", rough, { allow: 0.4 });
-  const hole = of("inside")[0], beside = of("hole").filter((h) => h.off);
+  const hole = of("inside").find((q) => !q.milled), beside = of("hole").filter((h) => h.off);
+  if (of("inside")[0]?.milled) notes.push("Ortadaki boşluk yuvarlak değil; tornalanmaz, alından frezelenir");
+  if (beside.length && o.live === false) { notes.push("Eksen dışı delikler var; seçili tezgahta canlı takım olmadığı için plana eklenmedi"); beside.length = 0; }
   if (hole) {
     const straight = Math.abs(hole.big - hole.d) < 0.02, whole = straight && hole.d <= 20 && !o.tight, d = whole ? hole.d : Math.min(20, Math.floor(hole.d - 0.8)), z = R2(hole.z, 3);
     if (d < 1) notes.push("Ortadaki delik kater için çok dar");

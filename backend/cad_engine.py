@@ -195,6 +195,8 @@ def make_feature(f, st, include_mesh=False):
     if t == "imported":
         return st.put(fid, _imported(p["brep"], fid))
     if t == "mesh":
+        if include_mesh == "solid":  # for CAM: flat places become one face, and a closed mesh a solid
+            return st.put(fid, Body(meshwork.work("solid", p["positions"], {"angle": 0.5})["shape"].wrapped, fid=fid))
         return st.put(fid, Body(_mesh_shape(p["positions"]).wrapped, fid=fid)) if include_mesh else None
     if t not in LEGACY:
         raise ValueError(f"Bilinmeyen özellik: {t}")
@@ -311,7 +313,7 @@ def build_state(feats, include_mesh=False):
 
 
 def _build_state(feats, include_mesh):
-    key, keys, st, start = hashlib.sha1(b"mesh" if include_mesh else b""), [], features.State(), 0
+    key, keys, st, start = hashlib.sha1((include_mesh if isinstance(include_mesh, str) else "mesh").encode() if include_mesh else b""), [], features.State(), 0
     for f in feats:
         key.update(_said(f))
         keys.append(key.hexdigest())

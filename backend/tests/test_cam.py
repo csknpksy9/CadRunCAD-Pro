@@ -495,3 +495,138 @@ def test_arcs_become_short_tapers():
     pts = [(0.0, 5.0), *pbq.bent(((0.0, 5.0), (5.0, 5.0), (5.0, 10.0)), 0.01)]  # a radius of 5
     assert pts[-1] == (5.0, 10.0) and len(pts) < 16 and all(math.dist(p, (5, 5)) == pytest.approx(5) for p in pts)
     assert all(5 - math.dist(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), (5, 5)) <= 0.0101 for a, b in zip(pts, pts[1:]))
+
+
+# ---------- open and mesh bodies, form tools ----------
+def loose(kind):
+    import io
+    import cad_engine
+    import cadquery as cq
+    b = next(iter(cad_engine.build_state(PART).bodies.values())).cq()
+    if kind == "mesh":
+        vs, ts = b.tessellate(0.01, 0.1)
+        return [F("m", "mesh", positions=[c for t in ts for i in t for c in vs[i].toTuple()])]
+    f = io.BytesIO()
+    cq.Compound.makeCompound(b.Faces()).exportBrep(f)
+    return [F("i", "imported", brep=f.getvalue().decode())]
+
+
+@pytest.mark.parametrize("kind", ["mesh", "shell"])
+def test_bodies_that_are_no_solids_are_machined_too(kind):
+    part = loose(kind)
+    pocket = feature("pocket", part)[0]
+    r = J.compute(part, MILL, [op("p", "pocket", "e10", refs=pocket["refs"], ap=4, ae=4)], TOOLS)
+    assert "error" not in r["ops"]["p"] and min(m[3] for m in r["ops"]["p"]["moves"]) == pytest.approx(pocket["z"], abs=0.02)
+    assert ("hole" in {f["k"] for f in J.recognise(part, MILL)["features"]}) == (kind == "shell")
+
+
+# ---------- machines ----------
+SHAFT = [
+    sketch("s1", {"std": "XY"}, circle(0, 0, 20, "a")), F("e1", "extrude", sketch="s1", h=40, op="new"), sketch("s2", {"f": "e1/end"}, circle(0, 0, 15, "b")), F("e2", "extrude", sketch="s2", h=30, op="add"),
+    sketch("s3", {"f": "e2/end"}, rect(-6, -6, 6, 6, "q")), F("e3", "extrude", sketch="s3", h=5, op="cut", flip=0),
+    sketch("s4", {"std": "YZ"}, circle(0, 50, 4, "h")), F("e4", "extrude", sketch="s4", h=60, op="cut", symmetric=1),
+    sketch("s5", {"f": "e1/start"}, rect(-30, 14, 30, 30, "w")), F("e5", "extrude", sketch="s5", h=30, op="cut", flip=0),
+]
+TURNED = {"id": "t", "name": "Torna", "kind": "turn", "stock": {"k": "cyl", "side": 2, "top": 1, "low": 10}}
+PLATES = [{"id": "od", "n": 20, "k": "tod", "rc": 0.8, "ang": 80, "lead": 5, "le": 12}, {"id": "gf", "n": 21, "k": "gface", "w": 3, "dep": 10}, {"id": "th", "n": 22, "k": "thread", "pitch": 1.5}]
+ROUGH = {"id": "o1", "k": "trough", "tool": "od", "f": 0.2, "vc": 200, "ap": 3}
+
+
+def text(part, setups, control, mach, **o):
+    r = J.program(part, {"post": control, "mach": mach, "tools": [{**t, "name": t["id"]} for t in TOOLS + PLATES], "prog": {"no": 1, **o}}, setups)
+    return "\n".join(f["text"] for f in r["files"]), " ".join(r["notes"])
+
+
+@pytest.fixture(scope="module")
+def mill_turn():
+    """The turned shaft with one more direction for the cross hole, the flat and the pocket in the front."""
+    base = {**{k: v for k, v in TURNED.items() if k not in ("id", "name")}, "turned": 1}
+    r = J.recognise(SHAFT, TURNED, {"kind": "mt"})
+    S = [{**TURNED, "ops": [ROUGH]}]
+    for i, (kind, o) in enumerate([("hole", dict(k="drill", tool="d8", cycle="drill")), ("step", dict(k="pocket", tool="e10", ap=6, ae=5)), ("pocket", dict(k="pocket", tool="e4", ap=5, ae=2))]):
+        s = {"id": f"x{i}", "name": f"yon{i}", "kind": "mill", "on": "t", "dir": r["sides"][i]["ref"], "base": base}
+        f = next(q for q in J.recognise(SHAFT, s, {"kind": "mt"})["features"] if q["k"] == kind)
+        S.append({**s, "ops": [op(f"m{i}", o["k"], o["tool"], refs=f["refs"], **{k: v for k, v in o.items() if k not in ("k", "tool")})]})
+    return r, S
+
+
+def test_a_square_pocket_in_the_front_of_a_shaft_is_left_to_milling(mill_turn):
+    r, _ = mill_turn
+    assert len(r["sides"]) == 3 and next(f for f in r["features"] if f["k"] == "inside").get("milled")
+
+
+def test_multi_tasking_machine_turns_and_mills_in_one_program(mill_turn):
+    t, notes = text(SHAFT, mill_turn[1], "fanuc", {"kind": "mt"})
+    assert "G96 S200" in t and "G68.2" in t and "G53.1" in t and "M6" in t and "B" in t and "G69" in t
+    assert "TCP" in notes or "B ekseni" in notes
+    t, _ = text(SHAFT, mill_turn[1], "siemens", {"kind": "mt"})
+    assert t.count("CYCLE800(") >= 3
+
+
+def test_lathe_with_driven_tools_mills_the_front_in_polar_and_refuses_what_needs_y(mill_turn):
+    _, S = mill_turn
+    t, _ = text(SHAFT, [S[0], S[1], S[3]], "fanuc", {"kind": "tc"})
+    assert "G12.1" in t and "G13.1" in t and "G68.2" not in t
+    with pytest.raises(ValueError):
+        text(SHAFT, S, "fanuc", {"kind": "t2"})
+
+
+BAR = [
+    sketch("s1", {"std": "YZ"}, rect(0, 0, 30, 30)), F("e1", "extrude", sketch="s1", h=60, op="new"), sketch("s2", {"std": "XY"}, circle(30, 8, 4, "h")), F("e2", "extrude", sketch="s2", h=30, op="cut", flip=1),
+    sketch("s3", {"std": "XZ"}, circle(30, 15, 4, "h")), F("e3", "extrude", sketch="s3", h=10, op="cut", flip=0),
+]
+TABLE = {**MILL, "org": {"x": -1, "y": 0, "z": "mid"}}
+
+
+def test_rotary_table_turns_to_the_other_faces_and_three_axes_refuse():
+    side = J.recognise(BAR, TABLE, {"kind": "m4"})["sides"][0]
+    s = {"id": "x", "name": "yan", "kind": "mill", "on": "s", "dir": side["ref"], "base": {k: v for k, v in TABLE.items() if k not in ("id", "name")}}
+    hole = next(f for f in J.recognise(BAR, s)["features"] if f["k"] == "hole")["refs"]
+    S = [{**TABLE, "ops": [op("f", "face", "f50", ap=2, ae=35)]}, {**s, "ops": [op("h", "drill", "d8", refs=hole, cycle="drill")]}]
+    t, _ = text(BAR, S, "fanuc", {"kind": "m4"})
+    assert re.search(r"\bA-?90\.", t) and "G68.2" not in t
+    with pytest.raises(ValueError):
+        text(BAR, S, "fanuc", {"kind": "m3"})
+
+
+def test_path_around_a_bar_never_cuts_into_it():
+    r = J.compute(SHAFT, TURNED, [op("r", "rotary", "b6", ae=1, z0=-65, z1=-36)], TOOLS, mach={"kind": "tc"})["ops"]["r"]
+    assert "error" not in r and len(r["moves"]) > 200
+    t, _ = text(SHAFT, [{**TURNED, "ops": [op("r", "rotary", "b6", ae=2, z0=-65, z1=-36)]}], "fanuc", {"kind": "tc"})
+    assert len(re.findall(r"C-?\d", t)) > 100
+
+
+def test_five_axis_path_touches_the_dome_and_stays_out_of_it():
+    z = feature("step", DOME)[0]["z"]
+    r = J.compute(DOME, MILL, [op("f", "five", "b6", ae=2, bot=z, a1=70)], TOOLS, mach={"kind": "m5"})["ops"]["f"]
+    assert "error" not in r, r
+    M = np.array([m[1:7] for m in r["moves"] if m[0] == 5])
+    assert len(M) > 100 and np.allclose(np.linalg.norm(M[:, 3:], axis=1), 1, atol=1e-3)
+    centre, top = M[:, :3] + 3 * M[:, 3:], 20
+    d = np.linalg.norm(centre - np.array([22, 22, 6 - top]), axis=1)  # the ball of the tool runs on a sphere of 14 + 3
+    assert d.min() > 17 - 0.03 and np.median(abs(d - 17)) < 0.03
+    for control, mark in (("fanuc", "G43.5"), ("siemens", "TRAORI"), ("heidenhain", "M128")):
+        assert mark in text(DOME, [{**MILL, "ops": [op("f", "five", "b6", ae=3, bot=z, a1=70)]}], control, {"kind": "m5"})[0]
+
+
+# ---------- turning ----------
+STUB = [sketch("s1", {"std": "XY"}, circle(0, 0, 30, "a")), F("e1", "extrude", sketch="s1", h=10, op="new"), sketch("s2", {"f": "e1/end"}, circle(0, 0, 15, "b")), F("e2", "extrude", sketch="s2", h=25, op="add")]
+
+
+def test_roughing_towards_the_axis_leaves_the_part_whole():
+    r = J.compute(STUB, TURNED, [{**ROUGH, "dirn": "x"}], PLATES)["ops"]["o1"]
+    assert "error" not in r
+    assert all(m[1] >= 15 - 0.01 for m in r["moves"] if m[0] and -24.9 < m[3] < -0.1), "cuts below the shoulder diameter"
+
+
+def test_canned_turning_cycles():
+    ops = [{**ROUGH, "allow": 0.4}, {"id": "t", "k": "thread", "tool": "th", "d": 30, "pitch": 1.5, "z0": -20, "z1": 0, "s": 800}]
+    t, _ = text(STUB, [{**TURNED, "ops": ops}], "fanuc", {"kind": "t2"}, cycles=1)
+    p, q = re.search(r"G71 P(\d+) Q(\d+)", t).groups()
+    assert re.search(rf"^N{p} ", t, re.M) and re.search(rf"^N{q} ", t, re.M) and t.count("G76") == 2
+    assert "G71" not in text(STUB, [{**TURNED, "ops": ops}], "fanuc", {"kind": "t2"})[0]
+
+
+def test_groove_in_the_face_where_the_part_has_none_is_refused():
+    r = J.compute(STUB, TURNED, [{"id": "g", "k": "fgroove", "tool": "gf", "d0": 10, "d1": 20, "depth": 4, "f": 0.1}], PLATES)["ops"]["g"]
+    assert r.get("error")

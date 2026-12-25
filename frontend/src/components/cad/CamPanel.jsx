@@ -4,7 +4,7 @@ import { run } from "@/cad/engine";
 import { MATERIALS } from "@/cad/featuredefs";
 import { refName } from "@/cad/solid";
 import { isSolid } from "@/cad/featuredefs";
-import { CUT, OPS, POSTS, autoValues, camOf, dropSetup, mapOp, mapSetup, minutes, opName, toolName } from "@/cad/cam";
+import { CUT, MACHINES, OPS, POSTS, autoValues, camOf, dropSetup, fitsOp, mapOp, mapSetup, minutes, opName, toolName } from "@/cad/cam";
 import { selCam, setCam, setupNow } from "@/cad/commandsCam";
 import { uid } from "@/cad/geom";
 import { OP_COLORS } from "./camScene";
@@ -41,10 +41,10 @@ const OpProps = ({ cam, setup, op, res }) => {
   return (
     <div className="py-1" data-testid="cam-op-props">
       <Row k="Ad"><NumIn testid="cam-op-name" value={opName(op)} onChange={(v) => set({ name: v.trim() || undefined })} /></Row>
-      <Row k="Takım"><select data-testid="cam-op-tool" value={op.tool || ""} onChange={(e) => (e.target.value === "+" ? setState({ dialog: "camtools" }) : set({ tool: e.target.value }))} className={inCls}>
+      <Row k="Takım"><select data-testid="cam-op-tool" value={op.tool || ""} onChange={(e) => (e.target.value === "+" ? setState({ dialog: "camtools", camTool: op.tool }) : set({ tool: e.target.value }))} className={inCls}>
         {!tool && <option value="">Seçin</option>}
-        {cam.tools.filter((t) => D.tools.includes(t.k) || t.id === op.tool).map((t) => <option key={t.id} value={t.id}>{`T${t.n} ${toolName(t)}`}</option>)}
-        <option value="+">Takım ekle…</option>
+        {cam.tools.filter((t) => fitsOp(op.k, t) || t.id === op.tool).map((t) => <option key={t.id} value={t.id}>{`T${t.n} ${toolName(t)}`}</option>)}
+        <option value="+">Takımı düzenle veya ekle…</option>
       </select></Row>
       {D.p.filter((d) => !d.when || d.when(op)).map((d) => (
         <Row key={d.k} k={d.l}>
@@ -52,7 +52,7 @@ const OpProps = ({ cam, setup, op, res }) => {
         </Row>
       ))}
       <div className="mt-1 border-t border-[#2B3240] pt-1" />
-      {D.turn && !["tdrill", "drill"].includes(op.k) ? <>
+      {D.turn && !["tdrill", "drill", "rotary", "rline"].includes(op.k) ? <>
         {op.k !== "thread" && <Row k="Kesme hızı m/dk"><Num id="cam-op-vc" value={op.vc} auto={auto.vc} onChange={(v) => set({ vc: v })} /></Row>}
         <Row k={op.k === "thread" ? "Devir d/dk" : "Sabit devir"}><Num id="cam-op-s" value={op.s} auto={op.k === "thread" ? auto.s : undefined} none="kullanma" onChange={(v) => set({ s: v })} /></Row>
         {op.k !== "thread" && <Row k="İlerleme mm/dev"><Num id="cam-op-f" value={op.f} auto={auto.f} onChange={(v) => set({ f: v })} /></Row>}
@@ -97,11 +97,12 @@ const SetupProps = ({ cam, s, res }) => {
       {turn && <Row k="Hamdaki delik çapı"><Num id="cam-stock-hole" value={st.hole} none="yok" onChange={(v) => stock({ hole: v })} /></Row>}
       {own && b && <Row k="Ham ölçü">{turn ? `Ø${(b[3] - b[0]).toFixed(2)} × ${(b[5] - b[2]).toFixed(2)}` : `${(b[3] - b[0]).toFixed(2)} × ${(b[4] - b[1]).toFixed(2)} × ${(b[5] - b[2]).toFixed(2)}`}</Row>}
       {own && !turn && <Row k="Sıfır noktası XY"><Corner org={s.org || {}} onChange={org} /></Row>}
-      {own && <Row k="Sıfır noktası Z"><Sel id="cam-org-z" value={s.org?.model ? "model" : s.org?.z || "part"} options={[["part", turn ? "Parçanın alnı" : "Parçanın üstü"], ["stock", turn ? "Hamın alnı" : "Hamın üstü"], ["partlow", turn ? "Parçanın arkası" : "Parçanın altı"], ["bottom", turn ? "Hamın arkası" : "Hamın altı"], ["model", "Modelin sıfırı"]]} onChange={(v) => org(v === "model" ? { model: 1 } : { z: v, model: undefined })} /></Row>}
+      {own && <Row k="Sıfır noktası Z"><Sel id="cam-org-z" value={s.org?.model ? "model" : s.org?.z || "part"} options={[["part", turn ? "Parçanın alnı" : "Parçanın üstü"], ["stock", turn ? "Hamın alnı" : "Hamın üstü"], ["partlow", turn ? "Parçanın arkası" : "Parçanın altı"], ...(turn ? [] : [["mid", "Hamın ortası (döner tabla)"]]), ["bottom", turn ? "Hamın arkası" : "Hamın altı"], ["model", "Modelin sıfırı"]]} onChange={(v) => org(v === "model" ? { model: 1 } : { z: v, model: undefined })} /></Row>}
       {(turn ? [["dz", "Z kaydırma"]] : [["dx", "X kaydırma"], ["dy", "Y kaydırma"], ["dz", "Z kaydırma"]]).map(([k, l]) => <Row key={k} k={l}><Num id={`cam-org-${k}`} value={s.org?.[k]} def={0} onChange={(v) => org({ [k]: v })} /></Row>)}
       {own && <Row k="Sıfır kaydı"><Sel id="cam-setup-wcs" value={String(s.wcs || 54)} options={["54", "55", "56", "57", "58", "59"].map((g, i) => [g, `G${g} (preset ${i + 1})`])} onChange={(v) => set({ wcs: +v })} /></Row>}
       <Row k="Güvenli yükseklik"><Num id="cam-setup-clear" value={s.clear} def={10} onChange={(v) => set({ clear: v })} /></Row>
       {!turn && <Row k="Yasak bölge"><div className="flex items-center justify-between text-[11px]"><span className="text-[#9CCBFF]">{s.avoid?.length ? `${s.avoid.length} taslak` : "yok"}</span><button data-testid="cam-setup-avoid" className="text-[10.5px] text-[#5E8FC4] hover:text-[#00E5FF]" onClick={() => run("CAMAVOID")}>Seç</button></div></Row>}
+      {res?.open && <p className="mx-3 my-1 rounded bg-[#33290F] px-2 py-1 text-[11px] text-[#FFD27A]" data-testid="cam-setup-open">Model kapalı bir katı değil (açık yüzeyler veya delikli örgü). Yollar hesaplanır; içi dolu sayılamayan yerleri denetleyin.</p>}
       {res?.error && <p className="mx-3 my-1 rounded bg-[#3A1518] px-2 py-1 text-[11px] text-[#FFB4B4]" data-testid="cam-setup-error">{res.error}</p>}
     </div>
   );
@@ -142,6 +143,7 @@ export const CamPanel = () => {
     <div data-testid="cam-panel">
       <Head>Tezgah</Head>
       <div className="py-1">
+        <Row k="Tezgah türü"><Sel id="cam-machine" value={cam.mach?.kind || ""} options={[...(cam.mach?.kind ? [] : [["", "Seçilmedi"]]), ...Object.entries(MACHINES).map(([k, m]) => [k, m.l])]} onChange={(kind) => setCam((c) => ({ ...c, mach: { ...c.mach, kind } }))} /></Row>
         <Row k="Kumanda"><Sel id="cam-post" value={cam.post} options={POSTS} onChange={(post) => setCam((c) => ({ ...c, post }))} /></Row>
         <Row k="Malzeme"><Sel id="cam-mat" value={cam.mat} options={[...new Set([...Object.keys(CUT), ...(cam.mat in MATERIALS ? [cam.mat] : [])])].map((m) => [m, m])} onChange={(mat) => setCam((c) => ({ ...c, mat }))} /></Row>
       </div>

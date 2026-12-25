@@ -13,9 +13,11 @@ import cad_engine
 from features import curve_edge
 from kernel import Frame
 
-from . import holes, post
+from . import holes, machine, post
 from .geom import EMPTY, LineString, Mesh, edge_points, lines, polys, union
+from .machine import plane
 from .mill import Mill, num
+from . import multi  # noqa: F401  (adds its operations)
 from .path import arc_length, arc_points
 from .turn import Turn, profile
 
@@ -28,13 +30,17 @@ class Job:
         self.kind = setup.get("kind") or "mill"
         solid = {k: b for k, b in st.bodies.items() if b.cq().Solids()}
         want = [st.real(b) for b in setup.get("bodies") or []]
-        self.bodies = {k: solid[k] for k in want if k in solid} if want else solid
+        # imported parts often come as surfaces or as a mesh: they are machined as well, but solids go first
+        self.bodies = {k: st.bodies[k] for k in want if k in st.bodies} if want else solid or dict(st.bodies)
         if not self.bodies:
-            raise ValueError("İşlenecek katı gövde yok" if not want else "Seçilen gövde artık modelde yok")
+            raise ValueError("Modelde işlenecek gövde yok. Önce bir parça çizin veya açın" if not want else "Seçilen gövde artık modelde yok")
+        self.open = [k for k in self.bodies if k not in solid]
         self.rounds = self.found = self.names = self._prof = None
         self.base = Job(st, setup["base"]) if setup.get("base") else None  # a tilted plane of the same clamping
         self.frame = self.axes()
-        self.mesh = Mesh(self.bodies, self.matrix(self.frame))
+        self.mesh = Mesh(self.bodies, self.matrix(self.frame), loose=self.open)
+        if not len(self.mesh.tris):
+            raise ValueError("Seçilen gövdede işlenecek yüzey yok")
         self.place()
 
     def axes(self):
@@ -74,9 +80,21 @@ class Job:
         z0, z1 = lo[2] - low, hi[2] + top
         if self.base:  # the stock is the one of the clamping, seen from here
             B = self.base
-            C = np.array(shapely.convex_hull(B.stock).exterior.coords)
-            P = np.array([B.frame.at(x, y, z).toTuple() for z in (B.bottom, B.top) for x, y in C]) @ M.T[:, :3].T + M.T[:, 3]
-            shape, z0, z1 = shapely.MultiPoint(P[:, :2]).convex_hull, float(P[:, 2].min()), float(P[:, 2].max())
+            seen = lambda L: np.array([B.frame.at(*p).toTuple() for p in L]) @ M.T[:, :3].T + M.T[:, 3]  # noqa: E731
+            if B.kind == "turn" and s["base"].get("turned"):  # what turning has left: one ring after the other
+                u, L = np.linspace(0, 2 * math.pi, 72, endpoint=False), []
+                for g in polys(B.turned()["g"]):
+                    E = np.array(g.exterior.coords)
+                    for (za, ra), (zb, rb) in zip(E, E[1:]):
+                        if max(ra, rb) > 1e-6:
+                            L.append(seen([(r * math.cos(a), r * math.sin(a), z) for z, r in ((za, ra), (zb, rb)) for a in u]))
+                P, shape = np.concatenate(L), union([shapely.MultiPoint(q[:, :2]).convex_hull for q in L])
+                shape = union([shapely.Polygon(q.exterior) for q in polys(shape)])
+            else:
+                C = np.array(shapely.convex_hull(B.stock).exterior.coords)
+                P = seen([(x, y, z) for z in (B.bottom, B.top) for x, y in C])
+                shape = shapely.MultiPoint(P[:, :2]).convex_hull
+            z0, z1 = float(P[:, 2].min()), float(P[:, 2].max())
             box = shape.bounds
         elif k == "body":
             b = self.st.bodies.get(self.st.real(q.get("body")))
@@ -109,7 +127,7 @@ class Job:
             i, j = int(num(org, "x", 0 if self.kind == "turn" else -1)), int(num(org, "y", 0 if self.kind == "turn" else -1))
             if self.kind != "turn":
                 o[0], o[1] = [box[0], (box[0] + box[2]) / 2, box[2]][i + 1], [box[1], (box[1] + box[3]) / 2, box[3]][j + 1]
-            o[2] = {"stock": z1, "part": hi[2], "bottom": z0, "partlow": lo[2]}[org.get("z") or ("part" if self.kind == "turn" else "stock")]
+            o[2] = {"stock": z1, "part": hi[2], "bottom": z0, "partlow": lo[2], "mid": (z0 + z1) / 2}[org.get("z") or ("part" if self.kind == "turn" else "stock")]
         o += [num(org, "dx"), num(org, "dy"), num(org, "dz")]
         T = M.T.copy()
         T[:, 3] -= o
@@ -146,7 +164,7 @@ class Job:
 
     def json(self):
         lin = lambda g: [[round(v, 4) for p in q.coords for v in p[:2]] for q in lines(shapely.boundary(g))]  # noqa: E731
-        return {"frame": self.frame.json(), "box": [round(float(v), 4) + 0.0 for v in self.box], "outline": lin(self.stock), "part": [round(float(v), 4) + 0.0 for v in (*self.mesh.lo, *self.mesh.hi)], "clear": round(self.clear, 4), "avoid": lin(self.avoid)}
+        return {"frame": self.frame.json(), "box": [round(float(v), 4) + 0.0 for v in self.box], "outline": lin(self.stock), "part": [round(float(v), 4) + 0.0 for v in (*self.mesh.lo, *self.mesh.hi)], "clear": round(self.clear, 4), "avoid": lin(self.avoid), **({"open": len(self.open)} if self.open else {})}
 
 
 # ---------- answers to the server ----------
@@ -173,7 +191,7 @@ SETUP = ("kind", "bodies", "dir", "flip", "rot", "stock", "org", "clear", "avoid
 
 def job_of(feats, setup):
     key = text([[f["id"], f["type"], f.get("params", {}), bool(f.get("suppressed"))] for f in feats], {k: setup.get(k) for k in SETUP})
-    return key, keep(_jobs, key, lambda: Job(cad_engine.build_state(feats), setup), 6)
+    return key, keep(_jobs, key, lambda: Job(cad_engine.build_state(feats, "solid"), setup), 6)
 
 
 def one(key, job, op, tool, top, before, cleared=(), after=""):
@@ -221,11 +239,12 @@ def measure(moves, op, kind):
     return {"time": round(t, 3), "cut": round(way, 1)}
 
 
-def compute(feats, setup, ops, tools):
+def compute(feats, setup, ops, tools, mach=None):
     """The paths of the operations of one setup."""
     with cad_engine._lock:
         try:
             key, job = job_of(feats, setup)
+            machine.check(job, mach)
         except ValueError as e:
             return {"error": str(e), "ops": {}}
         by, out, top, last, cleared, after = {t["id"]: t for t in tools}, {}, job.top, {}, [], []
@@ -242,7 +261,13 @@ def compute(feats, setup, ops, tools):
                     op = {**op, "pilot": drilled}
                 if op["k"] == "groove" and inside not in turned:
                     op = {**op, "raw": 1}
-            follows = op["k"] in ("parallel", "waterline")
+            if op["k"] in ("rotary", "rline", "five"):
+                try:
+                    op = around(op, job, mach)
+                except ValueError as e:
+                    out[op["id"]] = {"error": str(e)}
+                    continue
+            follows = op["k"] in ("parallel", "waterline", "five")
             r = one(key, job, op, tool, top, before, cleared if follows else (), text(after) if follows else "")
             if r.get("cleared"):
                 cleared = cleared + r["cleared"]
@@ -264,19 +289,38 @@ def compute(feats, setup, ops, tools):
         return res
 
 
-def recognise(feats, setup):
+def around(op, job, mach):
+    """What an operation with a moving turning axis needs to know of the machine; refuses it where there is none."""
+    M = machine.of(mach)
+    if op["k"] == "five":
+        if not M.get("five"):
+            raise ValueError(f"Aynı anda 5 eksen yol, seçili tezgahta ({M.get('l')}) çalışmaz; 5 eksen freze veya çok görevli tezgah seçin")
+        return op
+    if job.base is not None:
+        raise ValueError("Döner eksenli yol ana bağlamaya eklenir, eğik düzleme değil")
+    if job.kind == "turn":
+        if not M.get("live"):
+            raise ValueError(f"Seçili tezgahta ({M.get('l')}) canlı takım ve C ekseni yok")
+        return {**op, "axis": {"k": "z"}}
+    if M.get("tilt") != 1:
+        raise ValueError("Parçanın çevresinde dönen yol 4 eksen freze veya C eksenli torna ister. Tezgah penceresinden seçin")
+    return {**op, "axis": {"k": "xy"[machine.rotary(mach)], "c": [num(mach, k) for k in ("cx", "cy", "cz")]}}
+
+
+def recognise(feats, setup, mach=None):
     with cad_engine._lock:
         key, job = job_of(feats, setup)
+        machine.check(job, mach)
         if job.kind == "turn":
-            return {**job.json(), "features": job.turned()["features"] + [{**f, **({"off": True} if math.hypot(f["x"], f["y"]) > 1e-3 else {})} for f in holes.features(job) if f["k"] == "hole"]}
-        return {**job.json(), "features": holes.features(job)}
+            return {**job.json(), "sides": holes.sides(job), "features": job.turned()["features"] + [{**f, **({"off": True} if math.hypot(f["x"], f["y"]) > 1e-3 else {})} for f in holes.features(job) if f["k"] == "hole"]}
+        return {**job.json(), "sides": holes.sides(job) if not job.base else [], "features": holes.features(job)}
 
 
 def program(feats, cam, setups):
     """The program for the machine: {text, name, notes}"""
     parts, main = [], {}
     for s in setups:
-        r = compute(feats, s, s["ops"], cam["tools"])
+        r = compute(feats, s, s["ops"], cam["tools"], cam.get("mach"))
         if cam.get("post") in ("mazatrol", "pbq") and not r.get("error"):
             r["job"] = job_of(feats, s)[1]
         if r.get("error"):
@@ -293,12 +337,6 @@ def program(feats, cam, setups):
             main[s.get("id")] = q = (s, r, [])
             parts.append(q)
     return post.write(cam, parts)
-
-
-def plane(base, tilt):
-    """A tilted plane seen from the main one: its origin, and its axes as the columns of a matrix."""
-    A, B = (np.array([f["x"], np.cross(f["n"], f["x"]), f["n"]], float).T for f in (base, tilt))
-    return {"o": A.T @ (np.array(tilt["o"], float) - np.array(base["o"], float)), "R": A.T @ B}
 
 
 __all__ = ["Job", "arc_points", "compute", "cq", "program", "recognise"]
