@@ -169,6 +169,10 @@ try {
   check(true, "PDF saved");
   await cmd("VIEWBASE");
   await page.waitForSelector("[data-testid=drawing-create]:not([disabled])", { timeout: 60000 });
+  await page.evaluate(() => { const b = document.createElement("button"); b.id = "probe"; b.style.cssText = "position:fixed;left:0;top:0;width:60px;height:30px;z-index:99999;pointer-events:auto"; b.onclick = () => { const i = document.createElement("input"); i.type = "file"; i.accept = "image/*"; i.onchange = () => { window.probe = i.files[0]?.name; }; i.click(); }; document.querySelector("[data-testid=drawing-modal]").append(b); });
+  const [old] = await Promise.all([answerDialog(path.join(out, "start.png")), page.click("#probe")]);
+  await sleep(1500);
+  console.log(`PROBE page's own file input: ${old}, got ${await page.evaluate(() => window.probe)}`);
   // the company logo through the real file window: cancelled first, then chosen
   const logo = path.join(out, "Firma logosu ığş.png");
   fs.copyFileSync(path.join(out, "start.png"), logo);
