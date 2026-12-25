@@ -1,0 +1,17 @@
+name: diag
+on: { push: { branches: ["claude/project-thread-816ee8"] } }
+permissions: { contents: read, actions: read }
+jobs:
+  diag:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh run download 51742184581 -n CADRUN-Windows -D dl
+          Start-Process (Get-ChildItem dl\*.exe).FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/DIR=$env:RUNNER_TEMP\app" -Wait
+          cd desktop; npm install --no-save --no-package-lock puppeteer-core@24
+          node diag.mjs "$env:RUNNER_TEMP\app\CADRUN.exe"
+          Get-Content "$env:LOCALAPPDATA\CADRUN\cadrun.log" | Select-Object -Last 60
