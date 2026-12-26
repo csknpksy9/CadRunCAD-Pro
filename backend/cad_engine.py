@@ -504,7 +504,7 @@ def project(feats, plane, refs):
         return features.project(st, st.frame(plane), refs)
 
 
-def export(feats, fmt, pmi=(), looks=None, paint=()):
+def export(feats, fmt, pmi=(), looks=None, paint=(), title=None):
     bodies, errors = build_shapes(feats, include_mesh=True)
     if not bodies:
         raise ValueError("Dışa aktarılacak gövde yok")
@@ -514,7 +514,7 @@ def export(feats, fmt, pmi=(), looks=None, paint=()):
             return whole(exchange.write_mesh([(names.get(bid, bid), s) for bid, s in bodies.items()], fmt), fmt), errors
     if fmt == "step":
         with _lock:
-            return whole(gdt.write(build_state(feats, True), names, pmi, looks or {}, paint), fmt), errors
+            return whole(gdt.write(build_state(feats, True), names, pmi, looks or {}, paint, title), fmt), errors
     suffix = {"stl": ".stl", "brep": ".brep", "iges": ".igs"}[fmt]
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, "out" + suffix)

@@ -23,7 +23,7 @@ const nextLetter = () => { const used = new Set(doc().entities.filter((e) => e.t
 export const sourceOf = (v) => ({ ...(v.part ? { part: v.part } : {}), ...(v.feats ? { feats: v.feats } : {}) });
 export function shownBy(d, { part, feats }) {
   if (part) return d.parts?.[part] ? payload(openPart(closeParts(outOfSpace(d)), part)) : [];
-  const L = payload(feats ? closeParts(outOfSpace(d)) : d); if (!feats) return L;
+  const L = payload(closeParts(outOfSpace(d))); if (!feats) return L;
   const ids = new Set(feats), own = L.filter((f) => ids.has(f.id)), used = new Set(own.map((f) => f.params.part).filter(Boolean));
   return L.filter((f) => ids.has(f.id) || (f.type === "part" && used.has(f.id)));
 }
@@ -43,13 +43,13 @@ async function project(views) {
 
 // ---------- drawing sheets ----------
 export const drawingsOf = (d) => layoutsOf(d).filter((l) => hasViews(d.space?.kind === "layout" && d.space.id === l.id ? d.entities : l.entities));
-export const stampOf = (d) => { const s = JSON.stringify(payload(d)); let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return `${s.length}:${h}`; };
+export const stampOf = (d, part) => { const s = JSON.stringify(shownBy(d, { part })); let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return `${s.length}:${h}`; };
 export const newName = (d) => { const used = new Set(layoutsOf(d).map((l) => l.name)); let i = 1; while (used.has(`Resim${i}`)) i++; return `Resim${i}`; };
-export const projectViews = (names, o) => { const D = viewDirs(o.front, o.turns); return project(names.map((n) => ({ id: n, ...D[n], hidden: o.hidden && n !== "iso", smooth: o.smooth }))); };
+export const projectViews = (names, o) => { const D = viewDirs(o.front, o.turns); return project(names.map((n) => ({ id: n, ...(o.part ? { part: o.part } : {}), ...D[n], hidden: o.hidden && n !== "iso", smooth: o.smooth }))); };
 // Puts a finished sheet into the drawing and opens it
 export function openDrawing(layout) {
   setState({ mode: "2d", dialog: null });
-  commit((d) => { const q = outOfSpace(d); return enter({ ...q, layouts: [...layoutsOf(q), { ...layout, model: stampOf(d) }] }, { kind: "layout", id: layout.id }); });
+  commit((d) => { const q = outOfSpace(d); return enter({ ...q, layouts: [...layoutsOf(q), { ...layout, model: stampOf(d, layout.part) }] }, { kind: "layout", id: layout.id }); });
   setState({ ribbon: "teknik", selection: [], zoomFit2d: Date.now() });
   log(`"${layout.name}" paftası hazır (ölçek ${scaleLabel(layout.sheet.scale)}). Ölçü, tolerans ve semboller Teknik Resim sekmesinde, antet için antete çift tıklayın.`, "result");
 }
@@ -62,7 +62,7 @@ register("VIEWBASE", () => {
 }, { alias: ["GORUNUS", "SOLVIEW", "FLATSHOT", "TEKNIKRESIM", "DRAWING"] });
 // The Teknik Resim tab: the last drawing of the model, or a new one
 register("DRAWINGTAB", () => {
-  const L = drawingsOf(doc());
+  const L = drawingsOf(doc()).filter((l) => l.part === doc().part);
   if (doc().space?.kind === "layout") return;
   if (L.length) goSpace({ kind: "layout", id: L[L.length - 1].id });
   else if (payload(doc()).length) setState({ dialog: "drawing" });
@@ -136,18 +136,20 @@ register("DETAILVIEW", function* () {
 
 // The mass on a sheet that shows one part follows that part
 function weighed(d, l, got) {
-  const v = l.mech && l.entities.find((e) => e.kind === "view" && got.has(e.view)), mass = v && facts(d, got.get(v.view).bodies).mass;
+  const v = (l.mech || l.part) && l.entities.find((e) => e.kind === "view" && got.has(e.view)), mass = v && facts(d, got.get(v.view).bodies).mass;
   return mass ? { ...l.sheet, ...followed(l.sheet, { mass }) } : l.sheet;
 }
 // Takes every view of the model anew, on all sheets
 async function renew() {
-  const d = outOfSpace(doc()), places = [d.entities, ...layoutsOf(d).map((l) => l.entities || [])], stamp = stampOf(doc());
+  const d = outOfSpace(doc()), places = [d.entities, ...layoutsOf(d).map((l) => l.entities || [])];
   const vs = places.flat().filter((e) => e.type === "sym" && e.kind === "view" && e.n);
   if (!vs.length) return 0;
   const got = new Map((await project(vs.map((v) => ({ id: v.view, n: v.n, x: v.x, cut: v.cut, hidden: v.hidden, smooth: !!v.smooth, ...(v.slice ? { slice: true } : {}), ...(v.whole ? { whole: v.whole } : {}), ...sourceOf(v) })))).map((v) => [v.id, v]));
+  const stamps = new Map(); // one for each part that has sheets
+  layoutsOf(d).forEach(({ part }) => stamps.has(part) || stamps.set(part, stampOf(d, part)));
   commit((now) => {
     const q = outOfSpace(now), anno = 1 / (q.sheet?.scale || 1);
-    return enter({ ...q, entities: renewViews(q.entities, got, q.layers, anno), ...(q.layouts ? { layouts: q.layouts.map((l) => (hasViews(l.entities) ? { ...l, model: stamp, sheet: weighed(now, l, got), entities: renewViews(l.entities, got, q.layers, 1) } : l)) } : {}) }, now.space);
+    return enter({ ...q, entities: renewViews(q.entities, got, q.layers, anno), ...(q.layouts ? { layouts: q.layouts.map((l) => (hasViews(l.entities) ? { ...l, model: stamps.get(l.part), sheet: weighed(now, l, got), entities: renewViews(l.entities, got, q.layers, 1) } : l)) } : {}) }, now.space);
   });
   return got.size;
 }
@@ -158,7 +160,7 @@ register("VIEWUPDATE", () => {
 // What the title block took from the model (material, mass, size) follows it
 function follow(id, tell) {
   const { doc: d, bodies, building } = getState(), l = layoutsOf(d).find((x) => x.id === id);
-  if (building || !l || l.mech || d.space?.id !== id || !hasViews(d.entities) || !bodies.some((b) => b.solid)) return;
+  if (building || !l || l.mech || l.part !== d.part || d.space?.id !== id || !hasViews(d.entities) || !bodies.some((b) => b.solid)) return;
   const patch = followed({ ...d.sheet, ...l.sheet }, facts(d, bodies));
   if (!patch) return;
   setSheet(patch);
@@ -177,6 +179,6 @@ subscribe(() => {
   setTimeout(() => {
     if (getState().doc.space?.id !== id) return;
     if (getState().ribbon !== "teknik") setState({ ribbon: "teknik" });
-    if (l.model && l.model !== stampOf(doc())) renew().then((n) => n && log("Model değişmiş, görünüşler yenilendi", "result")).catch((e) => log(`Görünüşler güncellenemedi: ${e.message}`, "err"));
+    if (l.model && l.model !== stampOf(doc(), l.part)) renew().then((n) => n && log("Model değişmiş, görünüşler yenilendi", "result")).catch((e) => log(`Görünüşler güncellenemedi: ${e.message}`, "err"));
   }, 0);
 });

@@ -112,7 +112,7 @@ def colour(s):
     return Quantity_Color(*(int(s[i:i + 2], 16) / 255 for i in (0, 2, 4)), Quantity_TOC_sRGB)
 
 
-def write(st, names, pmi, looks, paint):
+def write(st, names, pmi, looks, paint, title=None):
     """The bodies of a model with their names, colours, sizes and tolerances. → the file
 
     looks: colours by body, paint: [{ref, color}] for single faces."""
@@ -124,7 +124,7 @@ def write(st, names, pmi, looks, paint):
     top = None
     if len(st.bodies) > 1:  # several bodies go as an assembly; some programs open only the first of loose ones
         top = shapes.NewShape()
-        TDataStd_Name.Set_s(top, TCollection_ExtendedString("CADRUN_Model"))
+        TDataStd_Name.Set_s(top, TCollection_ExtendedString(title or "CADRUN_Model", True))
     for bid, b in st.bodies.items():
         if b.base:  # a placed copy: faces are pointed at where they lie, so the place goes into the shape
             src, loc, prefix = b.base
@@ -135,6 +135,8 @@ def write(st, names, pmi, looks, paint):
         bodies[bid] = b
         lab = shapes.AddShape(b.shape, False)
         name, k = names.get(bid) or names.get(bid.split("/")[0]) or bid, 2
+        if title and len(st.bodies) == 1:
+            name = title  # other programs show this name when the file is opened
         base = name
         while name in used:
             name, k = f"{base} {k}", k + 1

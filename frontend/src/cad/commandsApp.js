@@ -2,7 +2,7 @@
 import axios from "axios";
 import { register, run } from "./engine";
 import { getState, setState, subscribe, log, selectable, layerOf } from "./store";
-import { API, exportSolid, exportDXF, exportDWG, openFiles, pickFiles, pickOpen, saveDrawing, savePLT, saveProject } from "./io";
+import { API, exportSolid, exportDXF, exportDWG, openFiles, pickFiles, pickOpen, saveDrawing, savePLT, savePart, saveProject } from "./io";
 import { IMPORT_ACCEPT } from "./formats";
 import { closeDoc, save, startNew } from "./session";
 import { build } from "./link";
@@ -67,7 +67,8 @@ export async function saveAs(fmt, version) {
   if (fmt === "plt") return savePLT(doc);
   return ["dwg", "dwt", "dxf"].includes(fmt) ? saveDrawing(doc, fmt, version) : exportSolid(fmt);
 }
-register("SAVEAS", () => { saveProject(true); }, { alias: ["FARKLIKAYDET"] });
+register("SAVEAS", () => { if (getState().doc.part) savePart(true); else saveProject(true); }, { alias: ["FARKLIKAYDET"] });
+register("SAVEALL", () => { saveProject(!getState().file); }, { alias: ["MONTAJIKAYDET"] }); // the whole assembly, also while a part of it is open
 register("QSAVE", () => { save(); }, { alias: ["SAVE", "KAYDET"] });
 register("PROJECTS", () => setState({ dialog: "projects" }), { alias: ["PROJELERIM", "MYPROJECTS"] });
 register("EXPORTSTEP", () => exportSolid("step"), { alias: ["STEPOUT", "STEP", "STP"] });

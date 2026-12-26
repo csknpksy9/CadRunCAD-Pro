@@ -7,7 +7,7 @@ import { addFeature } from "./commands3d";
 import { freeName, number, pick } from "./commandsSketch";
 import { API, download } from "./io";
 import { fromFrame, payload } from "./solid";
-import { outOfSpace } from "./spaces";
+import { modelName, outOfSpace } from "./spaces";
 import { FIXES, LOADS, bodiesIn, canEnter, heldBy, freshStudy, itemName, patchItem, patchStudy, sameStamp, stampOf, studiesOf, toSolver } from "./studies";
 import { fieldsOf, firstFrame, follows, frameName, read, show, shown, valuesOfField } from "./results";
 import { reportHtml } from "./simreport";
@@ -303,7 +303,7 @@ export async function makeReport(id) {
   }
   setSim({ view: before });
   const html = reportHtml({ doc: outOfSpace(doc()), bodies: bodiesIn(doc(), getState().bodies, s), study: s, r: got.r, shots, stale: isStale(getState(), s) });
-  if (await download(html, `${doc().name} - ${s.name}.html`, "text/html")) log("Rapor kaydedildi. Tarayıcıda açıp PDF olarak yazdırabilirsiniz", "result");
+  if (await download(html, `${modelName(doc())} - ${s.name}.html`, "text/html")) log("Rapor kaydedildi. Tarayıcıda açıp PDF olarak yazdırabilirsiniz", "result");
   return html;
 }
 register("SIMREPORT", needStudy((s) => { makeReport(s.id); }), { alias: ["ANALIZRAPORU"], mode: "3d" });

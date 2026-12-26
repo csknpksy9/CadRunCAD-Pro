@@ -25,3 +25,10 @@ def test_the_temporary_folder_may_have_turkish_letters(tmp_path, monkeypatch):
     for fmt in ("step", "stl", "brep", "iges"):
         data, errors = cad_engine.export([BOX], fmt)
         assert data and not errors
+
+
+def test_the_model_is_called_by_its_own_name_in_the_file():
+    one = cad_engine.export([BOX], "step", title="GE070101060200_SWIVEL")[0].decode()
+    assert "PRODUCT('GE070101060200_SWIVEL'" in one
+    two = cad_engine.export([BOX, {**BOX, "id": "b2", "name": "Kapak", "params": {"l": 5, "w": 5, "h": 5, "x": 90}}], "step", title="Araba")[0].decode()
+    assert "PRODUCT('Araba'" in two and "PRODUCT('Kapak'" in two

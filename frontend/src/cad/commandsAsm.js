@@ -9,7 +9,7 @@ import { closePart, countParts, everyFeature, freshIds, isAssembly, isComponent,
 import { namesOf, payload, rewrite } from "./solid";
 import { renameInConfs } from "./configs";
 import { isPar, swapName, usedNames } from "./constrain";
-import { outOfSpace, pack } from "./spaces";
+import { listedIn, outOfSpace, pack } from "./spaces";
 import { MATES, ONE, inverse, kindsFor, motion, moveBy, mul, placesOf, proposal, reflection, turnBy } from "./mates";
 import { API, readSolid } from "./io";
 import { OPENS } from "./formats";
@@ -321,8 +321,9 @@ register("EXPLODEVIEW", function* () {
 // Rows for the parts list: name, count, material and mass (g) of one piece
 export function billOf(d, bodies) {
   const all = new Map(bodies.map((b) => [b.src, b]));
-  return countParts(d).map(({ id, n, cfg, flip }) => {
-    const p = d.parts[id], c = d.features.find((f) => isComponent(f) && f.params.part === id && (f.params.cfg || p.conf?.on) === (cfg || p.conf?.on)), mine = c && bodies.filter((b) => b.id.split("/")[0] === c.id), src = mine?.length ? new Map(mine.map((b) => [b.src, b])) : all, row = p.conf?.rows.find((r) => r.id === (cfg || p.conf.on));
+  const F = listedIn(d);
+  return countParts(d, F).map(({ id, n, cfg, flip }) => {
+    const p = d.parts[id], c = F.find((f) => isComponent(f) && f.params.part === id && (f.params.cfg || p.conf?.on) === (cfg || p.conf?.on)), mine = c && bodies.filter((b) => b.id.split("/")[0] === c.id), src = mine?.length ? new Map(mine.map((b) => [b.src, b])) : all, row = p.conf?.rows.find((r) => r.id === (cfg || p.conf.on));
     const own = p.features.filter((f) => src.has(f.id)), mats = [...new Set(own.map((f) => d.mats?.[f.id]).filter(Boolean))], known = own.length && own.every((f) => densityOf(d, d.mats?.[f.id]));
     return { id, name: `${row && p.conf.rows.length > 1 ? `${p.name} (${row.name})` : p.name}${flip ? " (aynalı)" : ""}`, n, material: mats.join(", "), mass: known ? own.reduce((s, f) => s + (src.get(f.id).volume * densityOf(d, d.mats[f.id])) / 1000, 0) : null };
   });

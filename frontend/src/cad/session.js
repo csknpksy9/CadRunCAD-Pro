@@ -3,7 +3,7 @@ import { getState, setState, subscribe, log, resetDoc, newDoc, runtime, newTab, 
 import { keepWork, dropWork, dropAll, dropLeft, leftWork } from "./autosave";
 import { cancel, isActive, run } from "./engine";
 import { layoutsOf, pack } from "./spaces";
-import { saveCloud, saveProject } from "./io";
+import { saveCloud, saveOpen, saveProject } from "./io";
 
 // ---------- something new ----------
 const KINDS = {
@@ -32,13 +32,14 @@ export function startNew(kind) {
 export function drawOf(tab) { switchTab(tab); setState({ dialog: null }); run("VIEWBASE"); }
 
 // ---------- saving ----------
-export async function save() {
+// whole: the document itself, also while a part of it is open
+export async function save(whole = false) {
   const { file, doc } = getState();
   if (!file && runtime.signedIn) {
     try { await saveCloud(); return true; } catch (e) { log(`Buluta kaydedilemedi: ${e.response?.data?.detail || e.message}`, "err"); return false; }
   }
   if (!file && runtime.authEnabled && !doc.cloudId) log("Dosya olarak kaydediliyor. Buluta kaydetmek için Google ile giriş yapın.");
-  return saveProject();
+  return whole ? saveProject() : saveOpen();
 }
 
 // ---------- closing ----------
@@ -52,7 +53,7 @@ async function settle(ids) {
   if (answer === "save") for (const id of open) {
     if (isActive()) cancel(true);
     switchTab(id);
-    if (!(await save()) || tabDirty(id)) { log("Kaydedilmediği için kapatılmadı", "warn"); return false; }
+    if (!(await save(true)) || tabDirty(id)) { log("Kaydedilmediği için kapatılmadı", "warn"); return false; }
   }
   return answer === "save" || answer === "drop";
 }

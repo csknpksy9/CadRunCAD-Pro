@@ -161,11 +161,11 @@ export function placeViews(boxes, sheet, third, wanted) {
 export const viewSym = (id, v, o, anno, extra = {}) => { const k = extra.k || 1; return { id: uid(), type: "sym", anno: true, kind: "view", view: id, group: id, p: o, n: v.n, x: v.x, y: v.y, q: add(o, [((v.bbox[0] + v.bbox[2]) / 2) * k, v.bbox[3] * k + 6 * anno]), ...extra }; };
 
 // A new drawing sheet from projected views: { layout, scale, fits }
-//   o: { id, name, front, turns, sheet: { paper, orient, projection, ... }, scale, hidden, smooth, centers }
+//   o: { id, name, part (the part of an assembly that it shows), front, turns, sheet: { paper, orient, projection, ... }, scale, hidden, smooth, centers }
 export function drawingSheet(o, projected, base) {
   const third = o.sheet.projection === 3, P = placeViews(Object.fromEntries(projected.map((v) => [v.id, v.bbox])), o.sheet, third, o.scale), k = P.scale;
-  const entities = projected.flatMap((v) => { const id = uid("v"), at = P.at[v.id], own = v.id === "iso" ? P.iso : k; return [...viewEntities(id, v, at, base.layers, 1, own, o.centers), { th: base.settings.dimtxt, layer: base.layers.some((l) => l.name === "Ölçü") ? "Ölçü" : "0", color: "BYLAYER", ...viewSym(id, v, at, 1, { k: own, ...(own !== k ? { label: VIEW_NAMES.iso, vs: own, of: "sheet" } : {}), role: v.id, hidden: o.hidden && v.id !== "iso", smooth: o.smooth, centers: o.centers }) }]; });
-  return { layout: { id: o.id, name: o.name, sheet: { ...o.sheet, scale: k }, entities }, scale: k, fits: P.fits };
+  const entities = projected.flatMap((v) => { const id = uid("v"), at = P.at[v.id], own = v.id === "iso" ? P.iso : k; return [...viewEntities(id, v, at, base.layers, 1, own, o.centers), { th: base.settings.dimtxt, layer: base.layers.some((l) => l.name === "Ölçü") ? "Ölçü" : "0", color: "BYLAYER", ...viewSym(id, v, at, 1, { ...(o.part ? { part: o.part } : {}), k: own, ...(own !== k ? { label: VIEW_NAMES.iso, vs: own, of: "sheet" } : {}), role: v.id, hidden: o.hidden && v.id !== "iso", smooth: o.smooth, centers: o.centers }) }]; });
+  return { layout: { id: o.id, name: o.name, ...(o.part ? { part: o.part } : {}), sheet: { ...o.sheet, scale: k }, entities }, scale: k, fits: P.fits };
 }
 
 // The objects of a sheet after its paper or scale changed: views, sizes and notes move together, letters keep their height.

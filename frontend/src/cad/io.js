@@ -3,7 +3,7 @@ import axios from "axios";
 import { toDXF } from "./dxf";
 import { exportDoc } from "./exportdoc";
 import { toDoc } from "./importdoc";
-import { layoutsOf, outOfSpace, pack, everyEnt } from "./spaces";
+import { drawnAlone, layoutsOf, modelName, outOfSpace, pack, partAlone, everyEnt, shownName } from "./spaces";
 import { sheetFrom } from "./sheet";
 import { payload } from "./solid";
 import { stepExtras } from "./stepfile";
@@ -41,6 +41,31 @@ export async function download(data, name, type = "application/octet-stream") {
   return true;
 }
 
+const plain = (n) => n.replace(/[\\/:*?"<>|]/g, "_");
+// The part or subassembly that is open goes to a file of its own, under its own name. The assembly around it stays as it is.
+const partFiles = new Map(); // tab and part → the file it was saved to in this session
+const partKey = () => { const { activeTab, doc } = getState(); return `${activeTab} ${doc.part}`; };
+export async function savePart(elsewhere = false) {
+  const { doc } = getState(), key = partKey(), name = modelName(doc), text = JSON.stringify({ app: "CADRUN", version: 1, ...partAlone(doc) }), own = partFiles.get(key);
+  let path = false;
+  if (own && !elsewhere) { const r = await window.pywebview.api.save_to(own, await toBase64(new Blob([text]))); if (r.path) path = r.path; else log(`${baseOf(own)} yerine kaydedilemedi (${r.error}). Başka bir yer seçin.`, "err"); }
+  path = path || (await download(text, `${plain(name)}.cadrun`, "application/json"));
+  if (!path) return false;
+  if (typeof path === "string") partFiles.set(key, path);
+  log(`${typeof path === "string" ? path : `${name}.cadrun`} kaydedildi (yalnız "${name}")`, "result");
+  return true;
+}
+// Ctrl+S with a part open: the assembly in its file, where it has one, and the part in its own
+export async function saveOpen() {
+  const { doc, file } = getState();
+  if (!doc.part) return saveProject();
+  if (file && !(await saveProject())) return false;
+  if (file && !partFiles.has(partKey())) { log(`"${modelName(doc)}" montajın içinde kaydedildi. Ayrı bir dosya için Farklı Kaydet'i kullanın.`); return true; }
+  if (!(await savePart())) return false;
+  if (!file) log(`"${doc.name}" montajının kendisi henüz kaydedilmedi. Tümü için: Dosya > Montajın Tümünü Kaydet.`, "warn");
+  return true;
+}
+
 // Saves the drawing as the program's own file: again in its place where it has one, or where the user says.
 export async function saveProject(elsewhere = false) {
   const { doc, file, activeTab } = getState(), text = JSON.stringify(projectData());
@@ -49,7 +74,7 @@ export async function saveProject(elsewhere = false) {
     const r = await window.pywebview.api.save_to(file, await toBase64(new Blob([text])));
     if (r.path) path = r.path; else log(`${baseOf(file)} yerine kaydedilemedi (${r.error}). Başka bir yer seçin.`, "err");
   }
-  path = path || (await download(text, `${doc.name.replace(/[\\/:*?"<>|]/g, "_")}.cadrun`, "application/json"));
+  path = path || (await download(text, `${plain(doc.name)}.cadrun`, "application/json"));
   if (!path) return false;
   const own = typeof path === "string", name = own ? baseOf(path) : `${doc.name}.cadrun`;
   saved(activeTab, doc, own ? { file: path, name: stem(name) } : {});
@@ -138,17 +163,17 @@ export async function refused(e) {
 }
 
 export async function exportSolid(fmt) {
-  const { doc, bodies } = getState();
+  const { doc, bodies } = getState(), name = modelName(doc);
   const feats = payload(doc, { mesh: true });
   if (!feats.length) return log("Dışa aktarılacak 3B gövde yok. Önce EXTRUDE/BOX vb. ile katı oluşturun.", "err");
   log(`${fmt.toUpperCase()} oluşturuluyor...`);
   try {
     const { lost, ...more } = fmt === "step" ? stepExtras(outOfSpace(doc), bodies) : {};
-    const r = await axios.post(`${API}/cad/export/${fmt}`, { features: feats, name: doc.name, ...more }, { responseType: "blob" });
+    const r = await axios.post(`${API}/cad/export/${fmt}`, { features: feats, name, ...(/^(Çizim|Parça|Montaj|Resim)\d*$/i.test(name) ? {} : { title: name }), ...more }, { responseType: "blob" });
     if (more.pmi?.length) log(`${more.pmi.length} ölçü ve tolerans da dosyaya yazıldı`, "result");
     if (lost) log(`${lost} ölçü yazılamadı: bağlı olduğu yüz artık yok ya da aynı referans harfi başka parçada da var`, "warn");
     const ext = fmt === "iges" ? "igs" : fmt;
-    if (await download(r.data, `${safe(doc.name)}.${ext}`)) log(`${safe(doc.name)}.${ext} kaydedildi (${(r.data.size / 1024).toFixed(1)} KB)`, "result");
+    if (await download(r.data, `${safe(name)}.${ext}`)) log(`${safe(name)}.${ext} kaydedildi (${(r.data.size / 1024).toFixed(1)} KB)`, "result");
   } catch (e) {
     const msg = await refused(e);
     log(`Dışa aktarma hatası: ${msg}`, "err");
@@ -188,9 +213,11 @@ export async function readDrawing(file, beside = []) {
   return { ...got, doc: everyEnt(got.doc, (e) => (e.type === "image" && sources.has((e.file || "").toLowerCase()) ? { ...e, src: sources.get(e.file.toLowerCase()) } : e)) };
 }
 
-export async function saveDrawing(doc, fmt, version) {
+export async function saveDrawing(open, fmt, version) {
+  const doc = drawnAlone(open);
   const dwg = fmt === "dwg" || fmt === "dwt";
-  let name = `${safe(doc.name)}.${fmt}`;
+  const own = safe(shownName(open));
+  let name = `${own}.${fmt}`;
   const notes = [], drawing = name;
   if (fmt === "cadrun") { if (await download(JSON.stringify({ app: "CADRUN", version: 1, ...pack(doc) }), name, "application/json")) log(`${name} kaydedildi`, "result"); return; }
   setState({ building: true });
@@ -201,7 +228,7 @@ export async function saveDrawing(doc, fmt, version) {
     if (pics.size) {
       const { zipSync } = await zipper();
       data = zipSync({ [drawing]: data, ...Object.fromEntries([...pics.values()].map((p) => [p.name, [p.bytes, { level: 0 }]])) });
-      name = `${safe(doc.name)}_${fmt}.zip`;
+      name = `${own}_${fmt}.zip`;
       notes.push(`${pics.size} resim çizimin yanında ayrı dosyadır. Alıcı ZIP'i bir klasöre açıp ${drawing} dosyasını açmalı.`);
     }
     if (!(await download(new Blob([data]), name))) return;
@@ -263,11 +290,11 @@ export function projectData() {
 
 // The drawing as bare lines in mm, for plotters
 export async function savePLT(open) {
-  const { writePLT } = await import("./plt"), { plainLines } = await import("./plot"), doc = pack(open), r = plainLines(doc);
+  const { writePLT } = await import("./plt"), { plainLines } = await import("./plot"), doc = pack(open), name = safe(shownName(open)), r = plainLines(doc);
   if (!r.lines.length) return log("Kaydedilecek çizgi yok", "err");
   const { text, pens } = writePLT(r.lines);
-  if (!(await download(text, `${safe(doc.name)}.plt`, "application/vnd.hp-hpgl"))) return;
-  log(`${safe(doc.name)}.plt kaydedildi (1:1, ${r.lines.length} çizgi, ${pens} kalem)`, "result");
+  if (!(await download(text, `${name}.plt`, "application/vnd.hp-hpgl"))) return;
+  log(`${name}.plt kaydedildi (1:1, ${r.lines.length} çizgi, ${pens} kalem)`, "result");
   if (r.texts) log(`PLT uyarısı: ${r.texts} metin aktarılmadı. Gerekiyorsa PDF kullanın.`, "warn");
 }
 

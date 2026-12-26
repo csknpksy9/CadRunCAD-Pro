@@ -61,6 +61,7 @@ class FeaturesIn(BaseModel):
         texts.put_in(self.features)
         return self
     name: Optional[str] = "model"
+    title: Optional[str] = None  # what the model is called in the file, where it has a name of its own
     pmi: List[dict] = []  # sizes and tolerances of the model, see gdt.py
     looks: dict = {}
     paint: List[dict] = []
@@ -280,7 +281,7 @@ async def cad_export(fmt: str, body: FeaturesIn):
     if fmt not in ("step", "stl", "brep", "iges", *exchange.MESHES):
         raise HTTPException(400, "Desteklenmeyen biçim")
     try:
-        data, errors = await run_in_threadpool(cad_engine.export, body.features, fmt, body.pmi, body.looks, body.paint)
+        data, errors = await run_in_threadpool(cad_engine.export, body.features, fmt, body.pmi, body.looks, body.paint, body.title)
     except ValueError as e:
         raise HTTPException(400, str(e))
     except Exception as e:
