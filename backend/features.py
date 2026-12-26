@@ -18,6 +18,7 @@ from OCP.TopoDS import TopoDS
 from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Vec
 
 import assembly
+import bending
 import drawing2d
 import folding
 import forming
@@ -31,6 +32,7 @@ import refgeo
 import shapes
 import shaping
 import sheet
+import sheetwork
 import surfaces
 from kernel import (
     STD, Body, Frame, Lost, axis_of, boolean, carry, edges_of_face, face_frame, find_edge, find_face, listed, middle,
@@ -62,10 +64,11 @@ class State:
     def __init__(self):
         self.bodies, self.frames, self.sketches, self.tools, self.gone, self.ext, self.paths = {}, {}, {}, {}, {}, {}, {}
         self.flips, self.parts, self.comps, self.mates, self.src, self.bars, self.lines, self.refs, self.errors = {}, {}, {}, {}, {}, {}, {}, {}, []
+        self.folds, self.mends, self.creases = {}, {}, {}  # of sheet metal, see bending.py and sheetwork.py
 
     def copy(self):
         s = State()
-        for k in ("bodies", "frames", "sketches", "tools", "gone", "ext", "paths", "flips", "parts", "comps", "mates", "src", "bars", "lines", "refs"):
+        for k in ("bodies", "frames", "sketches", "tools", "gone", "ext", "paths", "flips", "parts", "comps", "mates", "src", "bars", "lines", "refs", "folds", "mends", "creases"):
             setattr(s, k, dict(getattr(self, k)))
         s.errors = list(self.errors)
         return s
@@ -1193,6 +1196,8 @@ MAKERS = {
     "curvepat": make_curvepat, "pointpat": make_pointpat,
     "patch": surfaces.make_patch, "offsurf": surfaces.make_offsurf, "knit": surfaces.make_knit, "trim": surfaces.make_trim, "thicken": surfaces.make_thicken,
     "smbase": sheet.make_base, "smflange": sheet.make_flange, "smflat": sheet.make_flat, "smhem": sheet.make_hem, "smbend": folding.make_sketch_bend, "smjog": folding.make_jog, "smcorner": folding.make_corner, "smconvert": folding.make_convert, "smform": forming.make_form, "smrelief": forming.make_relief, "smloft": forming.make_loftbend,
+    "smtab": bending.make_tab, "smmiter": bending.make_miter, "smswept": bending.make_swept, "smunfold": bending.make_unfold, "smfold": bending.make_fold, "smrip": bending.make_rip, "sminsert": bending.make_insert, "smnormal": bending.make_normal_cut,
+    "smweld": sheetwork.make_weld, "smbreak": sheetwork.make_break, "smnotch": sheetwork.make_notch, "smgusset": sheetwork.make_gusset, "smtabslot": sheetwork.make_tabslot, "smvent": sheetwork.make_vent, "smcross": sheetwork.make_cross,
     "member": members.make_member, "endcap": members.make_endcap, "gusset": members.make_gusset,
     "ruled": surfaces.make_ruled, "midsurf": surfaces.make_midsurf, "replace": surfaces.make_replace, "mold": molds.make_mold, "core": molds.make_core, "subs": members.make_subs, "baseplate": members.make_baseplate, "dome": shapes.make_dome, "wrap": shapes.make_wrap, "thread": shapes.make_thread, "splitline": shapes.make_splitline, "flex": shapes.make_flex,
     "fillpat": shapes.make_fillpat, "delbody": shapes.make_delbody, "boss": shapes.make_boss, "lip": shapes.make_lip, "axis": shapes.make_axis,

@@ -65,7 +65,12 @@ export const MENUS = [
     { l: "Yüzey Uzat", c: "SURFEXTRUDE", strong: true }, { l: "Yüzey Döndür", c: "SURFREVOLVE" }, { l: "Yüzey Süpür", c: "SURFSWEEP" }, { l: "Yüzey Loft", c: "SURFLOFT" }, { l: "Sınır Yüzeyi", c: "BOUNDARYSURF" }, { l: "Düzlemsel Yüzey", c: "SURFPLANAR" }, { l: "Yama (kenarları kapat)", c: "SURFPATCH" }, { l: "Yüzey Ötele / Kopyala", c: "SURFOFFSET" }, "-",
     { l: "Yüzey Kırp", c: "SURFTRIM" }, { l: "Yüzeyleri Dik", c: "SURFKNIT" }, { l: "Yüzeyi Uzat", c: "SURFEXTEND" }, { l: "Cetvel Yüzey", c: "SURFRULED" }, { l: "Orta Yüzey", c: "MIDSURFACE" }, { l: "Kalınlaştır", c: "THICKEN" }, { l: "Yüzü Değiştir", c: "REPLACEFACE" }, "-",
     { l: "Kalıbı Böl (dişi ve erkek)", c: "MOLDSPLIT", strong: true }, { l: "Maça", c: "MOLDCORE" }, "-",
-    { l: "Sac Taban", c: "SHEETBASE", strong: true }, { l: "Katıyı Saca Çevir", c: "SHEETCONVERT" }, { l: "Kenar Bük", c: "SHEETFLANGE" }, { l: "Kıvır", c: "SHEETHEM" }, { l: "Taslaktan Bük", c: "SHEETBEND" }, { l: "Basamak", c: "SHEETJOG" }, { l: "Köşeyi Kapat", c: "SHEETCORNER" }, { l: "Köşe Boşaltma", c: "SHEETRELIEF" }, { l: "Şekillendirme (kabartma, panjur, köprü)", c: "SHEETFORM" }, { l: "Loft Büküm (iki taslak arası)", c: "SHEETLOFT" }, { l: "Açınım", c: "SHEETFLAT" },
+    { l: "Taban Flanş (sac)", c: "SHEETBASE", strong: true }, { l: "Sekme (sac ekle)", c: "SHEETTAB" }, { l: "Katıyı Saca Çevir", c: "SHEETCONVERT" }, { l: "Loft Büküm (iki taslak arası)", c: "SHEETLOFT" }, "-",
+    { l: "Kenar Flanşı", c: "SHEETFLANGE" }, { l: "Çevresel Flanş", c: "SHEETMITER" }, { l: "Süpürülmüş Flanş", c: "SHEETSWEPT" }, { l: "Kenar Kıvır", c: "SHEETHEM" }, { l: "Çizgiden Bük", c: "SHEETBEND" }, { l: "Basamak", c: "SHEETJOG" }, { l: "Çapraz Kırma", c: "SHEETCROSS" }, "-",
+    { l: "Kapalı Köşe", c: "SHEETCORNER" }, { l: "Kaynaklı Köşe", c: "SHEETWELD" }, { l: "Köşe Kır / Buda", c: "SHEETBREAK" }, { l: "Köşe Boşaltma", c: "SHEETRELIEF" }, { l: "Büküm Çentiği", c: "SHEETNOTCH" }, "-",
+    { l: "Şekil Verme (kabartma, panjur, köprü, damga)", c: "SHEETFORM" }, { l: "Sac Bayrağı", c: "SHEETGUSSET" }, { l: "Sekme ve Yuva", c: "SHEETTABSLOT" }, { l: "Menfez", c: "SHEETVENT" }, { l: "Normal Kesme (saca dik)", c: "SHEETNORMALCUT" }, "-",
+    { l: "Katları Aç", c: "SHEETUNFOLD" }, { l: "Katla", c: "SHEETFOLD" }, { l: "Ayrım Hattı", c: "SHEETRIP" }, { l: "Büküm Ekle", c: "SHEETINSERTBENDS" }, { l: "Büküm Yok", c: "SHEETNOBENDS" }, "-",
+    { l: "Açınım (düzleştir)", c: "SHEETFLAT" }, { l: "Büküm Tablolu Açınım", c: "SHEETBENDTABLE" }, { l: "K Katsayısı Bul", c: "SHEETKFACTOR" },
   ] },
   { id: "mesh", label: "Mesh", items: [
     { l: "Mesh Dosyası Aç (STL, OBJ, 3MF, PLY)", c: "IMPORT", strong: true }, { l: "Gövdeyi Mesh'e Çevir", c: "MESHMAKE" }, "-",

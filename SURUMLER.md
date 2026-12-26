@@ -10,6 +10,7 @@ Numara üç haneden oluşur, örneğin 0.17.4:
 
 | Sürüm | Tarih (2026) | Getirdiği |
 | --- | --- | --- |
+| 0.18 | 26 Aralık | Sac levha: çevresel ve süpürülmüş flanş, sekme, kaynaklı köşe, köşe kırma, büküm çentiği, bayrak, sekme ve yuva, menfez, normal kesme, katları aç ve katla, ayrım hattı, büküm ekle, çapraz kırma, büküm tablosu |
 | 0.17 | 26 Aralık | CAM'de ölçüyle takım ekleme ve takım tasarımı, 3/4/5 eksen, döner takımlı ve çok işlevli tezgahlar; C++ denemesinin silinmesi, gizlilik ve güvenlik düzenlemeleri |
 | 0.16 | 26 Aralık | Ayrı çalışma alanları: 2B Çizim, 3B ve Yüzey, Teknik Resim, Analiz, Üretim |
 | 0.15 | 24 Aralık | Büyük montajlarda hız, pah ölçüsü, çakışmayan hızlı ölçülendirme |

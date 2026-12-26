@@ -124,6 +124,30 @@ def _across(face, edge):
     return max(S) - min(S), w
 
 
+def rim_of(body, e):
+    """The thickness side at an edge of a sheet: (normal of the broad face, way out of the edge, thickness)"""
+    two = [f for f, _ in body.faces() if is_flat(f) and any(e.IsSame(q) for q in features.edges_of_face(f))]
+    if len(two) != 2:
+        raise ValueError("Sacın düz yüzünün kenarını seçin")
+    E, best = cq.Edge(e), None
+    for top, rim in (two, two[::-1]):
+        up, out = face_normal(top)[0], face_normal(rim)[0]
+        if abs(up.dot(out)) > 1e-6:
+            continue
+        try:
+            t = thickness_at(body, top)
+        except ValueError:
+            continue
+        # the rim may go on in the end of a neighbouring flange, but along this edge it is as wide as the sheet is thick
+        F, P = cq.Face(rim), [E.positionAt(k) for k in (0.02, 0.5, 0.98)]
+        there = lambda q: F.distance(cq.Vertex.makeVertex(*q.toTuple())) < 1e-6  # noqa: B023,E731
+        if all(there(q - up * (t * k)) for q in P for k in (0.5, 1)) and not there(P[1] - up * (t * 1.01)) and (best is None or t < best[2]):
+            best = (up, out, t)
+    if best is None:
+        raise ValueError("Bu kenar sacın boydan boya kalınlığında değil")
+    return best
+
+
 def make_flange(st, fid, p):
     """Bends a strip up along each chosen edge of the plate."""
     h, a = features.positive(p, "h", 20, "Boy"), features.positive(p, "angle", 90, "Açı")
@@ -176,19 +200,13 @@ def bent_edges(st, fid, p, a, r, length):
     if not refs:
         raise ValueError("Bükülecek kenar seçilmemiş")
     done, cuts = {}, {}
+    ends = [(e.startPoint(), e.endPoint()) for e in (cq.Edge(find_edge(st.bodies, ref)[1]) for ref in refs)] if p.get("pos", "out") != "out" else []
     for i, ref in enumerate(refs):
         bid, e = find_edge(st.bodies, ref)
         body, edge = st.bodies[bid], cq.Edge(e)
         if edge.geomType() != "LINE":
             raise ValueError("Yalnızca düz kenarlar bükülür")
-        two = [f for f, _ in body.faces() if is_flat(f) and any(e.IsSame(q) for q in features.edges_of_face(f))]
-        if len(two) != 2:
-            raise ValueError("Sacın düz yüzünün kenarını seçin")
-        rim, top = sorted(two, key=lambda f: _across(f, e)[0])
-        up, t = face_normal(top)[0], _across(rim, e)[0]
-        out = face_normal(rim)[0]
-        if abs(up.dot(out)) > 1e-6 or abs(thickness_at(body, top) - t) > 1e-5:
-            raise ValueError("Bu kenar sacın boydan boya kalınlığında değil")
+        up, out, t = rim_of(body, e)
         if p.get("flip"):  # down instead of up: the bend turns round the other edge of the rim
             up = up * -1
         straight = length(t, r)
@@ -198,10 +216,20 @@ def bent_edges(st, fid, p, a, r, length):
         g0, g1 = features.num(p, "g0"), features.num(p, "g1")
         if g0 < 0 or g1 < 0 or g0 + g1 >= L - 1e-6:
             raise ValueError("Kenar boşlukları kenardan uzun")
-        q0, q1 = p0 + u * g0 + near, p1 - u * g1 + near
-        for s0, s1, deep, ball in notches(p, L, g0, g1, t):
+        # where the wall stands: beyond the edge, or with its outer or inner side in line with it; then the plate gives way
+        lean = math.tan(math.radians(min(a, 90)) / 2)
+        trim = {"inside": (r + t) * lean, "outside": r * lean}.get(p.get("pos"), 0)
+        rows = notches(p if not trim or p.get("relief", "none") != "none" else {**p, "relief": "rect"}, L, g0, g1, t)
+        # beside another flange of this feature it begins where the plate now ends
+        shared = [trim if any(k != i and min((q - w).Length for w in V) < 1e-5 for k, V in enumerate(ends)) else 0 for q in (p0, p1)]
+        q0, q1 = p0 + u * max(g0, shared[0]) + near - out * trim, p1 - u * max(g1, shared[1]) + near - out * trim
+        if trim:
+            Q = [p0 + u * (0 if shared[0] else g0) + near, p1 - u * (0 if shared[1] else g1) + near]
+            box = cq.Solid.extrudeLinear(cq.Wire.makePolygon([Q[0], Q[1], Q[1] - out * trim, Q[0] - out * trim], close=True), [], up * -t)
+            cuts.setdefault(bid, []).append(Body(box.wrapped, fid=fid, tag="t"))
+        for s0, s1, deep, ball in rows:
             P = [p0 + near + u * s0, p0 + near + u * s1]
-            in_ = deep - (s1 - s0) / 2 if ball else deep
+            in_ = trim + (deep - (s1 - s0) / 2 if ball else deep)
             box = [cq.Solid.extrudeLinear(cq.Wire.makePolygon([P[0], P[1], P[1] - out * in_, P[0] - out * in_], close=True), [], up * -t)] if in_ > 1e-6 else []
             if ball:
                 box.append(cq.Solid.makeCylinder((s1 - s0) / 2, t, (P[0] + P[1]) * 0.5 - out * in_, up * -1))
@@ -330,8 +358,9 @@ def _normal_at(face, p):
     return cq.Face(face).normalAt(p)
 
 
-def unfold(body, face, k=0.44):
-    """→ (flat faces in the XY plane, thickness, bends [{p1, p2, angle, r, up}])"""
+def unfold(body, face, k=0.44, drawn=()):
+    """→ (flat faces in the XY plane, thickness, bends [{p1, p2, angle, r, up}], marks)
+    drawn: lines on flat faces that go along, [(from, to, normal, what is said of them)]; they come with the bends."""
     t, fr = start(body, face)
     if is_flat(face):
         first = Lay(face, fr.o, fr.x, fr.n.cross(fr.x), (0, 0), (1, 0), (0, 1), t, k)
@@ -380,6 +409,14 @@ def unfold(body, face, k=0.44):
                 bends.append(_bend(new, e))
             elif isinstance(new, forming.Strip):
                 bends += new.bends()
+    for a, b, n, row in drawn:
+        for lay in lays.values():
+            if is_flat(lay.face):
+                m, d = _normal_at(lay.face, lay.p), (a - lay.p).dot(_normal_at(lay.face, lay.p))
+                if abs(m.dot(n)) > 1 - 1e-6 and (abs(d) < 1e-5 or abs(d + t) < 1e-5) and cq.Face(lay.face).distance(cq.Vertex.makeVertex(*((a + b) * 0.5 - m * d).toTuple())) < 1e-4:
+                    P, Q = lay.at(a), lay.at(b)
+                    bends.append({"p1": [round(v, 6) for v in P], "p2": [round(v, 6) for v in Q], **row, "up": row["up"] == (m.dot(n) > 0), "cross": True})
+                    break
     # places where a shape is pressed in are whole sheet in the pattern; their outline is kept as marks
     marks = []
     for lay in lays.values():
@@ -445,9 +482,22 @@ def whole(faces):
     return low[0]
 
 
+def mended(st, bid):
+    """The sheet as it is bent, without what is welded or pressed on afterwards."""
+    body = st.bodies[bid]
+    for away, back in reversed(st.mends.get(bid, [])):
+        body = boolean("cut", body, away, bid)
+        if back:
+            body = boolean("add", body, back, bid)
+    return body
+
+
 def pattern(st, p):
     bid, face = find_face(st.bodies, p.get("face") or {"f": None})
-    faces, t, bends, marks = unfold(st.bodies[bid], face, features.num(p, "k", 0.44))
+    body = mended(st, bid)
+    if body is not st.bodies[bid]:
+        face = find_face({bid: body}, p["face"])[1]
+    faces, t, bends, marks = unfold(body, face, features.num(p, "k", 0.44), st.creases.get(bid, ()))
     f = whole(faces)
     if abs(f.Area() - sum(q.Area() for q in faces)) > 1e-4 * f.Area():
         raise ValueError("Açınım kendi üstüne biniyor; bu parça tek sacdan bükülemez")
