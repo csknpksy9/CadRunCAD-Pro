@@ -19,7 +19,9 @@ from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.ShapeFix import ShapeFix_Shape
 
 import catproduct
+import embedded
 import exchange
+import kernel
 import native_mend
 
 PARTS = ("sldprt", "catpart", "prt", "ipt", "par", "psm", "3dm", "x_t", "x_b", "xmt_txt", "xmt_bin", "sat", "sab")
@@ -144,9 +146,10 @@ class Reader:
             s, sound = checked(b["brep"])
             whole = whole and sound
             shapes.append((b["name"], s))
+        says = self.said.pop(key, None) or _dump(path)
         if ext_of(name) in ("prt", "catpart") and (not whole or native_mend.omitted(rep)):
             try:
-                better = _mended(self.said.pop(key, None) or _geometry(path), [cq.Shape.importBrep(io.BytesIO(b["brep"].encode())) for b in bodies], rep)
+                better = _mended((says or {}).get("geometry"), [cq.Shape.importBrep(io.BytesIO(b["brep"].encode())) for b in bodies], rep)
             except Exception:  # what the file says may not fit together; then the part stays as it was
                 logging.getLogger(__name__).exception("mending %s", ext_of(name))
                 better = None
@@ -165,7 +168,19 @@ class Reader:
             self.asm.n += 1
             feats.append({"id": f"i{self.asm.n}", "type": "imported", "name": stem(name) if len(shapes) == 1 or not n or n.startswith("cadmpeg") else n,
                           "params": {"brep": exchange.brep_text(s), "format": self.asm.fmt}, "suppressed": False})
-        self.parts[key] = self.asm.part(stem(name), feats, colors.pop() if len(colors) == 1 else None)
+        self.parts[key] = pid = self.asm.part(stem(name), feats, colors.pop() if len(colors) == 1 else None)
+        # sizes and tolerances that the file ties to faces come with the STEP; everything else that it says is read apart
+        only = next(iter(got["parts"].values())) if len(got["parts"]) == 1 else {}
+        pmi = _moved(only.get("pmi"), only["features"][0]["id"], feats[0]["id"], shapes[0][1]) if len(shapes) == 1 and only.get("pmi") else []
+        if pmi:
+            self.asm.parts[pid]["pmi"] = pmi
+        try:
+            info = embedded.native(ext_of(name), data, says, embedded.known(pmi))
+        except Exception:  # what stands beside the shape may be of any form; the shape counts
+            logging.getLogger(__name__).exception("properties of %s", ext_of(name))
+            info = {}
+        if info:
+            self.asm.parts[pid]["info"] = info
         return self.parts[key]
 
     # ---------- assembly files ----------
@@ -185,7 +200,7 @@ class Reader:
                     whole = json.load(fh)
                 model = whole.get("model") or {}
                 if ext_of(name) == "prt":  # an NX file may be a part or an assembly; reading a part's shape needs the rest of this
-                    self.said[key] = whole.get("geometry") or {}
+                    self.said[key] = whole
                 os.remove(out)
                 defs, occs = ({x["id"]: x for x in model.get(k) or []} for k in ("product_definitions", "occurrences"))
                 root = next((d for d in defs.values() if d["storage"]["kind"] == "file" and d.get("occurrences")), None)
@@ -302,15 +317,27 @@ def matrix(t):
     return [float(v) for row in t for v in row]
 
 
-def _geometry(path):
-    """The shape in cadmpeg's own format"""
+def _dump(path):
+    """All that cadmpeg reads of a file, in its own format"""
     out = path + ".cadir.json"
     if _run("dump", path, "-o", out).returncode or not os.path.exists(out):
         return None
     with open(out, encoding="utf-8") as fh:
-        geometry = json.load(fh).get("geometry")
+        whole = json.load(fh)
     os.remove(out)
-    return geometry
+    return whole
+
+
+def _moved(pmi, old, new, shape):
+    """Entries of a part under the name that its body has now, without those whose face is no longer there"""
+    names = {n for q in kernel.Body(shape, fid=new).names for n in q}
+    turn = lambda n: new + n[len(old):] if n.startswith(old + "/") else n
+    out = []
+    for e in pmi:
+        refs = [{**r, "f": turn(r["f"])} if r.get("f") else {**r, "e": sorted(map(turn, r["e"]))} for r in e["refs"]]
+        if all(n in names for r in refs for n in ([r["f"]] if r.get("f") else r["e"])):
+            out.append({**e, "refs": refs})
+    return out
 
 
 def _mended(geometry, before, rep):

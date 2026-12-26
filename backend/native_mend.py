@@ -310,7 +310,7 @@ class Model:
     def edge(self, e):
         """An edge of our own, for one that no written face has"""
         c = self.curve(e["carrier"]["curve"])
-        if c is None:
+        if c is None or not e["carrier"].get("param_range"):  # an edge may give its curve without saying how much of it
             return None
         a, b = sorted(e["carrier"]["param_range"])
         if isinstance(c, Geom_BSplineCurve):

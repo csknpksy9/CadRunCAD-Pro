@@ -5,6 +5,7 @@ import { gctx } from "./geom";
 import { drawEntity, makeView } from "./render2d";
 import { drawn, solve } from "./pmi";
 import { drawMarks } from "./marks";
+import { drawInfo } from "./partinfo";
 
 export function makeOverlay(canvas, camera, controls) {
   const v = new THREE.Vector3();
@@ -39,11 +40,12 @@ export function makeOverlay(canvas, camera, controls) {
       ctx.restore();
       out.push({ id: e.id, box: d.box });
     }
+    if (s.showPmi !== false) drawInfo(ctx, s, { at, behind, h });
     drawMarks(ctx, s, { at, behind, camera, w, h });
     return out;
   };
   const draw = () => {
-    const s = getState(), [w, h] = size(), k = window.devicePixelRatio || 1, now = [s.doc.pmi, s.doc.marks, s.doc.settings, s.bodies, s.draft3d, s.selPmi, s.showPmi, s.markup, w, h, k, gctx.look, ...camera.matrixWorldInverse.elements, camera.projectionMatrix.elements[0]];
+    const s = getState(), [w, h] = size(), k = window.devicePixelRatio || 1, now = [s.doc.pmi, s.doc.info, s.selInfo, s.doc.marks, s.doc.settings, s.bodies, s.draft3d, s.selPmi, s.showPmi, s.markup, w, h, k, gctx.look, ...camera.matrixWorldInverse.elements, camera.projectionMatrix.elements[0]];
     if (now.every((x, i) => x === was[i])) return;
     was = now;
     if (canvas.width !== Math.round(w * k) || canvas.height !== Math.round(h * k)) { canvas.width = Math.round(w * k); canvas.height = Math.round(h * k); }

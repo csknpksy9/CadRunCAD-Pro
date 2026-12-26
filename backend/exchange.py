@@ -22,11 +22,14 @@ from OCP.TCollection import TCollection_ExtendedString
 from OCP.TDataStd import TDataStd_Name
 from OCP.TDF import TDF_Label, TDF_LabelSequence
 from OCP.TDocStd import TDocStd_Document
+from OCP.TopExp import TopExp
 from OCP.TopLoc import TopLoc_Location
+from OCP.TopTools import TopTools_IndexedMapOfShape
 from OCP.TopoDS import TopoDS
 from OCP.XCAFDoc import XCAFDoc_ColorCurv, XCAFDoc_ColorGen, XCAFDoc_ColorSurf, XCAFDoc_DocumentTool, XCAFDoc_ShapeTool
 from OCP.gp import gp_Pnt, gp_Trsf
 
+import embedded
 import gdt
 from kernel import Body
 
@@ -119,7 +122,12 @@ def _read_xcaf(path, iges):
         r.SetGDTMode(True)
     if r.ReadFile(path) != IFSelect_RetDone or not r.Transfer(doc):
         raise ValueError("dosyanın yapısı çözülemedi")
-    asm, sizes = Assembly("IGES" if iges else "STEP"), [] if iges else gdt.read(doc, path)
+    asm, sizes, bodies = Assembly("IGES" if iges else "STEP"), [], {}
+    said, rest, loose, infos = {}, embedded.Info(), [], {}
+    if not iges:
+        sizes, loose = gdt.read(doc, path)
+        with open(path, "rb") as fh:
+            said, rest = embedded.step(fh.read())
     shapes, colors, seen = XCAFDoc_DocumentTool.ShapeTool_s(doc.Main()), XCAFDoc_DocumentTool.ColorTool_s(doc.Main()), {}
 
     def color(label):
@@ -150,6 +158,7 @@ def _read_xcaf(path, iges):
                     seen[key] = pid = asm.solid(_label_name(label), shape, c)
                     body = Body(shape, fid=asm.parts[pid]["features"][0]["id"])
                     more = {"pmi": gdt.attached(sizes, body) if sizes else [], "paint": gdt.painted(doc, label, body, c)}
+                    bodies[pid] = shape
                     asm.parts[pid].update({k: v for k, v in more.items() if v})
         return seen[key]
 
@@ -177,7 +186,28 @@ def _read_xcaf(path, iges):
             pid = entry(root)
             if pid:
                 comps.append(asm.component(pid, IDENTITY))
-    return asm.parts, comps
+    # what the file says beside the shapes goes to the part it names, and the rest to the only part or to the file as a whole
+    whole = embedded.Info()
+    for pid, p in asm.parts.items():
+        body = bodies.get(pid)
+        more = said.pop(p["name"], None) or embedded.Info()
+        if len(bodies) == 1 and body:
+            whole = more
+        if body and any(q[1] for q in loose):
+            has = TopTools_IndexedMapOfShape()
+            TopExp.MapShapes_s(body, has)
+            for q in [q for q in loose if any(has.Contains(s) for s in q[1])]:
+                more.see(q[0])
+                loose.remove(q)
+        infos[pid] = more
+    for q in [rest, *(said.values() if len(bodies) == 1 else [said[n] for n in {_label_name(roots.Value(i)) for i in range(1, roots.Length() + 1)} & said.keys()])]:
+        whole.take(q)
+    for q in loose:
+        whole.see(q[0])
+    for pid, more in infos.items():
+        if more.out():
+            asm.parts[pid]["info"] = more.out()
+    return asm.parts, comps, None if len(bodies) == 1 else whole.out()
 
 
 # ---------- FreeCAD ----------
@@ -307,7 +337,7 @@ def made_rigid(parts, comps):
 
 def import_assembly(data, fmt):
     """→ { parts, components, notes }, see above"""
-    fmt, notes = fmt.lower(), []
+    fmt, notes, info = fmt.lower(), [], None
     if fmt == "fcstd":
         parts, comps, notes = _read_fcstd(data)
     elif fmt in STEP or fmt in IGES:
@@ -315,7 +345,7 @@ def import_assembly(data, fmt):
             path = os.path.join(d, "in.igs" if fmt in IGES else "in.stp")
             with open(path, "wb") as fh:
                 fh.write(unpacked(data, fmt))
-            parts, comps = _read_xcaf(path, fmt in IGES)
+            parts, comps, info = _read_xcaf(path, fmt in IGES)
     elif fmt in ("brep", "brp"):
         asm = Assembly("BREP")
         comps = [asm.component(asm.solid("", cq.Shape.importBrep(io.BytesIO(data)).wrapped), IDENTITY)]
@@ -325,7 +355,7 @@ def import_assembly(data, fmt):
     if not comps:
         raise ValueError("Dosyada yüzey ya da katı yok")
     comps = made_rigid(parts, comps)
-    return {"parts": parts, "components": comps, "notes": notes}
+    return {"parts": parts, "components": comps, "notes": notes, **({"info": info} if info else {})}
 
 
 STEP, IGES = ("step", "stp", "p21", "stpz", "stepz", "gz"), ("iges", "igs")

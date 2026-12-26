@@ -166,10 +166,12 @@ export function asPart(d, data, name) {
 export function addAssembly(data, name) {
   const got = freshIds({ features: data.components, parts: data.parts }, uid), base = outOfSpace(doc()), d0 = loosePart(base) ? toAssembly(base, "Parça1") : base, parts = { ...d0.parts };
   for (const [k, p] of Object.entries(got.parts)) parts[k] = { ...p, name: fresh({ parts }, p.name) };
-  if (!d0.features.length) commit(() => ({ ...d0, parts, features: got.features }));
-  else { const id = uid("p"); parts[id] = { name: fresh({ parts }, name), features: got.features }; commit(() => ({ ...d0, parts })); place(id, besides(id)); }
+  if (!d0.features.length) commit(() => ({ ...d0, parts, features: got.features, ...(data.info ? { info: data.info } : {}) }));
+  else { const id = uid("p"); parts[id] = { name: fresh({ parts }, name), features: got.features, ...(data.info ? { info: data.info } : {}) }; commit(() => ({ ...d0, parts })); place(id, besides(id)); }
   shown({ zoomFit3d: Date.now() });
   log(`${name}: ${got.features.length} bileşen, ${usedParts(got.features, got.parts).size} parça`, "result");
+  const told = Object.values(got.parts).filter((p) => p.info).length;
+  if (told) log(`${told} parçanın dosyasında özellik ya da not var; bileşeni seçince sağdaki Parça Bilgileri listesinde görünür`, "result");
 }
 async function addPartFile(file, beside = []) {
   const ext = file.name.split(".").pop().toLowerCase(), base = file.name.replace(/\.[^.]+$/, "");
@@ -180,7 +182,7 @@ async function addPartFile(file, beside = []) {
     else {
       const got = await readSolid(file, beside);
       if (got.notes.length) log(got.notes.join(", "), "warn");
-      data = got.one ? { ...got.own, features: [{ id: got.own.features[0].id, type: "imported", name: base, params: got.one }] } : { features: got.components, parts: got.parts };
+      data = got.one ? { ...got.own, features: [{ id: got.own.features[0].id, type: "imported", name: base, params: got.one }] } : { features: got.components, parts: got.parts, ...(got.info ? { info: got.info } : {}) };
     }
     if (!data.features?.length) throw new Error("dosyada 3B model yok");
     const d = outOfSpace(doc()), start = loosePart(d) ? toAssembly(d, "Parça1") : d, r = asPart(start, data, data.name || base);

@@ -11,7 +11,7 @@ import { KINDS } from "@/cad/constrain";
 import { formOf, regular } from "@/cad/regular";
 import { dropCon, dropForm, makeRegular } from "@/cad/commandsCon";
 import { Icon } from "./Icon";
-import { MarkList, PmiList } from "./NoteLists";
+import { InfoList, MarkList, PmiList } from "./NoteLists";
 import { FeatureProps, ModelTree, PartList } from "./FeaturePanel";
 import { StudyPanel } from "./StudyPanel";
 import { NumIn, Row, inCls } from "./PanelBits";
@@ -142,6 +142,7 @@ export const RightPanel = () => {
         {mode === "3d" && !sim && !cam && studied && !f && <><H>Analiz</H><StudyPanel /></>}
         {!first && (area !== "2d" || features.length > 0) && tree}
         {parts && Object.keys(parts).length > 0 && <><H>Parçalar</H><PartList /></>}
+        {mode === "3d" && !cam && <InfoList />}
         {mode === "3d" && <PmiList />}
         {mode === "3d" && <MarkList />}
         {!["cae", "cam"].includes(area) && <><H>Katmanlar</H><LayersQuick /></>}

@@ -11,7 +11,7 @@ import re
 
 import cadquery as cq
 from OCP.APIHeaderSection import APIHeaderSection_MakeHeader
-from OCP.BRep import BRep_Builder
+from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.Interface import Interface_Static
 from OCP.Quantity import Quantity_Color, Quantity_TOC_sRGB
@@ -335,10 +335,39 @@ def limits(path):
     return [(kind(i), nominal.get(i), *tol.get(i, (None, None, None))) for i in sorted(E) if kind(i) in SIZES]
 
 
+def _name(o):
+    s = o.GetPresentationName()
+    return TCollection_ExtendedString(s.ToCString(), True).ToExtString() if s else ""
+
+
+def _seen(o, name, k=None, t=None):
+    """The drawing of an entry as it stands in the file: lines and triangles"""
+    s, l, f = o.GetPresentation(), [], []
+    if s and not s.IsNull():
+        for e in cq.Shape.cast(s).Edges():
+            try:
+                P = [e.startPoint(), e.endPoint()] if e.geomType() == "LINE" else e.positions([i / 12 for i in range(13)])
+            except Exception:
+                continue  # an edge without a curve
+            P = [_place(p.toTuple()) for p in P]
+            if l and l[-1][-1] == P[0]:
+                l[-1] += P[1:]
+            else:
+                l.append(P)
+        for q in cq.Shape.cast(s).Faces():  # letters that are filled in
+            loc = TopLoc_Location()
+            mesh = BRep_Tool.Triangulation_s(q.wrapped, loc)
+            if mesh and not q.Edges():
+                P = [_place((p.X(), p.Y(), p.Z())) for p in (mesh.Node(i).Transformed(loc.Transformation()) for i in range(1, mesh.NbNodes() + 1))]
+                f += [[P[i - 1] for i in mesh.Triangle(j).Get()] for j in range(1, mesh.NbTriangles() + 1)]
+    return {"n": name, **({"l": l} if l else {}), **({"f": f} if f else {}), **({"k": k, "t": t} if k and t else {})}
+
+
 def read(doc, path=None):
-    """What the sizes and tolerances of a file say, by the shape they sit on: [(entry, [shape], [shape])]"""
+    """What the sizes and tolerances of a file say, by the shape they sit on: [(entry, [shape], [shape])], and what it only
+    draws (notes, symbols, sizes that name no face): [({ n, l, f, k, t }, [shape])]"""
     tols = XCAFDoc_DocumentTool.DimTolTool_s(doc.Main())
-    out, L, seen, rows = [], TDF_LabelSequence(), {}, limits(path) if path else []
+    out, loose, L, seen, rows = [], [], TDF_LabelSequence(), {}, limits(path) if path else []
 
     def on(lab):
         a, b = TDF_LabelSequence(), TDF_LabelSequence()
@@ -359,6 +388,8 @@ def read(doc, path=None):
         one, two = on(L.Value(i))
         if name and (one or two) and (name not in seen or ("at" not in seen[name][0] and spots(o))):
             seen[name] = ({"k": "datum", "letter": name, **spots(o)}, one or two, [])
+        elif not (one or two):
+            loose.append((_seen(o, name, "datum", name), []))
     out += seen.values()
     L = TDF_LabelSequence()
     tols.GetDimensionLabels(L)
@@ -367,10 +398,11 @@ def read(doc, path=None):
         kind = said(XCAFDimTolObjects_DimensionType, o.GetType())
         k = "dia" if "Diameter" in kind else "rad" if "Radius" in kind else "angle" if "Angular" in kind else "dist" if kind.startswith(("Location", "Size_CurveLength", "Size_Thickness")) else None
         one, two = on(L.Value(i))
+        name = _name(o)
         if not k or not (one or two):
+            loose.append((_seen(o, name), one + two))
             continue
         e = {"k": k, "v": o.GetValue(), **spots(o)}
-        name = o.GetPresentationName().ToCString() if o.GetPresentationName() else ""
         ranged = o.IsDimWithRange()
         # the same size in the text of the file
         place, turn = "LOCATION" if kind.startswith("Location") else "SIZE", 180 / math.pi if k == "angle" else 1
@@ -401,7 +433,8 @@ def read(doc, path=None):
         o = XCAFDoc_GeomTolerance.Set_s(L.Value(i)).GetObject()
         sign = SIGNS.get(said(XCAFDimTolObjects_GeomToleranceType, o.GetType()))
         one, two = on(L.Value(i))
-        if not sign or not (one or two):
+        if not sign:
+            loose.append((_seen(o, _name(o)), one + two))
             continue
         v = f"{o.GetValue():.6f}".rstrip("0").rstrip(".").replace(".", ",")
         v = {"Diameter": "Ø", "SphericalDiameter": "SØ"}.get(said(XCAFDimTolObjects_GeomToleranceTypeValue, o.GetTypeOfValue()), "") + v
@@ -411,8 +444,12 @@ def read(doc, path=None):
         for j in range(1, D.Length() + 1):
             q = XCAFDoc_Datum.Set_s(D.Value(j)).GetObject()
             frame.setdefault(q.GetPosition(), []).append(q.GetName().ToCString() if q.GetName() else "?")
-        out.append(({"k": "gtol", "rows": [{"c": sign, "v": v, "d": ["-".join(dict.fromkeys(frame[p])) for p in sorted(frame)]}], **spots(o)}, one, two))
-    return out
+        row = {"c": sign, "v": v, "d": ["-".join(dict.fromkeys(frame[p])) for p in sorted(frame)]}
+        if one or two:
+            out.append(({"k": "gtol", "rows": [row], **spots(o)}, one, two))
+        else:
+            loose.append((_seen(o, _name(o), "gtol", " ".join([sign, v, *row["d"]])), []))
+    return out, [q for q in loose if q[0].keys() - {"n"}]
 
 
 def attached(found, body):

@@ -10,6 +10,7 @@ Numara üç haneden oluşur, örneğin 0.17.4:
 
 | Sürüm | Tarih (2026) | Getirdiği |
 | --- | --- | --- |
+| 0.20 | 26 Aralık | Parça Bilgileri: açılan CATIA, NX, SolidWorks ve STEP dosyalarına gömülü parça özellikleri, standart ve parça notları, ölçü ve toleranslar; STEP dosyasında model üzerine çizilmiş not ve semboller |
 | 0.19 | 26 Aralık | Projelerim: mengene, vinçler, tahrikler ve kaplinler için hesaptan 3B montaj, 2B çizim ve toleranslı teknik resim; 48 yeni makine elemanı hesabı |
 | 0.18 | 26 Aralık | Sac levha: çevresel ve süpürülmüş flanş, sekme, kaynaklı köşe, köşe kırma, büküm çentiği, bayrak, sekme ve yuva, menfez, normal kesme, katları aç ve katla, ayrım hattı, büküm ekle, çapraz kırma, büküm tablosu |
 | 0.17 | 26 Aralık | CAM'de ölçüyle takım ekleme ve takım tasarımı, 3/4/5 eksen, döner takımlı ve çok işlevli tezgahlar; C++ denemesinin silinmesi, gizlilik ve güvenlik düzenlemeleri |
