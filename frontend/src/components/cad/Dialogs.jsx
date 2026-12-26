@@ -1,3 +1,4 @@
+import { MANUALS, openManual } from "../../cad/manual";
 import { ExportDialog } from "@/components/cad/ExportDialog";
 import { useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
@@ -344,6 +345,18 @@ const HelpDialog = () => (
     </div>
   </DialogContent>
 );
+const ManualDialog = () => (
+  <DialogContent className={`${DLG} max-w-[420px]`} data-testid="manual-modal">
+    <DialogHeader><DialogTitle className="text-[14px] text-white">Kullanım Kılavuzu</DialogTitle><DialogDescription className="text-[11px] text-[#8C97A7]">Başlangıçtan ileri seviyeye, ekran görüntüleriyle. İnternet gerekmez, PDF olarak açılır.</DialogDescription></DialogHeader>
+    <div className="grid grid-cols-2 gap-2">
+      {MANUALS.map(([k, l, about]) => (
+        <button key={k} data-testid={`manual-${k}`} lang={k} onClick={async () => { if (await openManual(k)) setState({ dialog: null }); }} className="rounded border border-[#2D3440] bg-[#151A21] px-3 py-2.5 text-left hover:border-[#00E5FF] focus-visible:border-[#00E5FF] focus-visible:outline-none">
+          <span className="block text-[13px] text-white">{l}</span><span className="block text-[11px] text-[#8C97A7]">{about}</span>
+        </button>
+      ))}
+    </div>
+  </DialogContent>
+);
 const AboutDialog = () => (
   <DialogContent className={`${DLG} max-w-[480px]`} data-testid="about-modal">
     <DialogHeader><DialogTitle className="text-white"><Logo size={30} /></DialogTitle><DialogDescription className="text-[11px] text-[#8C97A7]" data-testid="about-version">Sürüm {process.env.REACT_APP_VERSION} · OpenCASCADE B-rep çekirdeği</DialogDescription></DialogHeader>
@@ -381,6 +394,7 @@ export const Dialogs = () => {
       {d === "gallery" && <ProjectsGallery />}
       <CamDialog d={d} />
       {d === "help" && <HelpDialog />}
+      {d === "manual" && <ManualDialog />}
       {d === "about" && <AboutDialog />}
     </Dialog>
   );

@@ -130,7 +130,7 @@ export const MENUS = [
     { l: "3B → Union", c: "UNION", m: "all" }, { l: "3B → Subtract", c: "SUBTRACT", m: "all" }, { l: "3B → Intersect", c: "INTERSECT", m: "all" }, 
     { l: "3B → Gövde Deseni", c: "PATTERN3D", m: "all" }, { l: "3B → Taşı", c: "MOVE3D", m: "all" }, { l: "3B → Döndür", c: "ROTATE3D", m: "all" }, { l: "3B → Ayna", c: "MIRROR3D", m: "all" },
   ] },
-  { id: "yardim", label: "Yardım", items: [{ l: "Komut Listesi", c: "HELP", k: "F1" }, { l: "Hakkında", c: "ABOUT" }] },
+  { id: "yardim", label: "Yardım", items: [{ l: "Kullanım Kılavuzu", c: "MANUAL" }, { l: "Komut Listesi", c: "HELP", k: "F1" }, { l: "Hakkında", c: "ABOUT" }] },
 ];
 
 export { RIBBON, toolsOf } from "./ribbon";

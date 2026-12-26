@@ -120,6 +120,7 @@ try {
   await cmd("EXPORT3MF");
   await until(async () => fs.readdirSync(out).some((f) => f.endsWith(".3mf")), "3MF file");
   check(true, "3MF saved");
+  for (const l of ["tr", "en", "de", "es"]) { const r = await page.evaluate((k) => window.pywebview.api.open_manual(k), l); check(r.path && fs.readFileSync(r.path).subarray(0, 5).toString() === "%PDF-", `user manual found (${l})`); }
   await cmd("STEP");
   const step = await until(async () => fs.readdirSync(out).find((f) => f.endsWith(".step")), "STEP file");
   check(whole(path.join(out, step)), "STEP saved");

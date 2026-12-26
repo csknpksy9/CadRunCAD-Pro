@@ -104,3 +104,15 @@ def test_an_empty_or_cut_off_file_is_not_saved(api, tmp_path, monkeypatch):
         assert got["path"] is None and got["error"]
     assert old.read_text() == "old"
     assert api.save_file(old.name, b64("whole"), 5) == {"path": str(old)} and old.read_text() == "whole"
+
+
+def test_the_manual_opens_in_every_language_and_nothing_else_does(api, monkeypatch, tmp_path):
+    web = tmp_path / "frontend" / "build" / "manual"
+    web.mkdir(parents=True)
+    for lang in ("tr", "en", "de", "es"):
+        (web / f"cadrun-{lang}.pdf").write_bytes(b"%PDF-")
+    (web / "cadrun-xx.pdf").write_bytes(b"%PDF-")
+    monkeypatch.setattr(desktop, "BUNDLE", tmp_path)
+    monkeypatch.setenv("CADRUN_TEST_SAVE_DIR", str(tmp_path))
+    assert all(Path(api.open_manual(k)["path"]).is_file() for k in ("tr", "en", "de", "es"))
+    assert api.open_manual("xx")["error"] and api.open_manual("../../x")["error"]

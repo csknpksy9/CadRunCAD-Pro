@@ -181,6 +181,24 @@ class Api:
             logging.exception("save_to")
             return {"path": None, "error": str(e)}
 
+    def open_manual(self, lang):
+        """Shows the user manual in the PDF reader of the computer."""
+        try:
+            path = BUNDLE / "frontend" / "build" / "manual" / f"cadrun-{lang}.pdf"
+            if lang not in ("tr", "en", "de", "es") or not path.is_file():
+                raise FileNotFoundError("Kılavuz dosyası bulunamadı")
+            if os.environ.get("CADRUN_TEST_SAVE_DIR"):  # automated tests have no reader to look at
+                return {"path": str(path)}
+            if sys.platform == "win32":
+                os.startfile(path)
+            else:
+                import webbrowser
+                webbrowser.open(path.as_uri())
+            return {"path": str(path)}
+        except Exception as e:
+            logging.exception("open_manual")
+            return {"error": str(e)}
+
     # ---------- closing the window ----------
     def unsaved(self, on):
         self._unsaved = bool(on)

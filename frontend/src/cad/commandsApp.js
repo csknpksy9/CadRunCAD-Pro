@@ -81,6 +81,7 @@ register("EXPORTDXF", () => exportDXF(), { alias: ["DXFOUT", "DXF", "SAVEDXF"] }
 register("NEWTAB", () => startNew("flat"), { alias: ["YENISEKME"] });
 register("LAYER", () => setState({ dialog: "layers" }), { alias: ["LA", "KATMAN"] });
 register("HELP", () => setState({ dialog: "help" }), { alias: ["?", "YARDIM"] });
+register("MANUAL", () => setState({ dialog: "manual" }), { alias: ["KILAVUZ", "USERMANUAL"] });
 register("ABOUT", () => setState({ dialog: "about" }), {});
 register("OSNAP", toggle("osnap", "Nesne Kenetleme"), { transparent: true, alias: ["OS"] });
 register("ORTHO", toggle("ortho", "Orto"), { transparent: true });

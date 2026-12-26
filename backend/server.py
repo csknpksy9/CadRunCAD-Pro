@@ -464,6 +464,8 @@ async def web_app(path: str):
         raise HTTPException(404, "Not found")
     f = (WEB_DIR / path).resolve()
     inside = f.is_relative_to(WEB_DIR.resolve())
+    if inside and f.is_file() and f.suffix == ".pdf":  # the manual: the rules of the page would keep the browser's PDF viewer out
+        return FileResponse(f, headers={"X-Content-Type-Options": "nosniff"})
     return FileResponse(f if inside and f.is_file() else WEB_DIR / "index.html", headers=web_rules())
 
 
