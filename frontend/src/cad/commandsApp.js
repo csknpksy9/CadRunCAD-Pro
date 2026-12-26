@@ -13,6 +13,7 @@ import "./commands3d";
 import "./commandsSketch";
 import { seated } from "./commandsAsm";
 import "./commandsSurf";
+import "./commandsSheet";
 import "./commandsProf";
 import "./commandsMach";
 import "./commandsProj";

@@ -253,6 +253,15 @@ def make_relief(st, fid, p):
         low, h = o - n * (t + r), 2 * r + t
         if p.get("kind", "round") == "round":
             q = cq.Solid.makeCylinder(size / 2, h, low, n)
+        elif p["kind"] == "obround":  # a slot towards the middle of the sheet
+            m = cq.Face(face).Center() - o
+            w = (m - n * m.dot(n)).normalized()
+            q = cq.Solid.makeCylinder(size / 2, h, low, n)
+            L, y = features.positive(p, "l", 2 * size, "Boy") - size, n.cross(w)
+            if L > 1e-6:
+                c = low + w * L
+                side = [low - y * (size / 2), c - y * (size / 2), c + y * (size / 2), low + y * (size / 2)]
+                q = q.fuse(cq.Solid.makeCylinder(size / 2, h, c, n), cq.Solid.extrudeLinear(cq.Face.makeFromWires(cq.Wire.makePolygon(side, close=True)), n * h)).clean()
         else:
             y = n.cross(x)
             P = [low + x * (a * size / 2) + y * (b * size / 2) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]

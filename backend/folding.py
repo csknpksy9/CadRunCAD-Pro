@@ -43,8 +43,9 @@ def pieces(body, fid):
     return out
 
 
-def folded(body, P, n, w, angle, r, t, k, fid):
-    """Bends what lies on the side w of a line through P, on the flat side with normal n, towards n (or away from it)."""
+def folded(body, P, n, w, angle, r, t, k, fid, span=None):
+    """Bends what lies on the side w of a line through P, on the flat side with normal n, towards n (or away from it).
+    span: only these stretches of the line, [(from, to)] measured from P."""
     if angle < 0:
         P, n, angle = P - n * t, n * -1, -angle
     a = math.radians(angle)
@@ -55,12 +56,12 @@ def folded(body, P, n, w, angle, r, t, k, fid):
     far = 4 * body.cq().BoundingBox().DiagonalLength + 100
     mid = body.cq().BoundingBox().center
     x0 = (mid - start).dot(d)
-    band = cq.Face.makeFromWires(cq.Wire.makePolygon([plane.at(x, y) for x, y in ((x0 - far, 0), (x0 + far, 0), (x0 + far, wide), (x0 - far, wide))], close=True))
+    band = [cq.Face.makeFromWires(cq.Wire.makePolygon([plane.at(x, y) for x, y in ((lo, 0), (hi, 0), (hi, wide), (lo, wide))], close=True)) for lo, hi in span or [(x0 - far, x0 + far)]]
     S = []
     for f, _ in body.faces():
         q = face_normal(f) if is_flat(f) else None
         if q and q[0].dot(n) > 1 - 1e-9 and abs((q[1] - P).dot(n)) < 1e-6:
-            S += [g for g in cq.Face(f).intersect(band).Faces() if g.Area() > 1e-9]
+            S += [g for b in band for g in cq.Face(f).intersect(b).Faces() if g.Area() > 1e-9]
     if not S:
         raise ValueError("Büküm çizgisi sacın düz yüzünden geçmiyor")
     slabs = [Body(cq.Shape.cast(BRepPrimAPI_MakePrism(g.wrapped, gp_Vec(*(n * -t).toTuple())).Shape()).wrapped, fid=fid) for g in S]
@@ -241,22 +242,27 @@ def make_corner(st, fid, p):
         d = max(D) if whole else min(D) - gap
         if d <= 1e-6:
             raise ValueError("Kenarlar zaten birbirine değiyor")
-        # only the straight part of the flange, not the bend below it
-        own = wall_of(body, face)
-        up = n.cross(own[0][0]).normalized()
-        V = [[v.Center().dot(up) for v in cq.Face(q[2]).Vertices()] for q in own]
-        lo, hi = max(min(q) for q in V), min(max(q) for q in V)
-        c, far = cq.Face(face).Center(), 1e3 + body.cq().BoundingBox().DiagonalLength
-        c = c - up * c.dot(up)
-        side = own[0][0] * far
-        end = cq.Face(face).intersect(cq.Face.makeFromWires(cq.Wire.makePolygon([c + up * lo - side, c + up * hi - side, c + up * hi + side, c + up * lo + side], close=True)))
-        if not end.Faces():
-            raise ValueError("Bükülmüş kenarın dar uç yüzünü seçin")
-        b = BRepPrimAPI_MakePrism(end.Faces()[0].wrapped, gp_Vec(*(n * d).toTuple()))
-        tools.append(carry(b, [], solid(b.Shape()), f"{fid}/{len(tools)}", []))
+        tools.append(stretched(body, face, d, f"{fid}/{len(tools)}"))
     out = boolean("add", body, tools, fid)
     st.bodies[bid] = out
     st.gone[fid] = bid
+
+
+def stretched(body, face, d, key):
+    """What makes a bent wall longer by d at one of its narrow ends: only its straight part, not the bend below it."""
+    n = face_normal(face)[0]
+    own = wall_of(body, face)
+    up = n.cross(own[0][0]).normalized()
+    V = [[v.Center().dot(up) for v in cq.Face(q[2]).Vertices()] for q in own]
+    lo, hi = max(min(q) for q in V), min(max(q) for q in V)
+    c, far = cq.Face(face).Center(), 1e3 + body.cq().BoundingBox().DiagonalLength
+    c = c - up * c.dot(up)
+    side = own[0][0] * far
+    end = cq.Face(face).intersect(cq.Face.makeFromWires(cq.Wire.makePolygon([c + up * lo - side, c + up * hi - side, c + up * hi + side, c + up * lo + side], close=True)))
+    if not end.Faces():
+        raise ValueError("Bükülmüş kenarın dar uç yüzünü seçin")
+    b = BRepPrimAPI_MakePrism(end.Faces()[0].wrapped, gp_Vec(*(n * d).toTuple()))
+    return carry(b, [], solid(b.Shape()), key, [])
 
 
 # ---------- a solid made into a sheet ----------
@@ -274,10 +280,15 @@ def make_convert(st, fid, p):
         if b != bid or cq.Edge(e).geomType() != "LINE":
             raise ValueError("Büküm olacak kenarlar aynı gövdenin düz kenarları olmalı")
         folds.append(e)
-    faces = [f for f, _ in body.faces()]
     if not is_flat(first):
         raise ValueError("Yerinde kalacak yüz düz olmalı")
-    side = 1 if p.get("out") else -1  # where the metal goes, seen from the faces
+    converted(st, fid, bid, first, folds, t, r, gap, 1 if p.get("out") else -1)
+
+
+def converted(st, fid, bid, first, folds, t, r, gap, side):
+    """side: where the metal goes, seen from the faces."""
+    body = st.bodies[bid]
+    faces = [f for f, _ in body.faces()]
     used, queue, joints = [first], [first], []
     left = list(folds)
     while queue:

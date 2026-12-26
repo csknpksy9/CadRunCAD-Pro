@@ -124,7 +124,7 @@ register("MOLDCORE", function* () {
 }, { alias: ["MACA", "SIDECORE"], mode: "3d" });
 
 // ---------- sheet metal ----------
-const lastBase = () => [...doc().features].reverse().find((f) => f.type === "smbase")?.params;
+export const lastBase = () => [...doc().features].reverse().find((f) => f.type === "smbase")?.params;
 register("SHEETBASE", function* () {
   const s = yield* chooseSketch("Sacın taslağını seçin: kapalı şekil düz sac, açık çizgi bükümlü sac olur");
   if (!s) return;
@@ -218,7 +218,7 @@ register("SHEETRELIEF", function* () {
   const f = yield* pick("Bükümlerin çevrelediği düz yüzü seçin; bütün köşeleri boşaltılır", ["face"]);
   if (!f) return;
   if (!f.flat) return log("Sacın düz yüzünü seçin", "err");
-  const kind = yield* choose("Boşaltmanın biçimi", [["Y", "Yuvarlak", "round"], ["K", "Kare", "square"]]), d = kind && (yield* number("Çap veya kenar", 4));
+  const kind = yield* choose("Boşaltmanın biçimi", [["Y", "Yuvarlak", "round"], ["K", "Kare", "square"], ["U", "Uzun yuvarlak (merkeze doğru)", "obround"]]), d = kind && (yield* number("Çap veya kenar", 4));
   if (d > 0) addFeature("smrelief", { face: f.ref, kind, d }, freeName("KöşeBoşaltma"));
 }, { alias: ["KOSEBOSALT", "CORNERRELIEF"], mode: "3d" });
 register("SHEETLOFT", function* () {
@@ -232,18 +232,32 @@ register("SHEETLOFT", function* () {
   if (closed && !(gap > 0)) return;
   addFeature("smloft", { sketches: ids, t, ...(closed ? { gap } : {}), op: "new", flip: 0 }, freeName("LoftBüküm"));
 }, { alias: ["LOFTBUKUM", "LOFTEDBEND"], mode: "3d" });
-const last = { k: 0.44 };
+export const last = { k: 0.44 };
+// Pieces of one bend, as a hole in it leaves them, count as one
+function bendNo(rows, b) {
+  const [ux, uy] = sub(b.p2, b.p1), L = Math.hypot(ux, uy), off = (p, r) => Math.abs((r.p2[0] - r.p1[0]) * (p[1] - r.p1[1]) - (r.p2[1] - r.p1[1]) * (p[0] - r.p1[0])) / Math.hypot(...sub(r.p2, r.p1));
+  const i = rows.findIndex((r) => r.up === b.up && Math.abs(r.angle - b.angle) < 0.01 && Math.abs(r.r - b.r) < 1e-3 && off(b.p1, r) < 0.01 && off(b.p2, r) < 0.01);
+  if (i < 0) return rows.push({ ...b, l: L });
+  rows[i].l += L;
+  return i + 1;
+}
 // Puts the flat pattern into the 2D drawing: the outline on layer 0, bend lines on a layer of their own
-export async function drawFlat(params, features) {
+// table: a list of the bends under it, numbered as in the drawing
+export async function drawFlat(params, features, table = false) {
   const { data: q } = await axios.post(`${API}/cad/flat`, { features, params });
   const L = "Büküm", M = "Şekillendirme", o = [0, 0], all = [...q.curves].flatMap((c) => (c.t === "line" ? [c.p1, c.p2] : c.t === "poly" ? c.pts : [sub(c.c, [c.r, c.r]), add(c.c, [c.r, c.r])])), right = Math.max(0, ...(doc().model || doc().entities).flatMap((e) => (e.p1 && e.p2 ? [e.p1[0], e.p2[0]] : e.pts ? e.pts.map((p) => p[0]) : e.c ? [e.c[0] + (e.r || e.rx || 0)] : [])));
   o[0] = (right ? right + 20 * gctx.anno : 0) - Math.min(...all.map((p) => p[0])); o[1] = -Math.min(...all.map((p) => p[1]));
   const at = (p) => add(p, o), move = (c) => ({ ...c, ...(c.p1 ? { p1: at(c.p1), p2: at(c.p2) } : {}), ...(c.c ? { c: at(c.c) } : {}), ...(c.pts ? { pts: c.pts.map(at) } : {}) }), g = uid("g");
   const out = q.curves.map((c) => extEntity(move(c), { id: uid(), layer: "0", color: "BYLAYER", group: g }));
+  const rows = [];
   for (const b of q.bends) {
     const p1 = at(b.p1), p2 = at(b.p2), a = Math.atan2(p2[1] - p1[1], p2[0] - p1[0]), rot = a > Math.PI / 2 + 1e-6 ? a - Math.PI : a <= -Math.PI / 2 + 1e-6 ? a + Math.PI : a, h = doc().settings.dimtxt;
     out.push({ id: uid(), type: "line", layer: L, color: "BYLAYER", group: g, p1, p2 });
-    out.push({ id: uid(), type: "text", anno: true, layer: L, color: "BYLAYER", group: g, h: h * 0.8, rot, align: "center", p: add([(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2], [-Math.sin(rot) * h * 0.4 * gctx.anno, Math.cos(rot) * h * 0.4 * gctx.anno]), text: `${b.up ? "YUKARI" : "AŞAĞI"} ${fmt(b.angle, 1)}° R${fmt(b.r, 2)}` });
+    out.push({ id: uid(), type: "text", anno: true, layer: L, color: "BYLAYER", group: g, h: h * 0.8, rot, align: "center", p: add([(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2], [-Math.sin(rot) * h * 0.4 * gctx.anno, Math.cos(rot) * h * 0.4 * gctx.anno]), text: `${table ? `${bendNo(rows, b)}: ` : ""}${b.up ? "YUKARI" : "AŞAĞI"} ${fmt(b.angle, 1)}° R${fmt(b.r, 2)}` });
+  }
+  if (table && rows.length) {
+    const h = doc().settings.textH, cells = [["No", "Yön", "Açı", "İç yarıçap", "Boy (mm)"], ...rows.map((b, i) => [String(i + 1), `${b.up ? "Yukarı" : "Aşağı"}${b.cross ? " (çapraz kırma)" : ""}`, `${fmt(b.angle, 1)}°`, fmt(b.r, 2), fmt(b.l, 1)])];
+    out.push({ id: uid(), type: "table", anno: true, p: [Math.min(...all.map((p) => p[0])) + o[0], -12 * gctx.anno], rows: cells.length, cols: 5, cw: 24, cws: [12, 48, 18, 26, 24], rh: h * 2.8, h, cells, layer: "0", color: "BYLAYER" });
   }
   out.push(...(q.forms || []).map((c) => extEntity(move(c), { id: uid(), layer: M, color: "BYLAYER", group: g })));
   if (q.forms?.length && !doc().layers.some((l) => l.name === M)) commit((d) => ({ ...d, layers: [...d.layers, { name: M, color: "#5ac8fa", ltype: "Dashed", on: true, locked: false, lw: 0.25 }] }));
