@@ -216,7 +216,7 @@ const DRIVE = {
 function coupling(name, o, fasten, pins) {
   const q = set(name), { d, z, t, D } = o, dh = o.dh || roundUp(1.7 * d, 5), L = Math.max(o.L, t + 10), gap = o.gap || 0;
   const half = (key, i) => { const hole = pins && i ? pins.bush + 0.5 : o.fitted ? o.bolt.d : pins ? o.dp : { 8: 9, 10: 11, 12: 13.5, 16: 17.5, 20: 22, 24: 26, 30: 33 }[o.bolt.d] || o.bolt.d + 2;
-    return discPart({ key, name: `${name.split(" ")[0]} yarısı ${i + 1}`, mat: "Çelik", text: "C45", keyed: true, bore: [{ L, d, fit: "H7" }], S: i ? [{ L: t, d: D, fit: "h8" }, { L: L - t, d: dh }] : [{ L: L - t, d: dh }, { L: t, d: D, fit: "h8" }], holes: { n: z, pcd: o.Db, d: hole, fit: pins ? (i ? undefined : "H7") : o.fitted ? "H7" : undefined } }); };
+    return discPart({ key, name: `Kaplin yarısı ${i + 1}`, mat: "Çelik", text: "C45", keyed: true, bore: [{ L, d, fit: "H7" }], S: i ? [{ L: t, d: D, fit: "h8" }, { L: L - t, d: dh }] : [{ L: L - t, d: dh }, { L: t, d: D, fit: "h8" }], holes: { n: z, pcd: o.Db, d: hole, fit: pins ? (i ? undefined : "H7") : o.fitted ? "H7" : undefined } }); };
   q.add(half("h1", 0), place([-L, 0, 0])); q.add(half("h2", 1), place([gap, 0, 0]));
   fasten(q, (x) => Array.from({ length: z }, (_, i) => { const [y, w] = at2(o.Db / 2, Math.PI / 2 + (i * 2 * Math.PI) / z); return place([x, y, w]); }));
   q.asm = asmSpec(q, { whole: ["bolt", "pin"], dims: [{ v: "front", k: "h", a: [-L, -dh / 2], b: [gap + L, -dh / 2], side: -1 }, { v: "front", k: "v", a: [0, -D / 2], b: [0, D / 2], side: -1, pre: "Ø" }], fits: [{ v: "front", a: [gap + L, -d / 2], b: [gap + L, d / 2], text: `Ø${d} H7` }] });
