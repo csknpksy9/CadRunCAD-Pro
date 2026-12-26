@@ -6,7 +6,8 @@
 //   { kind: "sketch", id }       the sketch of a 3D feature, on its own plane
 import { sheetGeom, placement, fitScale, sheetFrom } from "./sheet";
 import { uid } from "./geom";
-import { closeParts, mapFeatures } from "./parts";
+import { closeParts, isComponent, mapFeatures, openPart, swap, usedParts } from "./parts";
+import { valuesOf } from "./constrain";
 
 export const FIRST = { id: "L1", name: "Layout1" };
 export const layoutsOf = (doc) => (doc.layouts?.length ? doc.layouts : [FIRST]);
@@ -47,6 +48,33 @@ export function autoViewport(doc, sheet, old = {}) {
   return { id: uid(), layer: "0", color: "BYLAYER", ...old, type: "viewport", auto: true, p: [a.x + a.w / 2, H - a.y - a.h / 2], w: a.w + 2 * g, h: a.h + 2 * g, vc: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], scale: sheet.scale };
 }
 export const layoutEnts = (doc, l, sheet = layoutSheet(doc, l)) => (doc.space?.kind === "layout" && doc.space.id === l.id ? doc.entities : l.entities || [autoViewport(doc, sheet)]).map((e) => (e.auto && e.type === "viewport" ? autoViewport(doc, sheet, e) : e));
+
+// ---------- a part of an assembly by itself ----------
+// The name of the model that is open: of the part or subassembly that was entered, or of the document
+export const modelName = (doc) => doc.parts?.[doc.part]?.name || doc.name || "";
+// The name of what is on the screen: a sheet that shows one part goes by the name of that part
+export const shownName = (doc) => { const l = activeLayout(doc); return (l ? doc.parts?.[l.part]?.name : modelName(doc)) || doc.name || ""; };
+// The features a parts list counts: of the subassembly that is open or on the sheet, or of the whole
+export const listedIn = (doc) => { const l = activeLayout(doc), id = l ? l.part : doc.part, q = closeParts(outOfSpace(doc)), F = q.parts?.[id]?.features; return F?.some(isComponent) ? F : q.features; };
+// The drawing to write to a file: from a sheet of one part, or with that part open, only the sheets of that part
+export const drawnAlone = (doc) => { const l = activeLayout(doc), id = l ? l.part : doc.part, q = pack(doc), L = id && layoutsOf(q).filter((x) => x.part === id); return L?.length ? { ...q, layouts: L } : q; };
+const loose = ({ part, ...e }, id) => (part && part !== id ? { ...e, part } : e);
+// The open part as a document of its own, with the parts it is made of, its drawings and its analyses
+export function partAlone(doc) {
+  const id = doc.part, whole = pack(doc), d = openPart(whole, id), used = usedParts(d.features, d.parts), lists = [d.features, ...[...used].map((k) => d.parts[k].features)], ids = new Set(lists.flat().flatMap((f) => [f.id, ...(f.params.ents || []).map((e) => e.id)]));
+  const { up, part, parts, rollback, cloudId, sid, mech, sensors, cost, conf, cam, startAs, sheet = {}, ...rest } = d, { title, number, from, material, mass, dims, volume, surface, ...page } = sheet;
+  const out = {
+    ...swap(rest, d), name: modelName(d), startAs: d.features.some(isComponent) ? "asm" : "part", cloudId: null, sheet: page,
+    ...(used.size ? { parts: Object.fromEntries([...used].map((k) => [k, parts[k]])) } : {}), ...(parts[id].conf ? { conf: parts[id].conf } : {}),
+    cons: (d.cons || []).filter((c) => c.a.every((r) => ids.has(r[0]))), mats: Object.fromEntries(Object.entries(d.mats || {}).filter(([k]) => ids.has(k.split(/\W/)[0]))),
+    layouts: (d.layouts || []).filter((l) => l.part === id).map(({ part: p, model, ...l }) => ({ ...l, entities: (l.entities || []).map((e) => (e.type === "sym" ? loose(e, id) : e)) })), studies: (d.studies || []).filter((s) => s.part === id).map((s) => loose(s, id)),
+  };
+  if (!out.layouts.length) delete out.layouts;
+  // the 2D drawing belongs to the assembly; it comes along only where the part takes shapes or sizes from it
+  const bare = { ...out, entities: [], blocks: {} }, was = valuesOf({ ...out, entities: whole.entities }), now = valuesOf(bare), gone = Object.keys(was).filter((n) => now[n] === undefined), drawn = new Set(whole.entities.map((e) => e.id));
+  const said = gone.length ? JSON.stringify([lists, out.params]).toLowerCase() : "", needed = lists.flat().some((f) => f.params.link && f.params.src?.some((x) => drawn.has(x))) || gone.some((n) => said.includes(n.toLowerCase()));
+  return needed ? out : { ...bare, blocks: out.layouts ? out.blocks : {} };
+}
 
 export function enter(doc, space) {
   const d = outOfSpace(doc);

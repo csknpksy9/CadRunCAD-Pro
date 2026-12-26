@@ -14,7 +14,7 @@ import { Icon } from "@/components/cad/Icon";
 import { SaveAsk } from "@/components/cad/SaveAsk";
 import { SketchBar } from "@/components/cad/SketchBar";
 import { useStore, getState, setState, setSheet, runtime, goSpace, log, switchTab, tabDirty, untouched } from "@/cad/store";
-import { activeLayout, activeVp, layoutsOf, layoutSheet, patchVp } from "@/cad/spaces";
+import { activeLayout, activeVp, layoutsOf, layoutSheet, modelName, patchVp } from "@/cad/spaces";
 import { begin, closeDoc } from "@/cad/session";
 import { dropCon } from "@/cad/commandsCon";
 import { PALETTE_MODIFY } from "@/cad/menus";
@@ -36,7 +36,7 @@ const HeaderRight = () => (
 );
 
 const DocTitle = () => {
-  const name = useStore((s) => s.doc.name);
+  const name = useStore((s) => (s.doc.part ? `${modelName(s.doc)} ‹ ${s.doc.name}` : s.doc.name)); // an open part before its assembly
   const dirty = useStore((s) => s.dirty);
   const cloud = useStore((s) => s.doc.cloudId);
   return <span className="font-mono text-[11px] text-[#8C97A7]" data-testid="doc-title">{name}{dirty ? "*" : ""}{cloud ? " ☁" : ""}</span>;

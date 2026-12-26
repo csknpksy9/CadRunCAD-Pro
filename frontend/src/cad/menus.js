@@ -2,7 +2,7 @@
 export const MENUS = [
   { id: "dosya", label: "Dosya", items: [
     { l: "Yeni...", c: "NEW", k: "Ctrl+N" }, { l: "Aç...", c: "OPEN", k: "Ctrl+O" }, { l: "Projelerim (Bulut)", c: "PROJECTS" }, "-",
-    { l: "Yeni Sekmede 2B Çizim", c: "NEWTAB" }, { l: "Kapat", c: "CLOSE" }, { l: "Kaydet", c: "QSAVE", k: "Ctrl+S" }, { l: "Farklı Kaydet (.cadrun)", c: "SAVEAS" }, { l: "Çizimi Yeniden Adlandır", c: "RENAME" }, "-",
+    { l: "Yeni Sekmede 2B Çizim", c: "NEWTAB" }, { l: "Kapat", c: "CLOSE" }, { l: "Kaydet", c: "QSAVE", k: "Ctrl+S" }, { l: "Farklı Kaydet (.cadrun)", c: "SAVEAS" }, { l: "Montajın Tümünü Kaydet", c: "SAVEALL" }, { l: "Çizimi Yeniden Adlandır", c: "RENAME" }, "-",
     { l: "Farklı Biçimde Kaydet...", c: "EXPORT", strong: true }, { l: "Dışa Aktar → STEP (.stp)", c: "EXPORTSTEP", strong: true }, { l: "Farklı Kaydet → DWG (AutoCAD 2010)", c: "EXPORTDWG", strong: true }, { l: "Farklı Kaydet → DXF", c: "EXPORTDXF" }, { l: "Dışa Aktar → STL", c: "EXPORTSTL" }, { l: "Dışa Aktar → IGES", c: "EXPORTIGES" }, { l: "Dışa Aktar → SVG", c: "EXPORTSVG" }, "-", { l: "Sayfa Yapısı, Antet ve Çizdir...", c: "PLOT", k: "Ctrl+P" }, { l: "Tüm Paftaları Tek PDF Yap", c: "PUBLISH" }, { l: "Pafta Seti Yöneticisi...", c: "SHEETSET" }, "-",
     { l: "İçe Aktar (DWG, DXF, PDF, PLT, SVG, STEP, FreeCAD, STL...)", c: "IMPORT" },
   ] },

@@ -52,10 +52,10 @@ export function usedParts(features, parts, seen = new Set()) {
 export const wouldLoop = (doc, id) => { const open = []; for (let u = doc; u?.part; u = u.up) open.push(u.part); return open.includes(id) || [...usedParts(doc.parts[id].features, doc.parts)].some((x) => open.includes(x)); };
 
 // How often each part is in the assembly, counting what is inside assemblies: [{ id, n, cfg? }] of parts that are no assembly themselves
-export function countParts(doc) {
+export function countParts(doc, features) {
   const d = closeParts(doc), n = new Map();
   const walk = (features, turned = false) => { for (const f of features) { const flip = turned !== (!!f.params.m && mirrored(f.params.m)), p = isComponent(f) && !f.suppressed && d.parts[f.params.part]; if (!p) continue; if (p.features.some(isComponent)) walk(p.features, flip); else { const k = `${f.params.part}@${f.params.cfg && f.params.cfg !== p.conf?.on ? f.params.cfg : ""}@${flip ? 1 : ""}`; n.set(k, (n.get(k) || 0) + 1); } } };
-  walk(d.features);
+  walk(features || d.features);
   return [...n].map(([k, count]) => { const [id, cfg, flip] = k.split("@"); return { id, n: count, ...(cfg ? { cfg } : {}), ...(flip ? { flip: true } : {}) }; });
 }
 const TINT = ["#9aa9bd", "#c9a46a", "#7fb0a0", "#b08cb8", "#8aa7d8", "#c98a7a", "#a3b56f", "#8f9aa8"];

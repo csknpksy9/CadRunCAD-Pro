@@ -5,7 +5,7 @@ import { commit, getState, useStore } from "@/cad/store";
 import { PAPERS, SCALES, scaleLabel } from "@/cad/sheet";
 import { VIEW_NAMES, drawingSheet, offSheet } from "@/cad/views";
 import { newName, openDrawing, projectViews } from "@/cad/commandsView";
-import { layoutSheet, layoutsOf, pack } from "@/cad/spaces";
+import { layoutSheet, layoutsOf, modelName, pack } from "@/cad/spaces";
 import { materialNames } from "@/cad/materials";
 import { facts, followed, given } from "@/cad/modeldata";
 import { fieldsOf, keepTemplate, template } from "@/cad/titleblock";
@@ -26,9 +26,10 @@ const Tick = ({ id, on, set, children }) => <label className="flex items-center 
 
 export const DrawingDialog = () => {
   const doc = useStore((s) => s.doc), bodies = useStore((s) => s.bodies), [editing, setEditing] = useState(false), cv = useRef(null);
-  const [o, setO] = useState(() => ({ id: uid("L"), name: newName(doc), front: "front", turns: 0, scale: null, hidden: true, smooth: true, centers: true }));
+  const [o, setO] = useState(() => ({ id: uid("L"), name: doc.part && !layoutsOf(doc).some((l) => l.name === modelName(doc)) ? modelName(doc) : newName(doc), part: doc.part, front: "front", turns: 0, scale: null, hidden: true, smooth: true, centers: true }));
   const [sheet, setSheet] = useState(() => {
-    const { scale, sheetNo, ...own } = doc.sheet || {}, mine = template(), now = facts(doc, getState().bodies), part = doc.name && !/^(Çizim|cizim|Parça|Montaj|Resim)\d*$/i.test(doc.name) ? doc.name : nameFrom(doc);
+    // what the title block of the assembly says of itself does not go for a part of it
+    const { scale, sheetNo, ...all } = doc.sheet || {}, { title, number, subtitle, ref, ...page } = all, own = doc.part ? page : all, name = modelName(doc), mine = template(), now = facts(doc, getState().bodies), part = name && (doc.part || !/^(Çizim|cizim|Parça|Montaj|Resim)\d*$/i.test(name)) ? name : nameFrom(doc);
     return { paper: "A3", orient: "landscape", projection: 1, mono: true, frame: true, docType: "Teknik resim", lang: "tr", rev: "A", tol: "ISO 2768-m", ...mine, ...now, ...Object.fromEntries(Object.entries(own).filter(([k, v]) => v !== "" && v != null && v !== own.from?.[k])), from: now, title: own.title || part, sheetNo: "1/1", date: today() };
   });
   const [views, setViews] = useState(() => ["front", "top", sheet.projection === 3 ? "right" : "left", "iso"]);
@@ -40,13 +41,13 @@ export const DrawingDialog = () => {
     const mats = given(doc, bodies, material), now = mats && facts({ ...doc, mats }, bodies);
     return now ? { ...x, ...followed({ ...x, material: x.from?.material ?? "" }, now), material } : { ...x, material };
   });
-  const put = (p) => setO((x) => ({ ...x, ...p })), upd = (p) => setSheet((x) => ({ ...x, ...p })), { front, turns, hidden, smooth } = o, list = views.join();
+  const put = (p) => setO((x) => ({ ...x, ...p })), upd = (p) => setSheet((x) => ({ ...x, ...p })), { part, front, turns, hidden, smooth } = o, list = views.join();
   useEffect(() => {
     let live = true;
     setGot(null); setError(null);
-    projectViews(list.split(","), { front, turns, hidden, smooth }).then((v) => live && setGot(v)).catch((e) => live && setError(e.message));
+    projectViews(list.split(","), { part, front, turns, hidden, smooth }).then((v) => live && setGot(v)).catch((e) => live && setError(e.message));
     return () => { live = false; };
-  }, [list, front, turns, hidden, smooth]);
+  }, [list, part, front, turns, hidden, smooth]);
   const made = useMemo(() => { if (!got) return null; const base = pack(doc), r = drawingSheet({ ...o, sheet }, got, base), d = { ...base, layouts: [r.layout] }; return { ...r, doc: d, tight: !r.fits && offSheet(r.layout.entities, layoutSheet(d, r.layout)) }; }, [doc, got, o, sheet]);
   useEffect(() => {
     let live = true;

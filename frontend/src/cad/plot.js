@@ -7,7 +7,7 @@ import { download } from "./io";
 import { explodeEnt } from "./modify";
 import { isAnno } from "./symbols";
 import { sheetGeom, placement, drawSheetFurniture, scaleLabel, visibleEnts as visible } from "./sheet";
-import { layoutsOf, layoutEnts, layoutSheet, activeLayout, pack } from "./spaces";
+import { layoutsOf, layoutEnts, layoutSheet, activeLayout, pack, shownName } from "./spaces";
 import { PdfContext } from "./pdfctx";
 import { FONT, CAP } from "./font";
 import { loaded } from "./pictures";
@@ -83,7 +83,7 @@ export async function plotPages(pages, name) {
 
 export async function plot(format = "PDF", all = false) {
   const { doc } = getState(), sheet = layoutSheet(doc), { W, H } = sheetGeom(sheet), pages = all ? layoutsOf(doc).map((l) => [layoutSheet(doc, l), l]) : undefined;
-  const name = `${(doc.name || "cizim").replace(/\s+/g, "_")}_${all ? "tum-paftalar" : sheet.paper}`;
+  const name = `${((all ? doc.name : shownName(doc)) || "cizim").replace(/\s+/g, "_")}_${all ? "tum-paftalar" : sheet.paper}`;
   try {
     const used = fontsOf(doc), more = {};
     await picturesReady([...doc.entities, ...(doc.model || []), ...(doc.layouts || []).flatMap((l) => l.entities || [])]);
@@ -105,7 +105,7 @@ export async function plot(format = "PDF", all = false) {
 }
 
 export async function exportSVG() {
-  const doc = pack(getState().doc);
+  const doc = pack(getState().doc), name = shownName(getState().doc);
   const b = extents(doc), pad = 5, W = b[2] - b[0] + pad * 2, H = b[3] - b[1] + pad * 2;
   const Y = (y) => fmt(b[3] + pad - y, 4), X = (x) => fmt(x - b[0] + pad, 4);
   const out = [];
@@ -120,8 +120,8 @@ export async function exportSVG() {
     if (pts.length > 1) out.push(`<polyline points="${pts.map((p) => `${X(p[0])},${Y(p[1])}`).join(" ")}" fill="${e.type === "hatch" ? col : "none"}" fill-opacity="${e.type === "hatch" ? 0.3 : 1}" stroke="${col}" stroke-width="${widthOf(doc, e)}"/>`);
   };
   visible(doc).forEach(one);
-  const ok = await download(`<svg xmlns="http://www.w3.org/2000/svg" width="${fmt(W)}mm" height="${fmt(H)}mm" viewBox="0 0 ${fmt(W)} ${fmt(H)}" style="background:#000">${out.join("")}</svg>`, `${doc.name}.svg`, "image/svg+xml");
-  if (ok) log(`${doc.name}.svg kaydedildi`, "result");
+  const ok = await download(`<svg xmlns="http://www.w3.org/2000/svg" width="${fmt(W)}mm" height="${fmt(H)}mm" viewBox="0 0 ${fmt(W)} ${fmt(H)}" style="background:#000">${out.join("")}</svg>`, `${name}.svg`, "image/svg+xml");
+  if (ok) log(`${name}.svg kaydedildi`, "result");
 }
 
 // Everything that is drawn as lines in mm with its colour; `texts` counts what cannot be a line.

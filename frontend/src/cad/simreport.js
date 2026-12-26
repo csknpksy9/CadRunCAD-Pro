@@ -1,4 +1,5 @@
 // The report of an analysis as one HTML file that opens anywhere and prints well.
+import { modelName } from "./spaces";
 import { evalFormula, namesOf, refName } from "./solid";
 import { material, PROPS } from "./materials";
 import { LEVELS, OPTS, PAIR, TYPES, defOf, heldBy, loadFits } from "./studies";
@@ -48,11 +49,11 @@ export function reportHtml({ doc, bodies, study, r, shots, stale }) {
   const o = study.opts, bend = o.large && !o.shell && study.type === "static", yields = o.plastic && !o.shell && ["static", "drop"].includes(study.type);
   const meet = bodies.length > 1 && !o.shell && study.type !== "drop", touch = study.type === "static" && meet && (study.contact === "contact" || items("pairs").some((q) => q.kind === "contact"));
   const how = `${study.type === "drop" ? "Zamana göre adım adım" : bend || yields ? "Yükü adım adım artıran" : touch ? "Temaslı" : "Doğrusal"}, ${yields ? "kalıcı şekil değiştirmeli, " : ""}${bend ? "büyük" : "küçük"} yer değiştirmeli`;
-  return `<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>${esc(doc.name)}: ${esc(study.name)}</title><style>
+  return `<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>${esc(modelName(doc))}: ${esc(study.name)}</title><style>
 body{font:14px/1.5 system-ui,"Segoe UI",sans-serif;color:#1b2230;max-width:960px;margin:32px auto;padding:0 20px}h1{font-size:24px;margin:0}h2{font-size:17px;margin:28px 0 8px;border-bottom:1px solid #d5dae2;padding-bottom:4px}
 table{border-collapse:collapse;width:100%;font-size:13px;margin:6px 0}th,td{border-bottom:1px solid #e3e7ed;padding:5px 8px;text-align:left}th{color:#5a6474;font-weight:600}.key{display:flex;flex-wrap:wrap;gap:12px;margin:14px 0}.key div{border:1px solid #d5dae2;border-radius:6px;padding:8px 14px}.key span{display:block;font-size:12px;color:#5a6474}.key b{font-size:20px}
 figure{margin:14px 0;display:flex;gap:14px;align-items:center;break-inside:avoid;flex-wrap:wrap}figure img{width:720px;max-width:100%;border-radius:4px}figcaption{width:100%;font-weight:600}.legend{font-size:12px}.legend i{display:inline-block;width:20px;height:14px;margin-right:6px;vertical-align:-2px}.legend b{display:block;max-width:180px;margin-bottom:4px}.note{background:#fff6e0;border-left:3px solid #e0a000;padding:6px 10px;margin:6px 0}@media print{body{margin:0}}
-</style></head><body><h1>${esc(study.name)}</h1><p>${esc(doc.name)} · ${esc(TYPES[study.type].label)} · ${new Date().toLocaleString("tr")}</p>
+</style></head><body><h1>${esc(study.name)}</h1><p>${esc(modelName(doc))} · ${esc(TYPES[study.type].label)} · ${new Date().toLocaleString("tr")}</p>
 ${stale ? '<p class="note">Model veya analiz bu sonuçtan sonra değişti. Rapordaki sayılar eski duruma aittir.</p>' : ""}
 <div class="key">${headline(r).map(([l, v, u]) => `<div><span>${esc(l)}</span><b>${esc(v)}</b> ${esc(u)}</div>`).join("")}</div>
 ${(r.notes || []).map((n) => `<p class="note">${esc(n)}</p>`).join("")}

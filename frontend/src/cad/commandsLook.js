@@ -1,6 +1,7 @@
 // Appearance of bodies, the scene, and pictures of the model.
 import { register } from "./engine";
 import { getState, log, runtime, setState } from "./store";
+import { modelName } from "./spaces";
 import { choose } from "./commandsSketch";
 import { download } from "./io";
 
@@ -13,7 +14,7 @@ register("RENDER3D", function* () {
   const n = size && (yield* choose("Kalite", [["N", "Normal", 64], ["Y", "Yüksek (daha uzun sürer)", 256], ["T", "Taslak", 16]]));
   const fit = n && (yield* choose("Çerçeve", [["S", "Modele sığdır", "fit"], ["B", "Şimdiki bakış", "now"]]));
   if (!fit) return;
-  const { visual } = getState(), { name } = getState().doc;
+  const { visual } = getState(), name = modelName(getState().doc);
   setState({ visual: "real", rendering: 0, pick3d: [], selectedFeature: null, selectedBody: null, hover3d: null });
   const tick = (k) => { setState({ rendering: k }); return !getState().renderStop; };
   setTimeout(async () => { // after the view has changed to the realistic one
@@ -26,6 +27,6 @@ register("RENDER3D", function* () {
   }, 60);
 }, { alias: ["RENDER", "RESIMOLUSTUR"], mode: "3d" });
 register("IMAGE3D", () => {
-  const { name } = getState().doc;
+  const name = modelName(getState().doc);
   runtime.view3d.snapshot().then((b) => download(b, `${name}-görünüş.png`, "image/png")).then((ok) => ok && log("Görünüş, üzerindeki ölçü ve işaretlerle birlikte resim olarak kaydedildi", "result"));
 }, { alias: ["GORUNUSRESMI", "SCREENSHOT3D"], mode: "3d" });
