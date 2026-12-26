@@ -95,7 +95,7 @@ const undercut = (t) => { if (t.k !== "form") return t; const P = cutting(t), wi
 
 // ---------- cutting values ----------
 const Values = ({ t, up, cam, hot }) => {
-  const turn = TOOL_KINDS[t.k].turn, k = kindOf(t), hole = ["drill", "spot", "tap", "ream", "bore"].includes(k), op = { k: turn ? { tid: "bore", groove: "groove", gin: "groove", gface: "fgroove", thread: "thread" }[t.k] || "trough" : hole ? "drill" : Object.keys(OPS).find((q) => !OPS[q].turn && q !== "face" && fitsOp(q, t)) || "rough", cycle: { spot: "spot", tap: "tap", ream: "ream", bore: "bore" }[k] };
+  const turn = TOOL_KINDS[t.k].turn, k = kindOf(t), hole = ["drill", "spot", "tap", "ream", "bore"].includes(k), op = { k: turn ? { tid: "bore", cutoff: "partoff", groove: "groove", gin: "groove", gface: "fgroove", thread: "thread" }[t.k] || "trough" : hole ? "drill" : Object.keys(OPS).find((q) => !OPS[q].turn && q !== "face" && fitsOp(q, t)) || "rough", cycle: { spot: "spot", tap: "tap", ream: "ream", bore: "bore" }[k] };
   const bare = autoValues(op, { ...t, vc: undefined, fz: undefined, fn: undefined, ap: undefined, ae: undefined }, cam), a = autoValues(op, t, cam), d = t.k === "form" ? 2 * widest(t) : +t.d || 10, vcNow = turn ? a.vc : (Math.PI * d * a.s) / 1000, vc0 = turn ? bare.vc : (Math.PI * d * bare.s) / 1000, perTurn = turn || (hole && k !== "tap"), r = (v, n = 2) => (Number.isFinite(v) ? String(+v.toFixed(n)).replace(".", ",") : "");
   const row = (f, l, none) => <Field l={l}><Num id={`camtool-${f}`} value={t[f]} none={none} onFocus={() => hot(f)} onChange={(v) => up({ [f]: v })} /></Field>;
   return (

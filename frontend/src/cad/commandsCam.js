@@ -144,10 +144,10 @@ export async function makePlan(sid, tbm) {
   const { ops, tools, notes } = plan(rows, s, { ...c, tools: cam().tools }, o);
   setCam((x) => ({ ...mapSetup(x, sid, (q) => ({ ...q, ops })), tools }));
   selCam(sid);
-  log(`${s.name}: ${ops.length} işlem oluşturuldu`, "result");
+  log(`${s.name}: ${ops.length} işlem oluşturuldu${s.ops.length ? `. Önceki ${s.ops.length} işlemin yerine geçti; Ctrl+Z geri alır` : ""}`, "result");
   ops.forEach((q, i) => log(`${i + 1}. ${opName(q)}: ${toolName(tools.find((t) => t.id === q.tool))}`));
   notes.forEach((n) => log(n, "warn"));
-  if (table) setState({ camTbm: { setup: sid, table, left: (d.pmi || []).filter(asks).length - new Set(table.map((q) => q.id)).size } });
+  if (table) setState({ camTbm: { setup: sid, table, left: (d.pmi || []).filter(asks).length - new Set(table.map((q) => q.id)).size, done: ops.length } });
   if (!s.on) await planSides(sid);
   return { ops, table };
 }
@@ -181,7 +181,6 @@ async function planSides(sid) {
 register("CAMPLAN", async () => {
   const s = setupHere();
   if (!s) return;
-  if (s.ops.length && !window.confirm(`${s.name} içindeki ${s.ops.length} işlem silinip yeniden oluşturulsun mu? (Ctrl+Z ile geri alınabilir)`)) return;
   try { await makePlan(s.id); } catch (e) { log(`İşlem planı oluşturulamadı: ${why(e)}`, "err"); }
 }, { alias: ["ISLEMPLANI", "GOP"] });
 register("CAMPATHS", async () => {
@@ -317,7 +316,6 @@ register("CAMTBM", async () => {
   const s = needSetup();
   if (!s) return;
   if (!(doc().pmi || []).some(asks)) return log("Modelde tolerans yok. Önce modele toleranslı ölçü verin", "err");
-  if (s.ops.length && !window.confirm(`${s.name} içindeki ${s.ops.length} işlem silinip toleranslara göre yeniden oluşturulsun mu? (Ctrl+Z ile geri alınabilir)`)) return;
   try { if (await makePlan(s.id, true)) setState({ dialog: "camtbm" }); } catch (e) { log(`Plan oluşturulamadı: ${why(e)}`, "err"); }
 }, { alias: ["TOLERANSLIPLAN", "TBM"] });
 

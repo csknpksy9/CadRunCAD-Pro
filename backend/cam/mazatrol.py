@@ -106,6 +106,9 @@ def write(cam, setup, r, job):
     from .turn import sized
     tools, S, notes = {t["id"]: t for t in cam["tools"]}, Sheet(), []
     ops = [(o, r["ops"][o["id"]]) for o in setup["ops"] if not o.get("off")]
+    if any(o["k"] == "partoff" for o, _ in ops) and len(ops) > 1:
+        ops = [q for q in ops if q[0]["k"] != "partoff"]
+        notes.append("Parçayı kesme birimi yazılmadı; kumandada kesme (CUT OFF) birimini en sona elle ekleyin")
     if setup.get("kind") != "turn":
         raise ValueError(f"{setup.get('name')}: Mazatrol listesi yalnızca torna bağlaması için. Freze için Mazak (EIA/ISO) seçin")
     if not ops:

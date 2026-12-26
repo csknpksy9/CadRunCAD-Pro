@@ -31,7 +31,7 @@ test("open steps are roughed as a whole and what is left in narrow pockets again
 });
 test("turning", () => {
   const r = plan([{ k: "front", z: 0, h: 1 }, { k: "outside", d: 50, l: 80 }, { k: "groove", z0: -40, z1: -35, d: 34, h: 3, w: 5 }, { k: "inside", d: 24, big: 30, z: -30, l: 30, through: false }], newSetup(cam, "turn"), cam);
-  expect(kinds(r)).toEqual(["tface", "trough", "tdrill", "bore", "borefin", "tfinish", "groove"]);
+  expect(kinds(r)).toEqual(["tface", "trough", "tdrill", "bore", "borefin", "tfinish", "groove", "partoff"]);
   expect(r.ops[3].pilot).toBe(toolOf(r, r.ops[2]).d);
 });
 test("cutting values follow tool and material, and typed ones stay", () => {
@@ -179,7 +179,7 @@ test("a tilted plane only takes what is square to it, and stays with its setup",
 });
 test("holes beside the axis of a turned part", () => {
   const r = plan([{ k: "outside", d: 60, l: 20 }, hole(6, 20, "a", { off: true })], newSetup(cam, "turn"), cam);
-  expect(r.ops.slice(-2).map((o) => [o.k, o.cycle])).toEqual([["drill", "spot"], ["drill", "peck"]]);
+  expect(r.ops.slice(-3, -1).map((o) => [o.k, o.cycle])).toEqual([["drill", "spot"], ["drill", "peck"]]);
 });
 test("a tilted view of a stock that was cut from above", () => {
   const S = new MillStock(box, 160);
@@ -189,4 +189,12 @@ test("a tilted view of a stock that was cut from above", () => {
   const at = (x, y) => T.H[Math.round((x - T.x0) / T.c) * T.ny + Math.round((y - T.y0) / T.c)];
   expect(at(20, -7)).toBeCloseTo(0, 0);
   expect(at(20, -2)).toBe(-30); // cut away over its whole length
+});
+test("a part turned from the bar is cut off last, with a tool that reaches the axis", () => {
+  const rows = [{ k: "front", z: 0, h: 1 }, { k: "outside", d: 40, l: 240 }], s = newSetup(cam, "turn"), r = plan(rows, s, cam), o = r.ops[r.ops.length - 1];
+  expect([o.k, toolOf(r, o).k, toolOf(r, o).dep >= 22]).toEqual(["partoff", "cutoff", true]);
+  expect(kinds(plan(rows, { ...s, stock: { ...s.stock, low: 0 } }, cam))).not.toContain("partoff");
+  expect(kinds(plan(rows, { ...s, stock: { k: "body" } }, cam))).not.toContain("partoff");
+  const big = plan([{ k: "outside", d: 200, l: 40 }], s, cam);
+  expect(big.notes.some((n) => n.includes("daha uzun bir kalem"))).toBe(true);
 });

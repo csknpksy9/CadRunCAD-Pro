@@ -318,7 +318,7 @@ class Turn:
         try:
             self.finish()
             k = next(i for i, m in enumerate(self.path.moves) if m[0] != 0)
-            P = [[1, *self.path.moves[k - 1][1:4], self.f], *(m for m in self.path.moves[k:] if m[0] != 0)][:-1]
+            P = [[1, *self.path.moves[k - 1][1:4], self.f], *(m for m in self.path.moves[k:self.shaped] if m[0] != 0)]
             up = all(b[1] >= a[1] - 1e-4 and b[3] <= a[3] + 1e-4 for a, b in zip(P, P[1:]))
             if len(P) > 1 and up:
                 way.cycle = {"k": "g71", "ap": self.more("ap", 2, "Paso"), "allow": allow, "f": self.f, "start": [round(self.R + 2, 4), round(self.job.top + 2, 4)], "moves": P}
@@ -369,7 +369,7 @@ class Turn:
         self.start()
         self.rapid(z=self.job.top + 2)
         edge = max(lines(shapely.boundary(bad)), key=lambda q: q.length)
-        prev, did = {}, 0
+        prev, did, done = {}, 0, []
         for i in range(n):
             r = r0 - (r0 - low) * (i + 1) / n
             free = LineString([(ze + self.rn, r + self.rn), (zf + 1, r + self.rn)]).difference(bad)
@@ -380,7 +380,8 @@ class Turn:
                 did += 1
                 front = a > self.job.part_top + self.rn
                 a0 = self.job.top + 1 + self.rn if front else a
-                back = r0 - (r0 - low) * i / n
+                za = self.tip((a, 0))[0]
+                back = min((q[2] for q in done if q[0] < za <= q[1] + 1e-3), default=r0)  # what earlier layers really left here
                 if not front:  # behind a shoulder: straight down from the layer before
                     if not grow(bad, -5e-3).disjoint(LineString([(a, r + self.rn), (a, back + self.rn + 0.5)])):
                         continue
@@ -403,8 +404,11 @@ class Turn:
                 at = self.path.at
                 self.feed(at[2] + 0.5, self.off(at))
                 prev[k] = (b, r + self.rn)
+                done.append((self.tip((b, 0))[0], self.tip((a0, 0))[0], r))
                 if front:
                     self.rapid(z=self.job.top + 2)
+                else:  # the way back leads over the shoulder
+                    self.rapid(r=self.out)
         if not did:
             raise ValueError("Bu takım burada talaş kaldıramıyor")
         self.leave()
@@ -446,16 +450,22 @@ class Turn:
         self.feed(*P[0])
         for _ in range(1 + int(fnum(self.op, "spring"))):
             self.follow(P)
-            at = self.path.at
             if _ < int(fnum(self.op, "spring")):
-                self.feed(at[2] + 0.3, self.off(at))
+                self.away()
                 self.rapid(r=self.out)
                 self.rapid(z=lead[0])
                 self.rapid(r=lead[1])
                 self.feed(*P[0])
+        self.shaped = len(self.path.moves)
+        self.away()
+        self.leave()
+
+    def away(self):
+        """Off the surface. Outside, the roughing insert has left a slope on the wall towards the chuck: out through it at feed."""
         at = self.path.at
         self.feed(at[2] + 0.3, self.off(at))
-        self.leave()
+        if self.s > 0 and self.zend() > self.job.bottom + 0.05:
+            self.feed(at[2] + 0.3, max(self.path.at[0], self.R + 0.5))
 
     def off(self, at):
         """A little away from the surface, but in a hole not across its middle."""

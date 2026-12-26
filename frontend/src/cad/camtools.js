@@ -27,7 +27,7 @@ export const TOOL_KINDS = {
   spot: { l: "NC punta matkabı", g: "hole", f: ["d", "ang", "l"] }, csink: { l: "Konik havşa", g: "hole", as: "spot", f: ["d", "ang", "tip", "z", "l"] }, cbore: { l: "Silindirik havşa", g: "hole", as: "drill", f: ["d", "z", "l"] },
   tap: { l: "Kılavuz", g: "hole", f: ["d", "pitch", "l", "left"] }, ftap: { l: "Ovalama kılavuzu", g: "hole", as: "tap", f: ["d", "pitch", "l", "left"] }, ream: { l: "Rayba", g: "hole", f: ["d", "z", "l"] }, bore: { l: "Delik işleme barası", g: "hole", f: ["d", "rc", "l"] },
   tod: { l: "Dış kater", g: "turn", turn: 1, f: ["ang", "rc", "lead", "le", "kw", "b"], ins: 1 }, tid: { l: "İç kater (delik barası)", g: "turn", turn: 1, f: ["ang", "rc", "lead", "d", "out", "b"], ins: 1 }, groove: { l: "Kanal / kesme kateri", g: "turn", turn: 1, f: ["w", "rc", "dep", "b"] },
-  gin: { l: "İç kanal kateri", g: "turn", turn: 1, as: "groove", f: ["w", "rc", "dep", "d", "b"] }, gface: { l: "Alın kanal kateri", g: "turn", turn: 1, f: ["w", "rc", "dep", "b"] }, thread: { l: "Diş kateri", g: "turn", turn: 1, f: ["pitch", "ang", "b"] },
+  cutoff: { l: "Kesme kalemi (kopartma)", g: "turn", turn: 1, as: "groove", f: ["w", "rc", "dep", "kw", "b"] }, gin: { l: "İç kanal kateri", g: "turn", turn: 1, as: "groove", f: ["w", "rc", "dep", "d", "b"] }, gface: { l: "Alın kanal kateri", g: "turn", turn: 1, f: ["w", "rc", "dep", "b"] }, thread: { l: "Diş kateri", g: "turn", turn: 1, f: ["pitch", "ang", "b"] },
 };
 export const holdFields = (t) => (TOOL_KINDS[t.k]?.turn ? [] : HOLD.filter((f) => !TOOL_KINDS[t.k]?.f.includes(f)));
 export const kindOf = (t) => TOOL_KINDS[t?.k]?.as || t?.k;
@@ -126,7 +126,7 @@ export function toolName(t) {
   const k = TOOL_KINDS[t.k]?.l || t.k;
   if (t.k === "tap" || t.k === "ftap") return `${k} M${mm(t.d)}×${mm(t.pitch || 1)}${t.left ? " sol" : ""}`;
   if (t.k === "tod" || t.k === "tid") return t.ins === "R" ? `${k} yuvarlak uç Ø${mm(2 * (t.rc || 0))}` : `${k} ${t.ins && t.ins !== "X" ? `${t.ins} ` : ""}${t.ang}° R${mm(t.rc || 0)}`;
-  if (["groove", "gin", "gface"].includes(t.k)) return `${k} ${mm(t.w || 3)} mm`;
+  if (["groove", "cutoff", "gin", "gface"].includes(t.k)) return `${k} ${mm(t.w || 3)} mm`;
   if (t.k === "thread") return k;
   if (t.k === "form") return `${k} Ø${mm(2 * widest(t))}`;
   if (t.k === "round") return `${k} R${mm(t.rc || 1)}`;
@@ -158,7 +158,7 @@ export const LIBRARY = [
   { k: "tod", rc: 0.8, ang: 80, lead: 5, ins: "C", le: 12, kw: "25x25", mat: "carb" }, { k: "tod", rc: 0.4, ang: 35, lead: 3, ins: "V", le: 16, kw: "25x25", mat: "carb" },
   ...[["C", 80, 5, 1.2, 12], ["C", 80, 5, 0.4, 12], ["W", 80, 5, 0.8, 8], ["D", 55, 3, 0.4, 15], ["D", 55, 3, 0.8, 15], ["V", 35, 3, 0.8, 16], ["T", 60, 1, 0.8, 16], ["S", 90, -15, 0.8, 12], ["R", 0, 0, 4, 8], ["R", 0, 0, 6, 12]].map(([ins, ang, lead, rc, le]) => ({ k: "tod", ins, ang, lead, rc, le, kw: "25x25", mat: "carb" })),
   { k: "tid", rc: 0.4, ang: 55, lead: 3, ins: "D", d: 8, mat: "carb" }, ...[["C", 80, 5, 0.4, 12], ["C", 80, 5, 0.8, 20], ["D", 55, 3, 0.4, 16], ["T", 60, 1, 0.4, 10], ["W", 80, 5, 0.8, 25], ["V", 35, 3, 0.4, 20]].map(([ins, ang, lead, rc, d]) => ({ k: "tid", ins, ang, lead, rc, d, out: d * 4, mat: "carb" })),
-  { k: "groove", w: 3, rc: 0.2, dep: 15, mat: "carb" }, ...[[1.5, 0.1, 8], [2, 0.2, 12], [2.5, 0.2, 12], [4, 0.4, 18], [5, 0.4, 20], [6, 0.4, 22]].map(([w, rc, dep]) => ({ k: "groove", w, rc, dep, mat: "carb" })), ...[[2, 12], [3, 16], [4, 25]].map(([w, d]) => ({ k: "gin", w, rc: 0.2, dep: w * 1.5, d, mat: "carb" })), ...[3, 4, 6].map((w) => ({ k: "gface", w, rc: 0.2, dep: 12, mat: "carb" })),
+  { k: "groove", w: 3, rc: 0.2, dep: 15, mat: "carb" }, ...[[2, 17], [3, 26], [4, 40], [5, 60]].map(([w, dep]) => ({ k: "cutoff", w, rc: 0.2, dep, mat: "carb" })), ...[[1.5, 0.1, 8], [2, 0.2, 12], [2.5, 0.2, 12], [4, 0.4, 18], [5, 0.4, 20], [6, 0.4, 22]].map(([w, rc, dep]) => ({ k: "groove", w, rc, dep, mat: "carb" })), ...[[2, 12], [3, 16], [4, 25]].map(([w, d]) => ({ k: "gin", w, rc: 0.2, dep: w * 1.5, d, mat: "carb" })), ...[3, 4, 6].map((w) => ({ k: "gface", w, rc: 0.2, dep: 12, mat: "carb" })),
   { k: "thread", pitch: 1.5, ang: 60, mat: "carb" }, { k: "thread", pitch: 1, ang: 60, mat: "carb" }, { k: "thread", pitch: 2, ang: 60, mat: "carb" }, { k: "thread", pitch: 3, ang: 60, mat: "carb" }, { k: "thread", pitch: 2.309, ang: 55, name: "Diş kateri Whitworth 55° (G1, 11 diş)", mat: "carb" }, { k: "form", z: 3, mat: "carb", pts: NEW_FORM },
 ];
 // A new tool of a kind to start designing from

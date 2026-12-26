@@ -29,7 +29,7 @@ export { COARSE, LIBRARY, TOOL_FIELDS, TOOL_KINDS, toolName };
 const drillOf = (d) => ({ k: "drill", d: R2(d, 3), ang: 118, l: R2(Math.max(20, d * 6), 1), mat: "hss" });
 
 // Of the sizes in the library a plan takes only the ones that most workshops have
-const usual = (t) => (t.k === "flat" ? [1, 1.5, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20].includes(t.d) : t.k === "face" ? !t.kr && [50, 80].includes(t.d) : t.k === "bull" ? t.d === 10 ? t.rc === 1 : t.d === 16 && t.rc === 2 : t.k === "drill" ? false : true);
+const usual = (t) => (t.k === "cutoff" ? true : t.k === "flat" ? [1, 1.5, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20].includes(t.d) : t.k === "face" ? !t.kr && [50, 80].includes(t.d) : t.k === "bull" ? t.d === 10 ? t.rc === 1 : t.d === 16 && t.rc === 2 : t.k === "drill" ? false : true);
 // The tools of the document while a plan is made. A tool that is taken from the library gets the next free number.
 export class Crib {
   constructor(tools, own = []) { this.tools = [...tools]; this.all = [...tools, ...own, ...LIBRARY.filter(usual)]; }
@@ -195,7 +195,7 @@ export function threadOf(hole, feats) {
 // ways: Map(hole row → { way, d, note }) from the tolerances (tbm.js); fine: { walls, surface } the same for the rest
 export function plan(rows, setup, cam, o = {}) {
   const crib = new Crib(cam.tools, o.own), feats = o.features || [], ways = o.ways || new Map(), ops = [], add = (k, tool, p) => { const q = newOp(k, tool, p); ops.push(q); return q; }, notes = [];
-  if (setup.kind === "turn") { turning(rows, crib, add, notes, o); return { ops, tools: crib.tools, notes }; }
+  if (setup.kind === "turn") { turning(rows, crib, add, notes, o, setup); return { ops, tools: crib.tools, notes }; }
   // a tilted plane is only there for what is square to it: the rest belongs to the clamping
   const tilt = !!setup.on, of = (k) => rows.filter((r) => r.k === k && !(tilt && ["top", "outline", "surface"].includes(k))), pockets = of("pocket"), steps = of("step"), holes = of("hole"), C = cutOf(cam.mat);
   const curved = of("surface")[0], rest = curved?.refs.filter((r) => !(o.square || []).some((q) => (q.f === r.f && (q.i ?? 0) === (r.i ?? 0)) || (q.all && r.f.split("/")[0] === q.all))), free = rest?.length ? { ...curved, refs: rest } : undefined;
@@ -267,7 +267,7 @@ export function plan(rows, setup, cam, o = {}) {
   if (of("outline")[0]) { const t = crib.most("flat", (q) => q.d <= 12); add("contour", t, { below: 0.5, name: "Dış kontur", ap: R2(t.d * Math.min(1, C.ap * 1.5)), ...held(o.outside || {}, t) }); }
   return { ops, tools: crib.tools, notes: [...new Set(notes)] };
 }
-function turning(rows, crib, add, notes, o) {
+function turning(rows, crib, add, notes, o, setup) {
   const of = (k) => rows.filter((r) => r.k === k), rough = crib.first("tod", (t) => t.ang >= 60) || crib.first("tod"), fine = crib.first("tod", (t) => t.ang < 60) || rough;
   if (of("front")[0]) add("tface", rough);
   if (of("outside")[0]) add("trough", rough, { allow: 0.4 });
@@ -296,6 +296,17 @@ function turning(rows, crib, add, notes, o) {
   for (const [d, L] of groupBy(beside.filter((h) => of1(h) === "ream"), (h) => h.d)) add("drill", crib.sized("ream", d), { cycle: "ream", refs: refsOf(L), below: 2, note: ways.get(L[0]).note, name: `Raybalama Ø${mm(d)} (canlı takım)` });
   if (beside.some((h) => ways.get(h) && ["bore", "helix"].includes(ways.get(h).way))) notes.push("Eksen dışındaki bir deliğin toleransı baralama ister; torna planı onu yalnızca deler");
   if (beside.some((h) => h.bore || h.sink || threadOf(h, o.features || []))) notes.push("Eksen dışındaki deliklerin havşası ve dişi torna planında yok; onları freze bağlamasında işleyin");
+  // off the bar, after everything else (the program puts it behind what is milled in the same clamping, too)
+  const out = of("outside")[0], st = setup.stock || {};
+  if (out && st.k !== "body") {
+    const back = st.low ?? 10, R = (+st.d || out.d + 2 * (st.side ?? 2)) / 2, bored = hole?.through ? hole.d : 0, deep = R - bored / 2;
+    if (back < 2) notes.push(`Hamın arkasında ${mm(back)} mm var; parçayı kesmek için yer kalmadığından kesme işlemi eklenmedi. Bağlamada "Arkada (ayna)" değerini büyütün`);
+    else {
+      const fits = crib.all.filter((t) => t.k === "cutoff" && t.w <= back + 1e-6), t = fits.filter((q) => q.dep >= deep).sort((a, b) => a.w - b.w)[0] || fits.sort((a, b) => b.dep - a.dep)[0] || { k: "cutoff", w: Math.min(3, Math.floor(back)), rc: 0.2, dep: Math.ceil(deep) + 1, mat: "carb" };
+      add("partoff", crib.put(t), { ...(bored ? { pilot: bored } : {}), name: "Parçayı kesme" });
+      if (t.dep < deep) notes.push(`Kesme kalemi ${mm(t.dep)} mm derine iner, bu çubuk ${mm(R2(deep, 1))} mm ister; daha uzun bir kalem tanımlayın veya kalanı testereyle kesin`);
+    }
+  }
 }
 // ---------- what is said about it ----------
 export const FEATURE_NAMES = { top: "Üst yüz", hole: "Delik", pocket: "Cep", step: "Kademe", outline: "Dış kontur", surface: "Eğri yüzey", front: "Alın", outside: "Dış çap", groove: "Kanal", inside: "Delik (eksende)" };

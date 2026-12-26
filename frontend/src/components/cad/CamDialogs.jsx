@@ -129,7 +129,8 @@ const Tbm = () => {
       {q?.table.length ? <table className="w-full text-[11.5px]"><thead><tr><TH>Yer</TH><TH>Tolerans</TH><TH>İşleme</TH></tr></thead><tbody>{q.table.map((t, i) => <tr key={i} className="border-t border-[#232936]"><td className="px-1 py-1">{t.what}</td><td className="px-1 font-mono">{t.tol}</td><td className="px-1 text-[#9CCBFF]">{t.way}</td></tr>)}</tbody></table>
         : <p className="text-[12px] text-[#8C97A7]" data-testid="camtbm-none">{pmi?.length ? "Bu bağlamadan işlenen yerlerde tolerans bulunmadı." : "Modelde tolerans yok. Önce modele toleranslı ölçü veya yüzey pürüzlülüğü verin."}</p>}
       {q?.left > 0 && <p className="rounded bg-[#33290F] px-2 py-1 text-[11px] text-[#FFD27A]">{q.left} tolerans bu bağlamada karşılık bulmadı. Onları ölçerek denetleyin.</p>}
-      <div className="flex gap-2"><button data-testid="camtbm-run" className={MAIN} onClick={() => { setState({ dialog: null }); if (q) selCam(q.setup); run("CAMTBM"); }} disabled={!q?.table.length}>Planı toleranslara göre yap</button><button className={PLAIN} onClick={() => setState({ dialog: "camtbmset" })}>Aralıkları ayarla</button></div>
+      {q?.done ? <p className="rounded bg-[#0F2A1A] px-2 py-1 text-[11.5px] text-[#7CE0A3]" data-testid="camtbm-done">Plan bu toleranslarla yapıldı: {q.done} işlem. Yollar kendiliğinden hesaplanır.</p> : null}
+      <div className="flex gap-2">{q?.done ? <button data-testid="camtbm-ok" className={MAIN} onClick={() => setState({ dialog: null })}>Tamam</button> : null}<button data-testid="camtbm-run" className={q?.done ? PLAIN : MAIN} onClick={() => { setState({ dialog: null }); if (q) selCam(q.setup); run("CAMTBM"); }} disabled={!q?.table.length}>{q?.done ? "Yeniden yap" : "Planı toleranslara göre yap"}</button><button className={PLAIN} onClick={() => setState({ dialog: "camtbmset" })}>Aralıkları ayarla</button></div>
     </DialogContent>
   );
 };
