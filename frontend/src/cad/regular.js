@@ -1,7 +1,7 @@
 // Ready shapes that keep their form: regular polygons, and rectangles whose rounded or cut corners are all alike.
 // e.reg = number of sides of the polygon (its corners may be rounded or cut as well), "c" = equal corners of a rectangle,
 // false = released: every side may get its own length. Without it, an exactly regular outline (not a square) counts as regular.
-import { add, sub, mul, dist, ang, polar, polySegs, TAU } from "./geom";
+import { add, sub, mul, dot, cross, norm, dist, ang, polar, polySegs, TAU } from "./geom";
 
 const kept = new WeakMap();
 const at = (c, q, t) => { const v = sub(q, c), s = Math.sin(t), k = Math.cos(t); return [c[0] + v[0] * k - v[1] * s, c[1] + v[0] * s + v[1] * k]; };
@@ -25,6 +25,15 @@ export function alikeCorners(e) {
   if (e?.reg !== "c" || !e.closed || e.pts.length !== 8) return null;
   const S = polySegs(e), arc = S[0].t === "arc", L = (s) => (arc ? s.r : dist(s.p1, s.p2)), K = [0, 2, 4, 6];
   return K.every((i) => (S[i].t === "arc") === arc && S[i + 1].t === "line" && Math.abs(L(S[i]) - L(S[0])) < 1e-5 * Math.max(1, L(S[0]))) ? K : null;
+}
+// Cut corners of an outline: a short side between two longer ones that are square to each other. [side, side before, side after]
+export function chamfersOf(e) {
+  const S = polySegs(e), n = S.length, L = S.map((s) => (s.t === "line" ? dist(s.p1, s.p2) : 0)), u = S.map((s, i) => (L[i] > 1e-6 ? norm(sub(s.p2, s.p1)) : null));
+  if (n < 4) return [];
+  return S.flatMap((_, i) => {
+    const a = e.closed ? (i - 1 + n) % n : i - 1, b = e.closed ? (i + 1) % n : i + 1;
+    return u[i] && u[a] && u[b] && Math.abs(dot(u[a], u[b])) < 1e-6 && Math.abs(cross(u[a], u[i])) > 1e-6 && Math.abs(cross(u[b], u[i])) > 1e-6 && L[i] < Math.min(L[a], L[b]) ? [[i, a, b]] : [];
+  });
 }
 // What stays together, in words
 export const formOf = (e) => (regular(e) ? "Düzgün çokgen" : alikeCorners(e) ? "Eşit köşeler" : null);

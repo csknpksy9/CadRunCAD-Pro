@@ -7,10 +7,10 @@ import { dist, sub, add, mul, dot, cross, norm, perp, len, polar, mid, span, pol
 import { splineNurbs, nurbsPoint } from "./nurbs";
 import { drive, again, measured, solve, tidy } from "./drive";
 import { linearDir } from "./dims";
-import { findRefs } from "./assoc";
+import { findRefs, retie, sideOn, sidesAt, recut } from "./assoc";
 import { calc } from "./calc";
 import { idMap } from "./lookup";
-import { regular, alikeCorners } from "./regular";
+import { regular, alikeCorners, chamfersOf } from "./regular";
 
 export const KINDS = {
   coin: { l: "Çakışık", g: "•" }, coll: { l: "Doğrusal hizalı", g: "⟋" }, conc: { l: "Eş merkezli", g: "◎" }, fix: { l: "Sabit", g: "⚓" }, par: { l: "Paralel", g: "∥" }, perp: { l: "Dik", g: "⊥" },
@@ -209,6 +209,11 @@ export const baseName = (d) => ({ angular: "açı", radius: "yarıçap", jogged:
 export const swapName = (expr, from, to) => String(expr).replace(/[a-zçğıöşü_][a-z0-9çğıöşü_]*/gi, (w) => (w.toLowerCase() === from.toLowerCase() ? to : w));
 
 // ---------- solving ----------
+// The rounded and cut corners of an outline: the side number and what tells their size, a radius or the two legs of a chamfer
+const cornersOf = (e) => [
+  ...polySegs(e).flatMap((s, i) => (s.t === "arc" ? [{ i, read: (q) => [curveOfPart(q, `s${i}`).r ?? NaN] }] : [])),
+  ...chamfersOf(e).map(([i, a, b]) => ({ i, read: (q) => { const [c, u, w] = [i, a, b].map((n) => curveOfPart(q, `s${n}`)), v = sub(c.p2, c.p1); return [dot(v, dirOf(u)), dot(v, dirOf(w))]; } })),
+];
 // ents: objects as they are now; prev: as they were before the edit; seeds: ids to start from; held: [{ d, v }] dimensions to hold
 function solveGroup(ids, by, prev, cons, held, locked) {
   const E = ids.map((i) => by.get(i)), C = E.map((e) => codec(e)), pts = C.flatMap((c) => c.v.map(([t, v], i) => (t === "x" ? [v, c.v[i + 1][1]] : null)).filter(Boolean));
@@ -252,7 +257,10 @@ function solveGroup(ids, by, prev, cons, held, locked) {
   // what was edited stays exactly where it was put; only when that is impossible it gives way
   const sizes = [...radii, ...rest.map((c) => ({ ...c, w: 1 }))], tries = [[...own, ...sizes], [...own, ...radii], own, [...pins, ...sizes], [...pins, ...radii], pins, []];
   if (x.length > 200) tries.splice(0, 6, own, pins);
-  for (const pin of [...tries.filter((l, i) => i === tries.length - 1 || (l.length && (l.length !== tries[i + 1].length || i === 2))), null]) {
+  // rounded and cut corners of an outline keep their size while its sides become longer or shorter
+  const form = E.flatMap((e) => (e.type === "polyline" && base.has(e.id) && !regular(e) ? cornersOf(e).filter((c) => !held.some(({ d }) => d.ref.src === e.id && d.ref.pc === c.i)).flatMap((c) => c.read(e).map((h, i) => ({ w: 1, d: reads([[e.id, null]]), f: (X) => (c.read(make(e.id, X))[i] - h) * k }))) : []));
+  const first = !form.length ? [] : (x.length > 200 ? [[...own, ...form]] : [[...own, ...sizes, ...form], [...own, ...form], [...pins, ...form], form]).filter((l, i, A) => !i || l.length !== A[i - 1].length);
+  for (const pin of [...first, ...tries.filter((l, i) => i === tries.length - 1 || (l.length && (l.length !== tries[i + 1].length || i === 2))), null]) {
     const X = [...start], w = pin ? weight : weight.map(() => 1e-3), now = [...hard, ...(pin || [])];
     if (!solve(X, [...now, ...rest], start, w, 30) || (pin?.length && now.some((c) => !(Math.abs(c.f(X)) < 0.02)))) continue;
     if (!solve(X, now, null, null, 40)) continue;
@@ -377,6 +385,7 @@ function refind(e, old, part) {
   const g = partOf(old, part);
   if (!g) return null;
   if (!isCurve(part)) { const k = pointParts(e).find((q) => near(pointOf(e, q), g)); return k ?? null; }
+  if (e.type === "polyline" && old.type === "polyline") { const i = sideOn(e, g); return i == null ? null : `s${i}`; }
   return sides(e).find((q) => {
     const s = curveOfPart(e, q);
     if (s.t !== g.t) return false;
@@ -392,7 +401,7 @@ export function syncCons(prev, next, cmd, locked = () => false) {
   const ents = next.entities, old = prev.entities;
   const tied = (next.cons || []).length, pars = ents.some(isPar);
   const infer = next.space?.kind === "sketch" ? next.settings.skInfer !== false : next.settings.conInfer; // a sketch is tied together while it is drawn
-  if (!tied && !pars && !(infer && ents.length > old.length)) return { doc: next };
+  if (!tied && !pars && !(infer && (ents.length > old.length || cmd === "FILLET"))) return { doc: next };
   const was = idMap(old), by = idMap(ents), relax = RELAX.has(cmd);
   let cons = next.cons || [];
   if (ents !== old && cons.length) {
@@ -402,6 +411,13 @@ export function syncCons(prev, next, cmd, locked = () => false) {
       if (!older.has(o.id)) { swap.push(o); continue; }
       // an object that was erased takes its constraints along; one from another space rests
       if (o.a.some((r) => was.has(r[0]) && !by.has(r[0]))) continue;
+      // a point on a corner that was rounded stays where the two sides of it would meet
+      const c0 = o.k === "coin" && !o.conc && o.a.every((r) => !isCurve(r[1])) ? o.a.findIndex((r) => typeof r[1] === "number" && recut(was.get(r[0]), by.get(r[0])) && refind(by.get(r[0]), was.get(r[0]), r[1]) == null) : -1;
+      if (c0 >= 0) {
+        const [id, i] = o.a[c0], other = o.a[1 - c0], S = sidesAt(was.get(id), by.get(id), i), q = recut(was.get(other[0]), by.get(other[0])) ? refind(by.get(other[0]), was.get(other[0]), other[1]) : other[1];
+        if (S && q != null) swap.push(...S.map((n, j) => ({ ...o, id: j ? uid("k") : o.id, a: [[other[0], q], [id, `s${n}`]] })));
+        continue;
+      }
       let keep = true;
       const a = o.a.map((r) => {
         const e = by.get(r[0]), p = was.get(r[0]);
@@ -436,7 +452,7 @@ export function syncCons(prev, next, cmd, locked = () => false) {
     const names = new Set(old.filter((d) => isPar(d) && by.get(d.id)?.par).map((d) => d.par.name.toLowerCase())), gone = old.filter((d) => isPar(d) && !by.has(d.id)), v = gone.length && valuesOf(prev);
     list = ents.map((q) => {
       if (!isPar(q)) return q;
-      const d = q.ref && Object.keys(q.ref).length ? q : { ...q, ref: findRefs(was.get(q.id) || q, was.has(q.id) ? old : ents) };
+      const e = q.ref && Object.keys(q.ref).length ? q : { ...q, ref: findRefs(was.get(q.id) || q, was.has(q.id) ? old : ents) }, d = was.has(q.id) ? retie(e, was.get(q.id), old, was, by) : e;
       const n = d.par.name.toLowerCase();
       if (!was.has(d.id)) { if (names.has(n)) { const { par, ...r } = d; return r; } names.add(n); }
       let x = d.par.expr;
@@ -448,6 +464,11 @@ export function syncCons(prev, next, cmd, locked = () => false) {
   if (infer && ents.length > old.length && ents.length - old.length < 200) {
     const born = list.filter((e) => !was.has(e.id) && canTie(e) && e.type !== "text" && e.type !== "insert");
     if (born.length) cons = [...cons, ...detect(born, list, cons)];
+  }
+  if (infer && (cmd === "FILLET")) {
+    // new fillets of an outline stay tangent to its sides
+    const cut = list.filter((e) => recut(was.get(e.id), e));
+    if (cut.length) cons = [...cons, ...detect(cut, cut, cons).filter((o) => o.k === "tan")];
   }
   let doc = cons === (next.cons || []) && list === ents ? next : { ...next, cons, entities: list };
   const seeds = list.filter((e) => e !== was.get(e.id) && e.type !== "dim").map((e) => e.id);

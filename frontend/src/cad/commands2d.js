@@ -557,6 +557,7 @@ function* filletCmd(isChamfer) {
       if (!e) return;
       if (e.type !== "polyline") { log("Çoklu çizgi seçin", "err"); continue; }
       const { ent, done } = filletPoly(e, new Set(e.pts.keys()), s.filletR, ch);
+      if (e.closed && !e.reg && done === 4 && e.pts.length === 4) ent.reg = "c"; // as from RECTANG: the four corners stay alike
       if (done) setEntities((l) => l.map((x) => (x.id === e.id ? ent : x)));
       return log(`${done} köşe işlendi${done < e.pts.length ? `, ${e.pts.length - done} köşe olduğu gibi kaldı` : ""}`, done ? "result" : "warn");
     }

@@ -59,10 +59,58 @@ export function findRefs(d, ents) {
   return d.kind === "angular" && !keys.every((k) => ref[k]) ? {} : ref;
 }
 
-function follow(d, prevDim, prev, next) {
-  const n = { ...d }, ref = d.ref;
+// The side of a polyline that lies on the piece g, also when it became shorter or longer. Returns its number or null.
+export function sideOn(e, g) {
+  const i = polySegs(e).findIndex((s) => {
+    if (s.t !== g.t) return false;
+    if (s.t === "arc") return same(s.c, g.c) && Math.abs(s.r - g.r) < 1e-6;
+    const u = norm(sub(g.p2, g.p1)), a = dot(sub(s.p1, g.p1), u), b = dot(sub(s.p2, g.p1), u);
+    return Math.abs(cross(u, sub(s.p1, g.p1))) < 1e-6 && Math.abs(cross(u, sub(s.p2, g.p1))) < 1e-6 && Math.max(a, b) > 1e-6 && Math.min(a, b) < dist(g.p1, g.p2) - 1e-6;
+  });
+  return i < 0 ? null : i;
+}
+// The two straight sides that met in a corner of o, as numbers on n, which lost that corner to a fillet or chamfer. null: there are none.
+export function sidesAt(o, n, i) {
+  const S = polySegs(o), k = o.pts.length, A = S[o.closed ? (i - 1 + k) % k : i - 1], B = S[i];
+  if (A?.t !== "line" || B?.t !== "line") return null;
+  const a = sideOn(n, A), b = sideOn(n, B);
+  return a == null || b == null || a === b ? null : [a, b];
+}
+export const recut = (o, n) => o !== n && o?.type === "polyline" && n?.type === "polyline" && o.pts.length !== n.pts.length;
+
+// Corners and sides of a polyline are known by number, and rounding a corner shifts the numbers. The dimension is tied to the same
+// places again; a corner that was rounded stays the place where its two sides would meet. Refs already renewed for this edit are remembered.
+const renewed = new WeakMap();
+export function retie(d, prevDim, prevEnts, prev, next) {
+  const ref = d.ref, cut = (id) => recut(prev.get(id), next.get(id));
+  if (!ref || renewed.get(ref) === prevEnts) return d;
+  const out = {}, side = (id, i) => { const g = cut(id) ? polySegs(prev.get(id))[i] : null; return cut(id) ? g && sideOn(next.get(id), g) : i; };
+  let hit = false;
   if (ref.src) {
-    const s = round(next.get(ref.src), ref.pc), o = next.get(ref.src) === prev.get(ref.src) ? s : round(prev.get(ref.src), ref.pc);
+    if (ref.pc == null || !cut(ref.src)) return d;
+    const pc = side(ref.src, ref.pc);
+    hit = true;
+    if (pc != null) Object.assign(out, { src: ref.src, pc });
+  } else for (const [k, [id, i]] of Object.entries(ref)) {
+    const o = prev.get(id), n = next.get(id);
+    if (!cut(id) && !(i?.x && cut(i.x[1]))) { out[k] = ref[k]; continue; }
+    hit = true;
+    if (k === "n") { const s = side(id, i.s); if (s != null) out[k] = [id, { s }]; continue; }
+    const p = i?.x ? crossing(ref[k], prev) : at(o, i);
+    if (!p || !(d.par || same(p, prevDim[k]))) continue;
+    if (i?.x) { const a = side(id, i.x[0]), b = side(i.x[1], i.x[2]); if (a != null && b != null) out[k] = [id, { x: [a, i.x[1], b] }]; continue; }
+    const j = snapAt(n, p), s = j < 0 && i < o.pts.length ? sidesAt(o, n, i) : null;
+    if (j >= 0) out[k] = [id, j]; else if (s) out[k] = [id, { x: [s[0], id, s[1]] }];
+  }
+  if (!hit) return d;
+  renewed.set(out, prevEnts);
+  return { ...d, ref: out };
+}
+
+function follow(d, prevDim, prev, next) {
+  const n = { ...d }, ref = d.ref, cut = (id) => recut(prev.get(id), next.get(id));
+  if (ref.src) {
+    const s = round(next.get(ref.src), ref.pc), o = next.get(ref.src) === prev.get(ref.src) ? s : cut(ref.src) ? prevDim : round(prev.get(ref.src), ref.pc);
     if (!s || s.r == null) return { ...d, ref: {} };
     if (s === o || !o || !same(o.c, prevDim.c) || Math.abs(o.r - prevDim.r) > 1e-6) return d;
     const dr = s.r - d.r;
@@ -76,8 +124,14 @@ function follow(d, prevDim, prev, next) {
   for (const [k, [id, i]] of Object.entries(ref)) {
     const s = next.get(id), o = prev.get(id);
     if (k === "n") {
-      const like = s?.type === o?.type && (s?.pts?.length === o?.pts?.length), t = like ? squareTo(s, i.s) : null;
+      const like = s?.type === o?.type, t = like ? squareTo(s, i.s) : null;
       if (t == null) { lost = { ...(lost || ref) }; delete lost[k]; } else n.rotated = t;
+      continue;
+    }
+    if (cut(id) || (i?.x && cut(i.x[1]))) { // tied again by retie
+      const b = i?.x ? crossing(ref[k], next) : at(s, i);
+      cnt++;
+      if (b) { moved = add(moved, sub(b, d[k])); n[k] = b; }
       continue;
     }
     if (i?.x) {
@@ -146,6 +200,7 @@ export function syncDims(prevEnts, ents) {
     if (d.kind === "linear" && d.rotated == null) d = { ...d, rotated: linearDir(d)[0] ? "h" : "v" };
     if (!p) return scaleOf({ ...d, ref: findRefs(d, ents) }, next);
     if (!d.ref) d = { ...d, ref: findRefs(p, prevEnts) };
+    d = retie(d, p, prevEnts, prev, next);
     return Object.keys(d.ref).length ? follow(d, p, prev, next) : d;
   });
 }

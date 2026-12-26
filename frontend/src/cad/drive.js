@@ -5,7 +5,7 @@ import { chamferTo } from "./quickdim";
 import { dist, sub, add, mul, dot, cross, norm, perp, len, polar, ang, mid, span, rad, bbox, samplePts, polySegs, bulgeOf, snapPoints, transform, mTranslate, mScale, pointInPoly, isClosed, expandInsert, TAU } from "./geom";
 import { findRefs, crossing, squareTo } from "./assoc";
 import { dimGeom, linearDir } from "./dims";
-import { regular, alikeCorners } from "./regular";
+import { regular, alikeCorners, chamfersOf } from "./regular";
 
 const SHAPES = new Set(["line", "polyline", "circle", "arc", "ellipse", "spline"]);
 const FEATURES = new Set([...SHAPES, "insert", "point", "text", "table", "image", "xline", "ray", "attdef", "sym"]);
@@ -155,7 +155,8 @@ function reshape(comp, d, value, others, bodies = []) {
   const where = (p, ref) => {
     const v = !bodies.some((l) => l.some((e) => e.id === ref?.[0])) && P.find((q) => near(q.p, p));
     if (v) return { d: [v.i, v.i + 1], f: (X) => at(v.i, X) };
-    const m = ref && model.get(ref[0]);
+    const m = ref && model.get(ref[0]), o = m && ref[1]?.x && model.get(ref[1].x[1]);
+    if (ref?.[1]?.x) return o ? { d: [...new Set([...m.d, ...o.d])], f: (X) => { const q = crossing(ref, { get: (id) => model.get(id).make(X) }); return q ? N(q) : [NaN, NaN]; } } : null; // where two sides would meet
     return m ? { d: m.d, f: (X) => N(spot(m.make(X), ref[1])) } : null;
   };
     // ends of curves whose points are not unknowns themselves
@@ -173,6 +174,11 @@ function reshape(comp, d, value, others, bodies = []) {
     if (v) both([...q.d, v.i, v.i + 1], (X) => sub(arcOf(q, X).c, at(v.i, X)));
     else { const o = S.slice(0, i).find((u) => u.t === "arc" && near(u.s.c, q.s.c)); if (o) both([...q.d, ...o.d], (X) => sub(arcOf(q, X).c, arcOf(o, X).c)); }
   });
+  // a cut corner keeps its size while the sides next to it become longer or shorter
+  for (const e of comp) if (e.type === "polyline" && !regular(e) && !alikeCorners(e)) for (const [i, a, b] of chamfersOf(e)) {
+    const { Q } = model.get(e.id), v = (q, X) => sub(at(q.b, X), at(q.a, X));
+    for (const o of [Q[a], Q[b]]) { const leg = (X) => dot(v(Q[i], X), norm(v(o, X))), l = leg(x); cons.push({ w: FIRM, d: [Q[i], o].flatMap((q) => [q.a, q.a + 1, q.b, q.b + 1]), f: (X) => leg(X) - l }); }
+  }
   const lines = S.filter((q) => q.t === "line" && q.a !== q.b), D = (q) => [q.a, q.a + 1, q.b, q.b + 1], vec = (q, X) => sub(at(q.b, X), at(q.a, X));
   const L0 = (q) => dist(q.s.p1, q.s.p2) * k;
   // the legs of an angle and the measured direction are set by the dimension itself

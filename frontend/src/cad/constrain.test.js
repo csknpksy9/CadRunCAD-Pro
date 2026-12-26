@@ -1,6 +1,8 @@
 // Constraints: what is tied together stays so after an edit, a new value or a copy
 import { syncCons, makeCon, addCons, detect, valuesOf, driveTied, pointOf } from "./constrain";
-import { transform, mTranslate, dist, sub, cross, dot, polar, uid } from "./geom";
+import { syncDims } from "./assoc";
+import { filletPoly } from "./modify";
+import { transform, mTranslate, dist, sub, cross, dot, polar, polySegs, uid } from "./geom";
 
 const L = (id, p1, p2) => ({ id, type: "line", layer: "0", p1, p2 }), PL = (id, pts, closed = true) => ({ id, type: "polyline", layer: "0", pts, closed }), C = (id, c, r) => ({ id, type: "circle", layer: "0", c, r });
 const D = (entities, cons = [], o = {}) => ({ entities, cons, settings: {}, ...o });
@@ -73,4 +75,23 @@ test("random shapes stay consistent after random moves", () => {
     near(get(m, `l${i}`).p1, q); m.entities.forEach((e, j) => near(e.p2, m.entities[(j + 1) % N].p1));
   }
   expect(uid("k")).toBeTruthy();
+});
+describe("rounding corners of an outline with sizes", () => {
+  const dim = (id, p1, p2, par, o) => ({ id, type: "dim", layer: "0", kind: "linear", rotated: "h", p1, p2, off: [60, -20], par, ...o });
+  const E = [{ id: "o", type: "point", layer: "0", p: [0, 0], org: true }, PL("a", [[0, 0], [120, 0], [120, 80], [0, 80]]), dim("d", [0, 0], [120, 0], { name: "d1", expr: "120" }), dim("e", [120, 0], [120, 80], { name: "d2", expr: "80" }, { rotated: "v", off: [140, 40] }), dim("m", [0, 80], [120, 80], undefined, { off: [60, 100] })];
+  const start = () => { const r = syncCons({ entities: [], cons: [], settings: {}, space: { kind: "sketch", id: "s" } }, { entities: E, cons: [{ id: "f", k: "fix", a: [["o", "p"]], v: [0, 0] }], settings: {}, space: { kind: "sketch", id: "s" } }).doc; return { ...r, entities: syncDims(E, r.entities) }; };
+  const step = (d, f, cmd) => { const n = { ...d, entities: d.entities.map(f) }, r = syncCons(d, n, cmd); if (r.error) throw new Error(r.error); return { ...r.doc, entities: syncDims(d.entities, r.doc.entities) }; };
+  const box = (e) => { const S = polySegs(e).filter((s) => s.t === "line").flatMap((s) => [s.p1, s.p2]), x = S.map((p) => p[0]), y = S.map((p) => p[1]); return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)]; };
+  for (const [name, corners, r, ch, reg] of [["all rounded", [0, 1, 2, 3], 10, 0, "c"], ["all cut", [0, 1, 2, 3], 0, 10, "c"], ["one rounded", [0], 10, 0], ["another cut", [2], 0, 10]]) test(name, () => {
+    const d = start(), want = { ...filletPoly(get(d, "a"), new Set(corners), r, ch).ent, ...(reg ? { reg } : {}) };
+    const f = step(d, (e) => (e.id === "a" ? want : e), r ? "FILLET" : "CHAMFER");
+    near(get(f, "a").pts, want.pts); near(get(f, "a").bulges, want.bulges);
+    near([get(f, "d").p1, get(f, "d").p2, get(f, "m").p1, get(f, "m").p2], [[0, 0], [120, 0], [0, 80], [120, 80]]);
+    // the sizes still hold the outer edges, and the corners keep their form
+    const g = step(f, (e) => (e.id === "d" ? { ...e, par: { name: "d1", expr: "150" } } : e.id === "e" ? { ...e, par: { name: "d2", expr: "60" } } : e)), G = get(g, "a");
+    near(box(G), [0, 0, 150, 60], 4); near([get(g, "d").p2, get(g, "m").p2], [[150, 0], [150, 60]], 4);
+    polySegs(G).forEach((s) => { if (s.t === "arc") expect(s.r).toBeCloseTo(10, 3); else if (ch && Math.abs(s.p1[0] - s.p2[0]) > 1e-3 && Math.abs(s.p1[1] - s.p2[1]) > 1e-3) near([Math.abs(s.p1[0] - s.p2[0]), Math.abs(s.p1[1] - s.p2[1])], [10, 10], 3); });
+    // rounding one more corner afterwards leaves everything where it is
+    if (corners.length === 1) { const i = G.pts.findIndex((p) => dist(p, [150, 0]) < 1e-3), h = filletPoly(G, new Set([i]), 5, 0).ent, k = step(g, (e) => (e.id === "a" ? h : e), "FILLET"); near(get(k, "a").pts, h.pts, 4); near(get(k, "d").p2, [150, 0], 4); }
+  });
 });
