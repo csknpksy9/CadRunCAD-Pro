@@ -7,6 +7,7 @@ import { API } from "./io";
 import { scaleLabel } from "./sheet";
 import { enter, layoutSheet, layoutsOf, outOfSpace } from "./spaces";
 import { fieldsOf } from "./titleblock";
+import { closeParts, openPart } from "./parts";
 import { payload } from "./solid";
 import { facts, followed } from "./modeldata";
 import { VIEW_NAMES, detailEntities, hasViews, renewViews, sectionFrame, viewDirs, viewEntities, viewNear, viewSym } from "./views";
@@ -18,19 +19,31 @@ function* pt(msg, o = {}) { const r = yield { kind: "point", msg, ...o }; return
 const sym = (e) => ({ id: uid(), type: "sym", anno: true, th: doc().settings.dimtxt, layer: annoLayer(), color: "BYLAYER", ...e });
 const nextLetter = () => { const used = new Set(doc().entities.filter((e) => e.type === "sym" && ["cut", "detail"].includes(e.kind)).map((e) => e.letter)); return [..."ABCDEFGHJKLMNPRSTUVWXYZ"].find((c) => !used.has(c)) || "A"; };
 
-async function project(views) {
-  const features = payload(doc());
-  if (!features.length) throw new Error("Önce 3B sekmesinde katı bir model oluşturun");
+// What a view shows: everything, or only a part (part) or some features (feats) of the model
+export const sourceOf = (v) => ({ ...(v.part ? { part: v.part } : {}), ...(v.feats ? { feats: v.feats } : {}) });
+export function shownBy(d, { part, feats }) {
+  if (part) return d.parts?.[part] ? payload(openPart(closeParts(outOfSpace(d)), part)) : [];
+  const L = payload(feats ? closeParts(outOfSpace(d)) : d); if (!feats) return L;
+  const ids = new Set(feats), own = L.filter((f) => ids.has(f.id)), used = new Set(own.map((f) => f.params.part).filter(Boolean));
+  return L.filter((f) => ids.has(f.id) || (f.type === "part" && used.has(f.id)));
+}
+export async function projectOne(features, views) {
   try {
     const { data } = await axios.post(`${API}/cad/drawing`, { features, views });
     data.errors.filter((e) => !e.warn).forEach((e) => log(`Model özelliği atlandı: ${e.message}`, "warn"));
-    return data.views;
+    return data.views.map((v) => ({ ...v, bodies: data.bodies }));
   } catch (e) { throw new Error(e.response?.data?.detail || e.message); }
+}
+async function project(views) {
+  const by = new Map(); views.forEach(({ part, feats, ...v }) => { const s = { part, feats }, k = JSON.stringify(s); if (!by.has(k)) by.set(k, { s, L: [] }); by.get(k).L.push(v); });
+  const jobs = [...by.values()].map(({ s, L }) => ({ features: shownBy(doc(), s), L })).filter((j) => j.features.length);
+  if (!jobs.length) throw new Error("Önce 3B sekmesinde katı bir model oluşturun");
+  return (await Promise.all(jobs.map((j) => projectOne(j.features, j.L)))).flat();
 }
 
 // ---------- drawing sheets ----------
 export const drawingsOf = (d) => layoutsOf(d).filter((l) => hasViews(d.space?.kind === "layout" && d.space.id === l.id ? d.entities : l.entities));
-const stampOf = (d) => { const s = JSON.stringify(payload(d)); let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return `${s.length}:${h}`; };
+export const stampOf = (d) => { const s = JSON.stringify(payload(d)); let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return `${s.length}:${h}`; };
 export const newName = (d) => { const used = new Set(layoutsOf(d).map((l) => l.name)); let i = 1; while (used.has(`Resim${i}`)) i++; return `Resim${i}`; };
 export const projectViews = (names, o) => { const D = viewDirs(o.front, o.turns); return project(names.map((n) => ({ id: n, ...D[n], hidden: o.hidden && n !== "iso", smooth: o.smooth }))); };
 // Puts a finished sheet into the drawing and opens it
@@ -67,11 +80,11 @@ register("VIEWADD", function* () {
   const at = yield* pt(`${VIEW_NAMES[role]} görünüşün merkezi (ön görünüşle hizaya yaklaşınca hizalanır)`);
   if (!at) return;
   const space = doc().space.id;
-  project([{ id: "v", ...D, hidden: flags.hidden, smooth: flags.smooth }]).then(([v]) => {
+  project([{ id: "v", ...D, hidden: flags.hidden, smooth: flags.smooth, ...sourceOf(base) }]).then(([v]) => {
     if (doc().space?.id !== space) return log("Görünüş eklenmedi: pafta kapatıldı", "warn");
     const k = base.k || 1, id = uid("v"), o = sub(at, mul([(v.bbox[0] + v.bbox[2]) / 2, (v.bbox[1] + v.bbox[3]) / 2], k));
     if (role !== "iso") for (const i of [0, 1]) if (Math.abs(o[i] - base.p[i]) < 10 && Math.abs(o[1 - i] - base.p[1 - i]) > 10) o[i] = base.p[i];
-    setEntities((l) => [...l, ...viewEntities(id, v, o, doc().layers, 1, k, flags.centers), sym(viewSym(id, v, o, 1, { k, role, ...flags }))]);
+    setEntities((l) => [...l, ...viewEntities(id, v, o, doc().layers, 1, k, flags.centers), sym(viewSym(id, v, o, 1, { k, role, ...flags, ...sourceOf(base) }))]);
     log(`${VIEW_NAMES[role]} görünüş eklendi`, "result");
   }).catch((e) => log(`Görünüş alınamadı: ${e.message}`, "err"));
 }, { alias: ["GORUNUSEKLE"] });
@@ -91,10 +104,10 @@ register("SECTIONVIEW", function* () {
   if (!at) return;
   const look = mul(n, flip(at) ? -1 : 1), f = sectionFrame(parent, p, q, look);
   log("Kesit hesaplanıyor...");
-  project([{ id: "s", n: f.n, x: f.x, cut: f.cut, hidden: false, smooth: !!parent.smooth }]).then(([v]) => {
+  project([{ id: "s", n: f.n, x: f.x, cut: f.cut, hidden: false, smooth: !!parent.smooth, ...sourceOf(parent) }]).then(([v]) => {
     // aligned with the parent across the viewing direction, centred on the picked point along it
     const k = parent.k || null, c = mul([(v.bbox[0] + v.bbox[2]) / 2, (v.bbox[1] + v.bbox[3]) / 2], k || 1), free = sub(at, c), o = f.upright ? [free[0], parent.p[1]] : [parent.p[0], free[1]], id = uid("v");
-    setEntities((l) => [...l, sym({ kind: "cut", letter, p, q, flip: flip(at) }), ...viewEntities(id, v, o, doc().layers, gctx.anno, k, parent.centers !== false), sym(viewSym(id, v, o, gctx.anno, { label: `${letter}-${letter}`, cut: f.cut, hidden: false, ...(k ? { k, smooth: !!parent.smooth, centers: parent.centers !== false } : {}) }))]);
+    setEntities((l) => [...l, sym({ kind: "cut", letter, p, q, flip: flip(at) }), ...viewEntities(id, v, o, doc().layers, gctx.anno, k, parent.centers !== false), sym(viewSym(id, v, o, gctx.anno, { label: `${letter}-${letter}`, cut: f.cut, hidden: false, ...sourceOf(parent), ...(k ? { k, smooth: !!parent.smooth, centers: parent.centers !== false } : {}) }))]);
     log(`${letter}-${letter} kesiti eklendi`, "result");
   }).catch((e) => log(`Kesit alınamadı: ${e.message}`, "err"));
 }, { alias: ["VIEWSECTION", "KESITGORUNUS"] });
@@ -121,15 +134,20 @@ register("DETAILVIEW", function* () {
   log(`${letter} detayı ${k} kat büyütüldü; üzerindeki ölçüler gerçek değeri yazar`, "result");
 }, { alias: ["VIEWDETAIL", "DETAY"] });
 
+// The mass on a sheet that shows one part follows that part
+function weighed(d, l, got) {
+  const v = l.mech && l.entities.find((e) => e.kind === "view" && got.has(e.view)), mass = v && facts(d, got.get(v.view).bodies).mass;
+  return mass ? { ...l.sheet, ...followed(l.sheet, { mass }) } : l.sheet;
+}
 // Takes every view of the model anew, on all sheets
 async function renew() {
   const d = outOfSpace(doc()), places = [d.entities, ...layoutsOf(d).map((l) => l.entities || [])], stamp = stampOf(doc());
   const vs = places.flat().filter((e) => e.type === "sym" && e.kind === "view" && e.n);
   if (!vs.length) return 0;
-  const got = new Map((await project(vs.map((v) => ({ id: v.view, n: v.n, x: v.x, cut: v.cut, hidden: v.hidden, smooth: !!v.smooth })))).map((v) => [v.id, v]));
+  const got = new Map((await project(vs.map((v) => ({ id: v.view, n: v.n, x: v.x, cut: v.cut, hidden: v.hidden, smooth: !!v.smooth, ...(v.slice ? { slice: true } : {}), ...(v.whole ? { whole: v.whole } : {}), ...sourceOf(v) })))).map((v) => [v.id, v]));
   commit((now) => {
     const q = outOfSpace(now), anno = 1 / (q.sheet?.scale || 1);
-    return enter({ ...q, entities: renewViews(q.entities, got, q.layers, anno), ...(q.layouts ? { layouts: q.layouts.map((l) => (hasViews(l.entities) ? { ...l, model: stamp, entities: renewViews(l.entities, got, q.layers, 1) } : l)) } : {}) }, now.space);
+    return enter({ ...q, entities: renewViews(q.entities, got, q.layers, anno), ...(q.layouts ? { layouts: q.layouts.map((l) => (hasViews(l.entities) ? { ...l, model: stamp, sheet: weighed(now, l, got), entities: renewViews(l.entities, got, q.layers, 1) } : l)) } : {}) }, now.space);
   });
   return got.size;
 }
@@ -140,7 +158,7 @@ register("VIEWUPDATE", () => {
 // What the title block took from the model (material, mass, size) follows it
 function follow(id, tell) {
   const { doc: d, bodies, building } = getState(), l = layoutsOf(d).find((x) => x.id === id);
-  if (building || !l || d.space?.id !== id || !hasViews(d.entities) || !bodies.some((b) => b.solid)) return;
+  if (building || !l || l.mech || d.space?.id !== id || !hasViews(d.entities) || !bodies.some((b) => b.solid)) return;
   const patch = followed({ ...d.sheet, ...l.sheet }, facts(d, bodies));
   if (!patch) return;
   setSheet(patch);

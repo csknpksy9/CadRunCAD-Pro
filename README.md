@@ -77,14 +77,17 @@ Sınırlar: hesap doğrusaldır; plastik şekil değiştirme, büyük yer deği�
 
 ## Makine elemanları
 
-"Makine Elemanları" sekmesinde 18 hesap vardır: mil, kama, rulman, segman, ISO geçme, sıkı geçme, cıvata bağlantısı, cıvata grubu, köşe kaynağı, dişli çifti, kayış, zincir, hareket vidası, basma, çekme ve burulma yayı, burkulma, bileşik gerilme. Değerleri yazdıkça sonuç, denetimler, hesap adımları ve kaynak görünür; hesaplar çizimle birlikte saklanır, rapor olarak kaydedilir.
+"Makine Elemanları" sekmesinde 66 hesap vardır: mil, yatak, geçme, cıvata, perçin, kaynak, düz, konik ve sonsuz vidalı dişli, kayış, zincir, kaplin, kavrama, fren, volan, yay, mukavemet, yorulma, vinç ve halat, mengene. Değerleri yazdıkça sonuç, denetimler, hesap adımları ve kaynak görünür; hesaplar çizimle birlikte saklanır, rapor olarak kaydedilir.
 
 - Mil, kama, rulman, cıvata, dişli (gerçek evolvent dişli, helis dahil) ve yaylar tek düğmeyle 3B model olur. Hesap değişince "Modeli güncelle" aynı özellikleri yeniler, üzerlerine eklediğiniz işlemler kalır.
 - Mil modelde çift tıklanınca kademe boyları, çapları ve toplam boyu üzerinde yazar ve oradan değişir. Bir kademenin boyu değişince toplam boyun değişmesi ya da sabit kalması ve farkı alan kademe seçilir. Kama yuvaları, aynı eksendeki rulmanlar ve hesaptaki yatak ve yük yerleri birlikte kayar; kademesine sığmayan yuva ve kendisiyle kesişen kesit bildirilir.
 - Mil kademelerine yazılan geçmeler (k6, h6) modele 3B tolerans olarak yazılır; CAM sekmesindeki Toleranslı Plan bunları okur. Tornada her çap kendi toleransının ortasına işlenir: Ø30 k6 için Ø30,0085, Ø35 h6 için Ø34,992. "Toleransları Çizime Aktar" aynı toleransları teknik resimdeki çap ölçülerine yazar.
 - Mil hesabı, çözülmüş statik analizle yan yana gösterilir.
+- "Projelerim" altındaki 19 proje (mengene, köprülü, monoray, kollu döner ve kule vinç takımı, palanga, çekme vinci, asansör kasnağı, konik dişli, sonsuz vida, kayış tahrikleri, kaplinler, yatak, volan) hesaptan parça parça kurulan bir 3B montaj olur.
+- "Teknik resim" düğmesi her parça için ölçüleri, ISO geçmeleri, geometrik toleransları, yüzey işaretleri ve anteti hazır bir pafta, montaj için poz numaralı parça listesi olan bir pafta çizer. "2B çizim" aynı resimleri çizim alanına gerçek ölçüde koyar.
+- Konik ve sonsuz vidalı dişlilerin dişleri modelde açılmaz, diş verileri resimdeki tablodadır. Halat kanalları halka olarak, kanca yaklaşık biçimiyle çizilir. Vinçlerin baş kirişi, yürütme ve döndürme tahriki tasarlanmaz.
 
-Hesaplar yayımlanmış bağıntılardan yazılmıştır ve tasarım tahminidir; standartların tam denetiminin yerine geçmez. Rulman yük sayıları ve dişli malzemesi dayanımları tipik katalog değerleridir, seçtiğiniz üreticinin değerleriyle denetleyin. Konik ve sonsuz vidalı dişliler, kavrama, fren ve kaymalı yataklar henüz yoktur.
+Hesaplar yayımlanmış bağıntılardan yazılmıştır ve tasarım tahminidir; standartların tam denetiminin yerine geçmez. Rulman yük sayıları ve dişli malzemesi dayanımları tipik katalog değerleridir, seçtiğiniz üreticinin değerleriyle denetleyin. Kaldırma makineleri ön tasarımdır; yapılmadan önce yetkili bir mühendisin onayı gerekir.
 
 ## İsteğe bağlı bulut kaydı
 

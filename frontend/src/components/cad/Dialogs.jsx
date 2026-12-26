@@ -29,6 +29,7 @@ import { ConfigDialog } from "./ConfigDialog";
 import { GridDialog } from "./GridDialog";
 import { CostDialog } from "./CostDialog";
 import { MachineDialog } from "./MachineDialog";
+import { ProjectsGallery } from "./ProjectsGallery";
 import { StartDialog } from "./StartDialog";
 import { ProfileDialog } from "./ProfileDialog";
 import { CamDialog } from "./CamDialogs";
@@ -138,6 +139,7 @@ const ProjectsDialog = () => {
   return (
     <DialogContent className={`${DLG} max-w-[680px]`} data-testid="projelerim-modal">
       <DialogHeader><DialogTitle className="text-[14px] text-white">Projelerim</DialogTitle><DialogDescription className="text-[11px] text-[#8C97A7]">Bulut projeleriniz yalnızca size görünür.</DialogDescription></DialogHeader>
+      <button data-testid="projects-gallery" onClick={() => setState({ dialog: "gallery" })} className="flex items-center gap-2 rounded border border-[#2F3746] bg-[#151820] px-3 py-2 text-left text-[12px] hover:border-[#00E5FF]"><Icon name="LayoutGrid" size={16} className="text-[#64D2FF]" /><span><span className="text-[#E6EDF3]">Makine projeleri</span><span className="ml-2 text-[11px] text-[#8C97A7]">Mengene, vinçler, dişli ve kayış tahrikleri, kaplinler: hesaptan tasarım ve teknik resim</span></span></button>
       {!signedIn ? (
         <div className="rounded border border-[#2F3746] bg-[#151820] p-4 text-[12px]" data-testid="projects-signin-required">
           {runtime.authEnabled ? <>Projeleri buluta kaydetmek için sağ üstten <b className="text-[#00E5FF]">Google ile giriş</b> yapın. Giriş yapmadan da çalışabilirsiniz: </> : <>Bu kurulumda bulut kaydı açık değil. </>}Dosya → Farklı Kaydet ile .cadrun dosyası kaydedilir. Kaydedilmemiş çalışma program kapanırsa kurtarılmak üzere saklanır.
@@ -325,7 +327,8 @@ const HELP = [
   ["Yüzey", "SURFEXTRUDE, SURFREVOLVE, SURFSWEEP, SURFLOFT, SURFPLANAR (düzlemsel yüzey), SURFPATCH (YAMA: kenar halkasını kapatır), SURFOFFSET, SURFTRIM (tıklanan taraf kalır; katıyı da yüzeyle böler), SURFRULED (cetvel yüzey), SURFEXTEND (yüzeyi uzatma), MIDSURFACE (orta yüzey), REPLACEFACE (yüzü değiştirme), MOLDSPLIT (kalıp), MOLDCORE (maça), SURFKNIT (dikme; kapanınca katı olur), THICKEN (KALINLASTIR) · LOFT kılavuz eğri de sorar"],
   ["Sac ve çeşitler", "SHEETBASE (SAC: kapalı taslak düz, açık taslak bükümlü sac), SHEETFLANGE (SACBUK: kenar bükme), SHEETHEM (kıvırma), SHEETBEND (taslaktan büküm), SHEETJOG (basamak), SHEETCORNER (köşe kapatma), SHEETCONVERT (katıyı saca çevirme), SHEETFORM (SEKILLENDIR: kabartma, panjur, köprü, boyunlu delik, kendi biçiminiz), SHEETRELIEF (KOSEBOSALT), SHEETLOFT (LOFTBUKUM: iki taslak arasında sac), SHEETFLAT (ACINIM: 2B çizime veya modelde), CONFIGS (CESITLER: aynı parçanın farklı ölçüleri)"],
   ["Profil", "PROFILE (PROFIL: hazır veya kendi profilinizi taslak çizgileri ve kenarlar boyunca ya da tek boy olarak yerleştirir), PROFILENEW (PROFILOLUSTUR: kapalı bir şekli profil olarak kaydeder), PROFILESECTION (PROFILKESIT: kesiti çizime koyar), PROFILKIRP, SECONDARYMEMBER (ara eleman), BASEPLATE (bağlantı levhası), ENDCAP (UCKAPAGI), GUSSET (BERKITME), CUTLIST (KESIMLISTESI)"],
-  ["Makine", "MACHINE (MAKINE: hesaplar) · MILHESABI, KAMAHESABI, RULMAN, SIKIGECME, ISOGECME, CIVATAHESABI, CIVATAGRUBU, KAYNAKHESABI, SEGMAN, DISLI, KAYIS, ZINCIR, HAREKETVIDASI, BASMAYAYI, CEKMEYAYI, BURULMAYAYI, BURKULMAHESABI, MOHR · KEYSEAT (KAMAYUVASI: mile veya göbeğe DIN 6885 yuvası), MACHTOL (TOLERANSAKTAR: modeldeki geçmeleri çizim ölçülerine yazar)"],
+  ["Makine", "MACHINE (MAKINE: hesaplar) · MILHESABI, KAMAHESABI, RULMAN, SIKIGECME, ISOGECME, CIVATAHESABI, CIVATAGRUBU, KAYNAKHESABI, SEGMAN, DISLI, KAYIS, ZINCIR, HAREKETVIDASI, BASMAYAYI, CEKMEYAYI, BURULMAYAYI, BURKULMAHESABI, MOHR · Diğer hesaplar: Makine Elemanları sekmesindeki açılır listelerde (kaplin, kavrama, fren, volan, konik dişli, sonsuz vida, kaynak, yorulma, vinç...)"],
+  ["Projelerim", "MACHPROJECTS (MAKINEPROJELERI: mengene, vinçler, palanga, çekme vinci, asansör kasnağı, konik dişli, sonsuz vida, kayış tahriki, kaplinler, volan) · hesap penceresinde 3B montajı kur, 2B çizim ve Teknik resim · MACHDRAWING (OTOMATIKRESIM), MACHFLAT (PROJE2B): son hesabın teknik resmi ve 2B çizimi · KEYSEAT (KAMAYUVASI: mile veya göbeğe DIN 6885 yuvası), MACHTOL (TOLERANSAKTAR: modeldeki geçmeleri çizim ölçülerine yazar)"],
   ["Analiz", "SIMNEW (ANALIZ), SIMMATERIAL (MALZEME) · mesnet: ANKASTRE, KIZAK, MENTESE, VERILENYER, YAYLIMESNET · yük: KUVVET, BASINC, TORK, UZAKYUK, YATAKYUKU, YERCEKIMI, MERKEZKAC, SICAKLIKYUKU, DAGITILMISKUTLE · ısı: SICAKLIK, TASINIM, ISINIM, ISIAKISI, ISIGUCU · TEMAS (sürtünme katsayısıyla), YERELAG, AGOR (ağı gör), COZ, SONUC, CANLANDIR, DEGEROKU, KESIT3B, ANALIZRAPORU · kalıcı şekil değiştirme, büyük yer değiştirme ve kabuk: analiz panelinde Seçenekler · hazırlık: GEOMETRIDENETLE, SADELESTIR, YUZBOL"],
   ["Dosya", "NEW (YENI: yeni parça, montaj, teknik resim, 2B çizim ve son dosyalar), CLOSE (KAPAT), OPEN, QSAVE, SAVEAS, PROJECTS, IMPORT, EXPORTDWG (DWG), EXPORTDXF (DXF), EXPORTSTEP (STEP: 3B ölçü, tolerans ve renklerle), EXPORTSTL (STL), EXPORTIGES, EXPORT (biçim ve sürüm seçerek kaydet: DWG, DXF R12-2018, DWT, PLT, SVG, BREP, 3MF, OBJ, PLY, GLB) · dosyaları pencereye sürükleyip bırakabilirsiniz"],
   ["Görünüm", "ZOOM (Z: kapsam, önceki, nesne, merkez, ölçek), VIEW (kayıtlı), UCS, VPORTS, LWDISPLAY, 2D, 3D, TOP/FRONT/RIGHT/ISO, VSWIRE, VSSHADED, VSEDGES, LAYER (LA)"],
@@ -375,6 +378,7 @@ export const Dialogs = () => {
       {d === "cost" && <CostDialog />}
       {d === "grid" && <GridDialog />}
       {d === "machine" && <MachineDialog />}
+      {d === "gallery" && <ProjectsGallery />}
       <CamDialog d={d} />
       {d === "help" && <HelpDialog />}
       {d === "about" && <AboutDialog />}

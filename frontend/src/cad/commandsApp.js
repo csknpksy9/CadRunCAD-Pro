@@ -15,6 +15,7 @@ import { seated } from "./commandsAsm";
 import "./commandsSurf";
 import "./commandsProf";
 import "./commandsMach";
+import "./commandsProj";
 import "./commandsEval";
 import "./commandsShape";
 import "./commandsRef";

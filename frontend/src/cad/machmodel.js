@@ -3,17 +3,17 @@
 import { keyFor, KEY_LENGTHS } from "./machtables";
 
 const PI = Math.PI, rad = (a) => (a * PI) / 180, deg = (a) => (a * 180) / PI, inv = (a) => Math.tan(a) - a;
-const at2 = (r, a, c = [0, 0]) => [c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)];
-const line = (id, p1, p2) => ({ id, type: "line", layer: "0", color: "BYLAYER", p1, p2 });
-const arc = (id, c, r, a0, a1) => ({ id, type: "arc", layer: "0", color: "BYLAYER", c, r, a0, a1 });
-const circle = (id, c, r) => ({ id, type: "circle", layer: "0", color: "BYLAYER", c, r });
-const axis = (y, x0, x1) => ({ id: "ax", type: "line", layer: "Konstrüksiyon", color: "BYLAYER", p1: [x0, y], p2: [x1, y] });
+export const at2 = (r, a, c = [0, 0]) => [c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)];
+export const line = (id, p1, p2) => ({ id, type: "line", layer: "0", color: "BYLAYER", p1, p2 });
+export const arc = (id, c, r, a0, a1) => ({ id, type: "arc", layer: "0", color: "BYLAYER", c, r, a0, a1 });
+export const circle = (id, c, r) => ({ id, type: "circle", layer: "0", color: "BYLAYER", c, r });
+export const axis = (y, x0, x1) => ({ id: "ax", type: "line", layer: "Konstrüksiyon", color: "BYLAYER", p1: [x0, y], p2: [x1, y] });
 // A closed outline through its corners; equal neighbours are left out. ids follow the corners, so they stay when sizes change
-const outline = (P, k = "p") => { const L = P.filter((q, i) => Math.hypot(...q.p.map((v, j) => v - P[(i + 1) % P.length].p[j])) > 1e-7 || q.arc); return L.map((q, i) => (q.arc ? arc(`${k}${q.id}`, ...q.arc) : line(`${k}${q.id}`, q.p, L[(i + 1) % L.length].p))); };
-const corners = (P) => P.map((p, i) => ({ id: i, p }));
+export const outline = (P, k = "p") => { const L = P.filter((q, i) => Math.hypot(...q.p.map((v, j) => v - P[(i + 1) % P.length].p[j])) > 1e-7 || q.arc); return L.map((q, i) => (q.arc ? arc(`${k}${q.id}`, ...q.arc) : line(`${k}${q.id}`, q.p, L[(i + 1) % L.length].p))); };
+export const corners = (P) => P.map((p, i) => ({ id: i, p }));
 
 // Collects features by role; ref(role) is their id in the document
-const maker = (ref) => {
+export const maker = (ref) => {
   const L = [];
   return {
     L,
@@ -49,8 +49,8 @@ function shaftModel(v, _, [x, y, z], ref) {
   keys.forEach(([i, k, c, r]) => slot(m, i, k, c, y, z + r - k.t1, body, k.t1 + 1));
   return { L: m.L, warn, seats: S.map((s, i) => ({ curve: `${ref("prof")}pd${i}`, body: ref("body"), d: s.d, code: String(s.fit || "").trim() })).filter((s) => s.code) };
 }
-const slotEnts = (k, c, y) => { const h = k.b / 2, l = k.L / 2 - h; return [line("s0", [c - l, y - h], [c + l, y - h]), arc("s1", [c + l, y], h, -PI / 2, PI / 2), line("s2", [c + l, y + h], [c - l, y + h]), arc("s3", [c - l, y], h, PI / 2, 1.5 * PI)]; };
-function slot(m, i, k, c, y, floor, target, h) { m.add(`key${i}`, "extrude", "Kama yuvası", { sketch: m.sketch(`keysk${i}`, "Kama yuvası taslağı", { std: "XY", d: floor }, slotEnts(k, c, y)), op: "cut", h, flip: 1, target }); }
+export const slotEnts = (k, c, y) => { const h = k.b / 2, l = k.L / 2 - h; return [line("s0", [c - l, y - h], [c + l, y - h]), arc("s1", [c + l, y], h, -PI / 2, PI / 2), line("s2", [c + l, y + h], [c - l, y + h]), arc("s3", [c - l, y], h, PI / 2, 1.5 * PI)]; };
+export function slot(m, i, k, c, y, floor, target, h) { m.add(`key${i}`, "extrude", "Kama yuvası", { sketch: m.sketch(`keysk${i}`, "Kama yuvası taslağı", { std: "XY", d: floor }, slotEnts(k, c, y)), op: "cut", h, flip: 1, target }); }
 
 // ---------- key and hub ----------
 function keyModel(v, r, [x, y, z], ref) {

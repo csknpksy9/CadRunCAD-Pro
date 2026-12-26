@@ -5,21 +5,16 @@ import { fit } from "./iso286";
 import { A1, BEARINGS, BOLTS, CHAINS, CLASSES, EY, GEARMATS, KEY_LENGTHS, RINGS, WELDSTEEL, WIRES, between, classOf, keyFor, wireRm } from "./machtables";
 import { shaft, wantedD } from "./machshaft";
 import { flatOf, keySeat } from "./machmodel";
+import { MAT, PI, POWER, S, deg, line, need, num, rad, same, say, sel, sq, torqueOf } from "./machfields";
+import { toothForm } from "./machform";
+import { MORE } from "./machmore";
+import { DRIVES } from "./machdrives";
+import { LIFTS } from "./machlift";
+import { VISE } from "./machvise";
 
-const PI = Math.PI, rad = (a) => (a * PI) / 180, deg = (a) => (a * 180) / PI, sq = (x) => x * x;
-export const say = (v, n = 4) => { if (typeof v === "string") return v; if (!Number.isFinite(v)) return v > 0 ? "∞" : "-"; const s = Math.abs(v) >= 10 ** n ? String(Math.round(v)) : String(+v.toPrecision(n)); return s.replace(".", ","); };
-const need = (ok, text) => { if (!ok) throw new Error(text); };
-const line = (a, b, n, f) => Array.from({ length: n + 1 }, (_, i) => { const x = a + ((b - a) * i) / n; return [x, f(x)]; });
-const torqueOf = (v) => (v.by === "T" ? v.T : (9549.3 * v.P) / v.n);
+export { say, toothForm };
 
-// ---------- fields that several calculations ask for ----------
-const num = (k, l, u, d, more) => ({ k, l, u, d, t: "num", ...more });
-const sel = (k, l, d, o, more) => ({ k, l, d, o, t: "sel", ...more });
-const POWER = [sel("by", "Yük", "P", [["P", "Güç ve devir"], ["T", "Tork"]]), num("P", "Güç", "kW", 5, { when: (v) => v.by !== "T" }), num("n", "Devir", "dev/dk", 1450, { when: (v) => v.by !== "T" }), num("T", "Tork", "N·m", 100, { when: (v) => v.by === "T" })];
-const MAT = (d = "C45 çelik") => [{ k: "mat", l: "Malzeme", t: "mat", d }, num("Re", "Akma dayanımı", "MPa", 340, { when: (v) => !v.mat }), num("Rm", "Çekme dayanımı", "MPa", 620, { when: (v) => !v.mat }), num("E", "Elastisite modülü", "MPa", 210000, { when: (v) => !v.mat })];
-const S = (d = 1.5) => num("S", "İstenen emniyet", "", d);
 const HOLES = ["F8", "G7", "H6", "H7", "H8", "H9", "H11", "JS7", "K7", "M7", "N7", "P7", "R7", "S7"], SHAFTS = ["d9", "e8", "f7", "g6", "h6", "h7", "h9", "js6", "j6", "k5", "k6", "m6", "n6", "p6", "r6", "s6", "t6", "u6"];
-const same = (L) => L.map((x) => [x, x]);
 
 // ---------- bearings ----------
 export function bearingLoad(Fr, Fa, C0, f0) {
@@ -31,16 +26,6 @@ export const lifeOf = (C, P, n, a1 = 1, p = 3) => (a1 * ((C * 1000) / P) ** p * 
 // ---------- gears ----------
 const inv = (a) => Math.tan(a) - a;
 export function uninv(x) { let a = Math.cbrt(3 * x) || 1e-6; for (let i = 0; i < 40; i++) a -= (inv(a) - x) / Math.tan(a) ** 2; return a; }
-// Form and stress factor for a load at the tip (DIN 3990 / ISO 6336-3), basic rack 1.25 · 0.38
-export function toothForm(zn, x, an = rad(20), hf = 1.25, rho = 0.38) {
-  const E = PI / 4 - hf * Math.tan(an) - ((1 - Math.sin(an)) * rho) / Math.cos(an), G = rho - hf + x, H = (2 / zn) * (PI / 2 - E) - PI / 3;
-  let th = PI / 6; for (let i = 0; i < 60; i++) th = ((2 * G) / zn) * Math.tan(th) - H;
-  const s = zn * Math.sin(PI / 3 - th) + Math.sqrt(3) * (G / Math.cos(th) - rho), r = rho + (2 * G * G) / (Math.cos(th) * (zn * Math.cos(th) ** 2 - 2 * G));
-  const da = zn + 2 * (1 + x), aa = Math.acos((zn * Math.cos(an)) / da), g = (PI / 2 + 2 * x * Math.tan(an)) / zn + inv(an) - inv(aa), aF = aa - g;
-  const h = ((Math.cos(g) - Math.sin(g) * Math.tan(aF)) * da - zn * Math.cos(PI / 3 - th) - G / Math.cos(th) + rho) / 2;
-  const L = s / h, q = s / (2 * r);
-  return { YF: (6 * h * Math.cos(aF)) / (s * s * Math.cos(an)), YS: (1.2 + 0.13 * L) * q ** (1 / (1.21 + 2.3 / L)) };
-}
 export function gearGeometry({ m, z1, z2, be = 0, x1 = 0, x2 = 0, b }) {
   const B = rad(be), an = rad(20), at = Math.atan(Math.tan(an) / Math.cos(B)), mt = m / Math.cos(B), z = [z1, z2], x = [x1, x2], d = z.map((q) => q * mt), db = d.map((q) => q * Math.cos(at));
   const aw = uninv(inv(at) + (2 * (x1 + x2) * Math.tan(an)) / (z1 + z2)), a0 = (d[0] + d[1]) / 2, a = (a0 * Math.cos(at)) / Math.cos(aw), k = a0 + (x1 + x2) * m - a; // the tips are shortened to keep their clearance
@@ -342,7 +327,8 @@ export const MACH = {
   },
 };
 const segAt = (seg, x) => { let s = 0; for (const q of seg) { s += q.L; if (x < s - 1e-9) return q; } return seg[seg.length - 1]; };
-export const GROUPS = { mil: "Mil ve Yatak", gecme: "Geçme", baglanti: "Bağlantı", aktarma: "Güç Aktarma", yay: "Yay", mukavemet: "Mukavemet" };
+Object.assign(MACH, MORE, DRIVES, LIFTS, VISE);
+export const GROUPS = { mil: "Mil ve Yatak", gecme: "Geçme", baglanti: "Bağlantı", aktarma: "Güç Aktarma", kaplin: "Kaplin ve Kavrama", fren: "Fren ve Volan", yay: "Yay", mukavemet: "Mukavemet", vinc: "Vinç ve Halat", proje: "Projelerim" };
 
 // ---------- filling in ----------
 export const shown = (f, v) => !f.when || f.when(v);

@@ -31,6 +31,8 @@ export const FAMILIES = [
 const known = Object.fromEntries(Object.entries(TABLE).map(([k, t]) => [k, new Map(t.split(" ").map((q) => { const [s, v] = q.split(":"); return [s, v.split(",").map(Number)]; }))]));
 export const familyOf = (k) => FAMILIES.find((f) => f.k === k);
 export const sizesOf = (k) => familyOf(k)?.sizes || (known[k] ? [...known[k].keys()] : []);
+// The measures of a rolled section: [height, width, web, flange, root radius]
+export const measuresOf = (k, s) => known[k]?.get(s);
 // Families whose size can be typed in: every measure is in the size itself
 export const anySize = (k) => !!familyOf(k)?.form;
 const nums = (s) => String(s).replace(/,/g, ".").split(/[x×*\s]+/i).filter(Boolean).map(Number);

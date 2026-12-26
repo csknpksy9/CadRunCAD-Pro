@@ -91,3 +91,34 @@ def test_hidden_part_of_a_curve_stays():
     assert len(left) == 1 and left[0]["t"] == "arc" and abs(math.sin(left[0]["a0"])) < 0.01 and math.sin((left[0]["a0"] + left[0]["a1"]) / 2) < -0.99
     line = {"t": "line", "p1": [0.0, 0.0], "p2": [30.0, 0.0]}
     assert drawing._uncovered([line], [{"t": "line", "p1": [0.0, -5.0], "p2": [0.0, 5.0]}]) == [line]
+
+
+# a bar in a block: two bodies, one inside the other
+PAIR = [{"id": "a", "type": "box", "params": {"l": 60, "w": 40, "h": 40}},
+        {"id": "h", "type": "hole", "params": {"target": "a", "d": 20, "depth": 0, "x": 30, "y": 20, "z": 40}},
+        {"id": "b", "type": "cylinder", "params": {"r": 10, "h": 60, "x": 30, "y": 20, "z": 0}}]
+
+
+def test_whole_bodies_are_not_cut():
+    cut = {**FRONT, "cut": [0, 20, 0]}
+    both, bar = views(PAIR, cut, {**cut, "id": "w", "whole": ["b"]})
+    area = lambda v: sum(abs(sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(l, l[1:] + l[:1]))) / 2 for h in v["hatches"] for l in h)  # noqa: E731
+    assert area(both) == pytest.approx(40 * 40 + 20 * 60)
+    assert area(bar) == pytest.approx(40 * 40)
+    assert size(bar) == size(both) == [60, 60]
+
+
+def test_slice_shows_only_the_cutting_plane():
+    step = [{"id": "a", "type": "box", "params": {"l": 20, "w": 20, "h": 20}}, {"id": "b", "type": "box", "params": {"l": 20, "w": 60, "h": 60, "x": 20}}]
+    side = {**LEFT, "cut": [10, 0, 0], "hidden": False}
+    assert size(views(step, side)[0]) == [60, 60]
+    assert size(views(step, {**side, "slice": True})[0]) == [20, 20]
+
+
+def test_spots_lie_on_what_is_seen_of_a_body():
+    r = drawing.drawing(PAIR, [{**TOP, "spots": True}, {**FRONT, "spots": True}])
+    top, front = [v["spots"] for v in r["views"]]
+    assert ((top["b"][0] - 30) ** 2 + (top["b"][1] - 20) ** 2) ** 0.5 < 10
+    assert ((top["a"][0] - 30) ** 2 + (top["a"][1] - 20) ** 2) ** 0.5 > 10
+    assert 40 < front["b"][1] < 60  # the bar is only seen above the block
+    assert {b["id"]: round(b["volume"]) for b in r["bodies"]} == {"a": 83434, "b": 18850}

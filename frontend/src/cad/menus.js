@@ -85,7 +85,7 @@ export const MENUS = [
     { l: "Simülasyon", c: "CAMSIM", strong: true }, { l: "Adım Adım İzle", c: "CAMSTEP" }, { l: "Programı Yaz (G-kodu)...", c: "CAMPOST", strong: true }, { l: "Ayar Sayfası...", c: "CAMSHEET" }, { l: "Mazatrol Programını Göster (.PBQ)...", c: "CAMREAD" },
   ] },
   { id: "makine", label: "Makine", items: [
-    { l: "Hesaplarım...", c: "MACHINE", strong: true }, "-", { l: "Mil...", c: "MACHSHAFT" }, { l: "Kama...", c: "MACHKEY" }, { l: "Rulman...", c: "MACHBEARING" }, { l: "Segman...", c: "MACHRING" }, "-", { l: "ISO Geçme...", c: "MACHFIT" }, { l: "Sıkı Geçme...", c: "MACHPRESS" }, "-",
+    { l: "Projelerim...", c: "MACHPROJECTS", strong: true }, { l: "Hesaplarım...", c: "MACHINE", strong: true }, { l: "Teknik Resim Oluştur (son hesap)", c: "MACHDRAWING" }, { l: "2B Çizim Oluştur (son hesap)", c: "MACHFLAT" }, "-", { l: "Mil...", c: "MACHSHAFT" }, { l: "Kama...", c: "MACHKEY" }, { l: "Rulman...", c: "MACHBEARING" }, { l: "Segman...", c: "MACHRING" }, "-", { l: "ISO Geçme...", c: "MACHFIT" }, { l: "Sıkı Geçme...", c: "MACHPRESS" }, "-",
     { l: "Cıvata Bağlantısı...", c: "MACHBOLT" }, { l: "Cıvata Grubu...", c: "MACHBOLTGROUP" }, { l: "Köşe Kaynağı...", c: "MACHWELD" }, "-", { l: "Dişli Çifti...", c: "MACHGEAR" }, { l: "Kayış...", c: "MACHBELT" }, { l: "Zincir...", c: "MACHCHAIN" }, { l: "Hareket Vidası...", c: "MACHSCREW" }, "-",
     { l: "Basma Yayı...", c: "MACHSPRING" }, { l: "Çekme Yayı...", c: "MACHTENSION" }, { l: "Burulma Yayı...", c: "MACHTORSION" }, "-", { l: "Burkulma...", c: "MACHBUCKLING" }, { l: "Bileşik Gerilme...", c: "MACHSTRESS" }, "-", { l: "Modele Kama Yuvası Aç", c: "KEYSEAT" }, { l: "Toleransları Çizime Aktar", c: "MACHTOL" },
   ] },

@@ -68,7 +68,8 @@ def _spans(lines):
     """Collinear lines merged into disjoint intervals per carrier: {key: (intervals, direction, offset)}."""
     rows = {}
     for s in lines:
-        rows.setdefault(_key(s), []).append(s)
+        if s["p1"] != s["p2"]:  # shorter than what the numbers are rounded to
+            rows.setdefault(_key(s), []).append(s)
     out = {}
     for k, items in rows.items():
         (x1, y1), (x2, y2) = max(((s["p1"], s["p2"]) for s in items), key=lambda t: math.dist(*t))
@@ -220,7 +221,10 @@ def _axes(shape, n, x, y):
     return out
 
 
-def project(shapes, n, x, hidden=True, cut=None, smooth=False):
+def project(shapes, n, x, hidden=True, cut=None, smooth=False, whole=(), thin=False, names=None):
+    """One view. cut: a point of the cutting plane; whole: indexes of shapes that are not cut (shafts, bolts; ISO 128-3);
+    thin: only what lies in the cutting plane, not what is seen behind it;
+    names: ids of the shapes, to be told where each of them can be seen."""
     n = _unit(n)
     x = _unit(cq.Vector(*map(float, x)) - n * cq.Vector(*map(float, x)).dot(n))
     y = n.cross(x)
@@ -233,8 +237,16 @@ def project(shapes, n, x, hidden=True, cut=None, smooth=False):
         plane = cq.Plane(origin=o, xDir=x, normal=n)
         half = cq.Workplane(plane).rect(D, D).extrude(D).val()
         sheet = cq.Face.makePlane(D, D, o, n)
-        kept = []
-        for s in shapes:
+        if thin:
+            half = half.fuse(cq.Workplane(cq.Plane(origin=o - n * 0.02, xDir=x, normal=n * -1)).rect(D, D).extrude(D).val())
+        kept, left = [], []
+        for i, s in enumerate(shapes):
+            if i in whole:
+                b = [(cq.Vector(*q) - o).dot(n) for q in _corners(s)]
+                if min(b) < 1e-6:  # it reaches to the plane or lies behind it
+                    kept.append(s)
+                    left.append(i)
+                continue
             loops = []
             for f in sheet.intersect(s).Faces():
                 for w in [f.outerWire(), *f.innerWires()]:
@@ -244,7 +256,8 @@ def project(shapes, n, x, hidden=True, cut=None, smooth=False):
             rest = s.cut(half)
             if rest.Solids() or rest.Faces():
                 kept.append(rest)
-        shapes = kept
+                left.append(i)
+        shapes, names = kept, names and [names[i] for i in left]
         if not hatches:
             raise ValueError("Kesit düzlemi modele değmiyor")
     if not shapes:
@@ -263,12 +276,52 @@ def project(shapes, n, x, hidden=True, cut=None, smooth=False):
     soft = _uncovered(_tidy(_edges([h.Rg1LineVCompound()]), [])[0], vis) if smooth else []
     xs, ys = [], []
     for s in vis + hid:
-        q = s.get("pts") or ([s["p1"], s["p2"]] if "p1" in s else [[s["c"][0] - s["r"], s["c"][1] - s["r"]], [s["c"][0] + s["r"], s["c"][1] + s["r"]]])
+        q = [[s["c"][0] - s["r"], s["c"][1] - s["r"]], [s["c"][0] + s["r"], s["c"][1] + s["r"]]] if s["t"] == "circle" else _points(s).tolist() if s["t"] == "arc" else s.get("pts") or [s["p1"], s["p2"]]
         xs += [a for a, _ in q]
         ys += [b for _, b in q]
+    spots = {"spots": _spots(shapes, names, n, x, y)} if names else {}
     axes = [a for s in shapes for a in _axes(s, n, x, y)]
-    return {"visible": vis, "hidden": hid, "smooth": soft, "axes": axes, "hatches": hatches, "bbox": [min(xs), min(ys), max(xs), max(ys)] if xs else [0, 0, 0, 0],
+    return {**spots, "visible": vis, "hidden": hid, "smooth": soft, "axes": axes, "hatches": hatches, "bbox": [min(xs), min(ys), max(xs), max(ys)] if xs else [0, 0, 0, 0],
             "x": [x.x, x.y, x.z], "y": [y.x, y.y, y.z], "n": [n.x, n.y, n.z]}
+
+
+def _spots(shapes, names, n, x, y, N=420):
+    """{id: a place in the view where that body is seen}, well inside of what is seen of it. From points on the surfaces."""
+    box = cq.Compound.makeCompound(shapes).BoundingBox()
+    axes, P, I = np.array([v.toTuple() for v in (x, y, n)]), [], []
+    for i, s in enumerate(shapes):
+        v, t = s.tessellate(max(0.05, box.DiagonalLength / 800), 0.5)
+        if not t:
+            continue
+        T = np.array([p.toTuple() for p in v])[np.array(t)] @ axes.T
+        step = box.DiagonalLength / N / 1.5
+        a, b = T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]
+        size = np.sqrt(np.abs(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]))
+        for tri, m in zip(T, np.clip((size / step).astype(int) + 1, 1, 160)):
+            a, b = np.meshgrid((np.arange(m) + 0.5) / m, (np.arange(m) + 0.5) / m)
+            a, b = np.where(a + b > 1, 1 - a, a).ravel(), np.where(a + b > 1, 1 - b, b).ravel()
+            P.append(tri[0] + a[:, None] * (tri[1] - tri[0]) + b[:, None] * (tri[2] - tri[0]))
+            I.append(np.full(len(a), i))
+    P, I = np.concatenate(P), np.concatenate(I)
+    lo, w = P[:, :2].min(0), max(np.ptp(P[:, :2], axis=0).max(), EPS) / N
+    c = ((P[:, :2] - lo) / w).astype(int) + 6
+    order = np.argsort(P[:, 2])  # the nearest one is written last
+    seen = np.full((N + 14, N + 14), -1)
+    seen[c[order, 0], c[order, 1]] = I[order]
+    out = {}
+    for i, name in enumerate(names):
+        near, own = (seen == i).astype(int), seen == i
+        if not own.any():
+            continue
+        room = sum(np.roll(near, (a, b), (0, 1)) for a in range(-5, 6) for b in range(-5, 6))
+        a, b = np.unravel_index(np.argmax(np.where(own, room, -1)), own.shape)
+        out[name] = [_r((a - 5.5) * w + lo[0]), _r((b - 5.5) * w + lo[1])]
+    return out
+
+
+def _corners(s):
+    b = s.BoundingBox()
+    return [(x, y, z) for x in (b.xmin, b.xmax) for y in (b.ymin, b.ymax) for z in (b.zmin, b.zmax)]
 
 
 def _ordered(wire):
@@ -287,9 +340,18 @@ def _ordered(wire):
     return out
 
 
+def _facts(s):
+    """What the title block says of a body: volume, surface and size."""
+    b, solid = s.BoundingBox(), bool(s.Solids())
+    return {"solid": solid, "volume": s.Volume() if solid else 0, "area": s.Area(), "bbox": [b.xmin, b.ymin, b.zmin, b.xmax, b.ymax, b.zmax]}
+
+
 def drawing(features, views):
-    bodies, errors = cad_engine.build_shapes(features)
-    shapes = [s for s in bodies.values() if s.Faces()]
+    st = cad_engine.build_state(features, False)
+    bodies, errors = {k: b.cq() for k, b in st.bodies.items()}, list(st.errors)
+    ids = [k for k, s in bodies.items() if s.Faces()]
+    shapes = [bodies[k] for k in ids]
     if not shapes:
         raise ValueError("Görünüşü alınacak katı gövde yok")
-    return {"views": [{"id": v.get("id"), **project(shapes, v["n"], v["x"], v.get("hidden", True), v.get("cut"), v.get("smooth", False))} for v in views], "errors": errors}
+    return {"views": [{"id": v.get("id"), **project(shapes, v["n"], v["x"], v.get("hidden", True), v.get("cut"), v.get("smooth", False), {i for i, k in enumerate(ids) if k.split("/")[0] in set(v.get("whole") or ())}, bool(v.get("slice")), ids if v.get("spots") else None)} for v in views],
+            "bodies": [{"id": k, "src": st.src.get(k, k), **_facts(s)} for k, s in zip(ids, shapes)], "errors": errors}
