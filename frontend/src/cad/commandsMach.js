@@ -1,11 +1,14 @@
 // Machine elements: opens the calculations, puts their result into the model and carries fits to the model and the drawing.
 // doc.mech = [{ id, kind, name, v, at, roles }]: the values asked for, and which feature of the model plays which role.
 import { register, run } from "./engine";
-import { commit, getState, log, setState, subscribe, updateDoc } from "./store";
+import { commit, getState, log, newTab, setState, subscribe, tabDoc, updateDoc } from "./store";
 import { uid } from "./geom";
 import { parseTol } from "./dims";
 import { material } from "./materials";
 import { MACH, ready, solve } from "./machcalc";
+import { isProject } from "./machasm";
+import { isAssembly } from "./parts";
+import { pack } from "./spaces";
 import { modelOf } from "./machmodel";
 import { withMaterials } from "./machmats";
 import { keyFor, KEY_LENGTHS } from "./machtables";
@@ -44,6 +47,32 @@ export function keep(entry) {
 }
 export const forget = (id) => updateDoc({ mech: listOf().filter((e) => e.id !== id) });
 
+// ---------- which drawing it goes into ----------
+const drawnIn = (L) => (L || []).some((e) => !e.auto);
+export const isBlank = (d) => { const q = pack(d); return !q.features.length && !q.model?.length && !drawnIn(q.entities) && !(q.layouts || []).some((l) => drawnIn(l.entities)); };
+// A project can join an assembly, not a single part
+export const canJoin = (entry, d = doc()) => { const q = pack(d); return !isProject(entry.kind) || !q.features.length || isAssembly(q); };
+// "here" for what is already in this drawing, for an empty drawing, and for what was given a place in the open model; anything else gets a drawing of its own
+export function placeOf(entry, d = doc()) {
+  if (isBlank(d) || (entry.id && (entry.roles || entry.asm))) return "here";
+  return pack(d).features.length && (entry.at || []).some((v) => +v) && canJoin(entry, d) ? "here" : "new";
+}
+function freeTabName(base) { const s = getState(), taken = new Set(s.tabs.filter((t) => t.id !== s.activeTab).map((t) => tabDoc(t.id)?.name || t.name)); let name = base; for (let n = 2; taken.has(name); n++) name = `${base} ${n}`; return name; }
+// Opens the drawing the entry is to be made in and gives the entry for it
+export function settle(entry, where = placeOf(entry)) {
+  const base = (entry.name || "").trim() || MACH[entry.kind].label, d = doc();
+  if (where !== "new" && canJoin(entry, d)) {
+    if (isBlank(d) && !getState().file && !d.cloudId && /^(Çizim|Parça|Montaj)\d*$/.test(d.name || "")) commit((n) => ({ ...n, name: freeTabName(base) }));
+    return entry;
+  }
+  const { matprops, sheet = {} } = pack(d), { id, asm, comps, roles, ...rest } = entry, own = Object.fromEntries(["owner", "company", "creator", "logo", "dept", "tb"].filter((k) => sheet[k] !== undefined).map((k) => [k, sheet[k]]));
+  newTab();
+  const name = freeTabName(base);
+  commit((n) => ({ ...n, name, ...(matprops ? { matprops } : {}), sheet: { ...n.sheet, ...own } }));
+  log(`${name} yeni sekmede açıldı; önceki çizim değişmedi`);
+  return rest;
+}
+
 // ---------- the model ----------
 // What is to be told once the server has built the present features
 function whenBuilt(run) {
@@ -64,8 +93,9 @@ export function withModel(d, entry, fresh = () => uid("f")) {
   return { doc: { ...d, mats, features: [...rest.slice(0, at), ...made, ...rest.slice(at)], ...(first < 0 ? { rollback: null } : {}), mech: listOf(d).map((e) => (e.id === entry.id ? next : e)) }, entry: next, M, isNew: first < 0 };
 }
 export const modelled = (e, d = doc()) => !!e?.roles && Object.values(e.roles).some((id) => d.features.some((f) => f.id === id));
-export function putModel(entry) {
-  const e = keep(entry), got = withModel(doc(), e);
+export function putModel(entry, where) {
+  withModel(doc(), entry); // tells what is wrong before anything changes
+  const e = keep(settle(entry, where)), got = withModel(doc(), e);
   commit(() => got.doc);
   setState({ mode: "3d", ribbon: "makine", dialog: null, selectedFeature: null, pick3d: [] });
   got.M.warn.forEach((w) => log(w, "warn"));

@@ -84,6 +84,7 @@ Sınırlar: hesap doğrusaldır; plastik şekil değiştirme, büyük yer deği�
 - Mil kademelerine yazılan geçmeler (k6, h6) modele 3B tolerans olarak yazılır; CAM sekmesindeki Toleranslı Plan bunları okur. Tornada her çap kendi toleransının ortasına işlenir: Ø30 k6 için Ø30,0085, Ø35 h6 için Ø34,992. "Toleransları Çizime Aktar" aynı toleransları teknik resimdeki çap ölçülerine yazar.
 - Mil hesabı, çözülmüş statik analizle yan yana gösterilir.
 - "Projelerim" altındaki 19 proje (mengene, köprülü, monoray, kollu döner ve kule vinç takımı, palanga, çekme vinci, asansör kasnağı, konik dişli, sonsuz vida, kayış tahrikleri, kaplinler, yatak, volan) hesaptan parça parça kurulan bir 3B montaj olur.
+- Her proje ve her parça kendi sekmesinde kurulur, açık çizim değişmez. Var olan modelin yanına koymak için hesap penceresinde "Açık çizime ekle" seçilir. Daha önce kurulmuş bir model kendi yerinde güncellenir.
 - "Teknik resim" düğmesi her parça için ölçüleri, ISO geçmeleri, geometrik toleransları, yüzey işaretleri ve anteti hazır bir pafta, montaj için poz numaralı parça listesi olan bir pafta çizer. "2B çizim" aynı resimleri çizim alanına gerçek ölçüde koyar.
 - Konik ve sonsuz vidalı dişlilerin dişleri modelde açılmaz, diş verileri resimdeki tablodadır. Halat kanalları halka olarak, kanca yaklaşık biçimiyle çizilir. Vinçlerin baş kirişi, yürütme ve döndürme tahriki tasarlanmaz.
 

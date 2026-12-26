@@ -9,7 +9,7 @@ import { isProject } from "@/cad/machasm";
 import { build3d, canDraw, inModel, makeFlat, makeSheets } from "@/cad/commandsProj";
 import { reportHtml } from "@/cad/machreport";
 import { material, materialNames } from "@/cad/materials";
-import { forget, keep, sendFit } from "@/cad/commandsMach";
+import { canJoin, forget, isBlank, keep, placeOf, sendFit } from "@/cad/commandsMach";
 import { DLG, Head, MAIN, inputCls } from "./DraftDialogs";
 import { Icon } from "./Icon";
 
@@ -80,8 +80,9 @@ export const MachineDialog = () => {
   const go = (kind, id = null, more) => { const n = start(kind, id); if (more) Object.assign(n, more(n)); set(n); setTab("res"); };
   const got = useMemo(() => { try { return { r: solve(s.kind, s.v, (n) => material(doc, n)) }; } catch (e) { return { error: e.message }; } }, [s.kind, s.v, doc]), r = got.r;
   const entryNow = () => ({ ...saved, id: s.id, kind: s.kind, name: s.name, v: s.v, at: s.at.map((q) => +q || 0) });
-  const save = () => { const e = keep(entryNow()); set((q) => ({ ...q, id: e.id, name: e.name })); }, act = (f) => { try { f(entryNow()); } catch (e) { setState({ dialog: "machine" }); set((q) => ({ ...q, bad: e.message })); } };
+  const save = () => { const e = keep(entryNow()); set((q) => ({ ...q, id: e.id, name: e.name })); }, act = (f) => { try { f(entryNow(), where); } catch (e) { setState({ dialog: "machine" }); set((q) => ({ ...q, bad: e.message })); } };
   const send = (q) => go(q.to, null, (n) => (q.rows ? { v: { ...n.v, loads: gearLoads(n.v, q.rows) } } : handed(q, { ...n.v, ...q.v }))), canBuild = r && (MODELS[s.kind] ? r.out !== null : isProject(s.kind) && !!r.out), there = canBuild && inModel(saved, doc), changed = saved && JSON.stringify([saved.v, saved.name, saved.at]) !== JSON.stringify([s.v, s.name, s.at.map((q) => +q || 0)]);
+  const asks = canBuild && !there && !isBlank(doc), joins = canJoin(entryNow(), doc), where = !asks || there ? undefined : joins && s.where ? s.where : placeOf(entryNow(), doc);
   // what a shaft asks for takes its place on that shaft: q.mid is the middle of the seat, measured from the start of the shaft
   function handed(q, v) {
     let long = 0; try { const o = solve(q.to, v, (n) => material(doc, n)).out; long = q.to === "key" ? o.L : o.B; } catch (e) { /* the dialog tells what is wrong */ }
@@ -129,7 +130,7 @@ export const MachineDialog = () => {
         {r.send?.map((q) => <button key={q.l} data-testid={`mach-send-${q.to}`} className={SMALL} onClick={() => send(q)}>{q.l}</button>)}
         {r.fits?.map((q) => <button key={q.l + q.code} data-testid={`mach-fit-${q.hole ? "hole" : "shaft"}`} title="3B görünümde yüzü, 2B çizimde ölçüyü seçersiniz" className={SMALL} onClick={() => sendFit(q)}>{q.l} {q.code} yaz</button>)}
         <button data-testid="mach-report" className={SMALL} onClick={() => { const name = s.name || D.label; download(new Blob([reportHtml({ kind: s.kind, name, v: s.v, r, drawing: doc.name })], { type: "text/html" }), `${name}.html`, "text/html"); }}>Raporu kaydet</button>
-        {canBuild && <div className="ml-auto flex items-center gap-1.5"><span className="text-[#8C97A7]">Yeri X Y Z</span>{[0, 1, 2].map((i) => <span key={i} className="w-14"><Num id={`mach-at-${i}`} value={s.at[i]} onSet={(x) => set({ ...s, at: s.at.map((q, j) => (j === i ? x : q)) })} /></span>)}{canDraw(s.kind) && <><button data-testid="mach-flat" title="Görünüşler, ölçüler ve toleranslar 2B çizim alanına gerçek ölçüde konur" className={SMALL} onClick={() => act(makeFlat)}>2B çizim</button><button data-testid="mach-sheets" title="Ölçülü, toleranslı ve geometrik toleranslı paftalar; projelerde montaj resmi ve parça listesiyle" className={SMALL} onClick={() => act(makeSheets)}>Teknik resim</button></>}<button data-testid="mach-build" title={there ? "Bu modelde elle değiştirdiğiniz ölçüler hesaptaki değerlere döner" : ""} className={MAIN} onClick={() => act(build3d)}>{there ? "Modeli güncelle" : isProject(s.kind) ? "3B montajı kur" : "3B modeli kur"}</button></div>}
+        {canBuild && <div className="ml-auto flex flex-wrap items-center gap-1.5">{asks && <Wide w="w-36" data-testid="mach-where" aria-label="Nereye kurulsun" title={joins ? "" : "Açık çizimde tek parça var; proje ona eklenemez"} value={where} onChange={(e) => set({ ...s, where: e.target.value })}><option value="new">Yeni sekmeye</option><option value="here" disabled={!joins}>Açık çizime ekle</option></Wide>}<span className="text-[#8C97A7]">Yeri X Y Z</span>{[0, 1, 2].map((i) => <span key={i} className="w-14"><Num id={`mach-at-${i}`} value={s.at[i]} onSet={(x) => set({ ...s, at: s.at.map((q, j) => (j === i ? x : q)) })} /></span>)}{canDraw(s.kind) && <><button data-testid="mach-flat" title="Görünüşler, ölçüler ve toleranslar 2B çizim alanına gerçek ölçüde konur" className={SMALL} onClick={() => act(makeFlat)}>2B çizim</button><button data-testid="mach-sheets" title="Ölçülü, toleranslı ve geometrik toleranslı paftalar; projelerde montaj resmi ve parça listesiyle" className={SMALL} onClick={() => act(makeSheets)}>Teknik resim</button></>}<button data-testid="mach-build" title={there ? "Bu modelde elle değiştirdiğiniz ölçüler hesaptaki değerlere döner" : ""} className={MAIN} onClick={() => act(build3d)}>{there ? "Modeli güncelle" : isProject(s.kind) ? "3B montajı kur" : "3B modeli kur"}</button></div>}
       </div>}
     </DialogContent>
   );

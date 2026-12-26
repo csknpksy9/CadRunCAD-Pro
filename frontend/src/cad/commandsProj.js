@@ -2,7 +2,7 @@
 // Sheets carry mech: [id of the calculation, key], what was drawn by itself carries made: id, so a later round replaces
 // exactly that and leaves alone what was added by hand.
 import { register } from "./engine";
-import { commit, getState, log, newTab, setState, subscribe } from "./store";
+import { commit, getState, log, setState, subscribe } from "./store";
 import { uid } from "./geom";
 import { material } from "./materials";
 import { MACH, ready, solve } from "./machcalc";
@@ -12,10 +12,10 @@ import { drawnParts, madeOf, projectFor, withProject } from "./machproj";
 import { isSolo, soloParts } from "./machsolo";
 import { compose, extentOf, requests, shifted, toModel, withBalloons } from "./autodraw";
 import { facts } from "./modeldata";
-import { closeParts, isAssembly } from "./parts";
+import { closeParts } from "./parts";
 import { enter, layoutsOf, outOfSpace, pack } from "./spaces";
 import { scaleLabel } from "./sheet";
-import { keep, modelled, putModel } from "./commandsMach";
+import { keep, modelled, putModel, settle } from "./commandsMach";
 import { projectOne, shownBy, stampOf } from "./commandsView";
 
 const doc = () => getState().doc;
@@ -24,25 +24,16 @@ export const inModel = (e, d = doc()) => (isProject(e?.kind) ? madeOf(pack(d), e
 
 // ---------- the 3D assembly ----------
 function whenBuilt(run) { const before = getState().bodies, stop = subscribe(() => { const s = getState(); if (s.building || s.bodies === before) return; stop(); clearTimeout(end); setTimeout(run); }), end = setTimeout(stop, 120000); }
-// A project needs an assembly or an empty drawing; a single part that is open stays as it is and the project gets its own tab
-function room(entry) {
-  const d = pack(doc()); if (!d.features.length || isAssembly(d)) return entry;
-  const { matprops, sheet = {} } = d, { id, asm, comps, ...rest } = entry, { owner, company, creator, logo, dept, tb } = sheet;
-  newTab();
-  commit((n) => ({ ...n, name: entry.name || MACH[entry.kind].label, ...(matprops ? { matprops } : {}), sheet: { ...n.sheet, ...Object.fromEntries(Object.entries({ owner, company, creator, logo, dept, tb }).filter(([, v]) => v !== undefined)) } }));
-  log("Açık çizimde tek parça bir model olduğu için proje yeni bir sekmede kuruldu", "warn");
-  return rest;
-}
-export function putProject(entry) {
+export function putProject(entry, where) {
   projectFor(doc(), entry); // tells what is wrong before anything changes
-  const e = keep(room(entry)), q = projectFor(doc(), e), got = withProject(pack(doc()), e, q, uid);
+  const e = keep(settle(entry, where)), q = projectFor(doc(), e), got = withProject(pack(doc()), e, q, uid);
   commit(() => ({ ...got.doc, rollback: null }));
   setState({ mode: "3d", ribbon: "makine", dialog: null, selectedFeature: null, selectedBody: null, pick3d: [] });
   log(`${e.name}: ${q.parts.length} çeşit, ${q.places.length} parça ile montaj ${got.isNew ? "kuruldu" : "güncellendi"}. Parçaları model ağacından açıp değiştirebilirsiniz`, "result");
   if (got.isNew) whenBuilt(() => setState({ zoomFit3d: Date.now() }));
   return got.entry;
 }
-export const build3d = (entry) => (isProject(entry.kind) ? putProject(entry) : putModel(entry));
+export const build3d = (entry, where) => (isProject(entry.kind) ? putProject(entry, where) : putModel(entry, where));
 
 // ---------- what is to be drawn ----------
 const code = (s) => s.toLocaleUpperCase("tr").replace(/[^A-ZÇĞİÖŞÜ]/g, "").slice(0, 3);
@@ -71,16 +62,16 @@ const composed = (d, j, { got, bodies }, o = {}) => {
   return { mass, ...compose({ spec: asm?.spec || j.spec, list: asm?.list, got, T: d.settings.dimtxt, sheet: {}, fields: { ...j.fields, ...(mass ? { mass } : {}) }, layers: d.layers, src: j.src, ...o }) };
 };
 // The model as it should be: made when it is missing, or when the values were changed in the dialog
-function ensured(entry) {
+function ensured(entry, where) {
   const d = doc(), old = (d.mech || []).find((e) => e.id === entry.id), same = old && JSON.stringify([old.v, old.at || [0, 0, 0]]) === JSON.stringify([entry.v, entry.at || [0, 0, 0]]);
-  return same && inModel(old, d) ? old : build3d(entry);
+  return same && inModel(old, d) ? old : build3d(entry, where);
 }
 let busy = false;
-async function drawn(entry, finish) {
+async function drawn(entry, where, finish) {
   if (busy) return log("Önceki çizim daha bitmedi", "warn");
   busy = true;
   try {
-    const e = ensured(entry), tab = getState().activeTab, d = pack(doc()), jobs = jobsOf(d, e);
+    const e = ensured(entry, where), tab = getState().activeTab, d = pack(doc()), jobs = jobsOf(d, e);
     setState({ dialog: null });
     log(`${e.name}: ${jobs.length} çizim hazırlanıyor...`);
     const got = await projectAll(d, jobs, (n) => { if (n < jobs.length && n % 4 === 0) log(`${n} / ${jobs.length} parçanın görünüşleri hazır`); });
@@ -102,7 +93,7 @@ export function withSheets(now, e, R, id = uid) {
   const at = L.findIndex(mine), rest = L.filter((l) => !mine(l)), k = at < 0 ? rest.length : L.slice(0, at).filter((l) => !mine(l)).length;
   return { doc: { ...q, layouts: [...rest.slice(0, k), ...made, ...rest.slice(k)] }, made };
 }
-export const makeSheets = (entry) => drawn(entry, (e, d, jobs, got) => {
+export const makeSheets = (entry, where) => drawn(entry, where, (e, d, jobs, got) => {
   const R = jobs.map((job, i) => { const { mass, ...r } = composed(d, job, got[i]); return { job, r, mass }; });
   let made;
   setState({ mode: "2d", dialog: null });
@@ -123,7 +114,7 @@ export function withFlat(now, e, R) {
   }
   return { ...q, entities: [...rest, ...out.map((x) => ({ ...x, made: e.id }))], sheet: { ...q.sheet, ...(rest.length && q.sheet?.scale ? {} : { scale: K }) } };
 }
-export const makeFlat = (entry) => drawn(entry, (e, d, jobs, got) => {
+export const makeFlat = (entry, where) => drawn(entry, where, (e, d, jobs, got) => {
   const R = jobs.map((job, i) => ({ job, r: composed(d, job, got[i]) }));
   setState({ mode: "2d", dialog: null });
   commit((now) => withFlat(now, e, R));
