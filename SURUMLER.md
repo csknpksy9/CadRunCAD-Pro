@@ -10,6 +10,7 @@ Numara üç haneden oluşur, örneğin 0.17.4:
 
 | Sürüm | Tarih (2026) | Getirdiği |
 | --- | --- | --- |
+| 0.101 | 2 Ocak 2027 | Büyük, ince ve başka programdan gelen parçaların analizi tamamlanır: çözücü sonuç oturunca durur, ters dönen ağ elemanları düzeltilir. Cıvata bağlantısına düz gövde seçeneği. Sınırı ters yüzler ve iç içe geçen modellenmiş cıvatalar açıkça söylenir |
 | 0.100 | 2 Ocak 2027 | Adımlı kalıplarda kamlı büküm (ucu tabanın altına dönen kollar), tabandaki kabartma ve nervürler; flanşlı kare ve dikdörtgen kaplar için Kare Kap Adımlı Kalıbı |
 | 0.99 | 2 Ocak 2027 | CAM'deki sayı kutularına doğrudan yazılır. Takım eksikse plan onu kendisi yapar, kitaplığa ekler ve planı onunla yeniler: dibi kavisli boşluğa giren delik barası, derin omuz arkası ve kesme kalemi, sapı ya da tutucusu parçaya değen frezenin uzunu, en küçük frezeden de dar cep ve deliğin frezesi. Dar yarıklar iki duvarıyla işlenir, omuz dibindeki kanal yuvarlağın sonuna kadar iner, kesme ucundaki pah tornalanır, dış yüzeyde kalan kademe plan sonunda yerleriyle yazılır. Büyük ve yüksek parçalar tablaya yandan, çift mengeneyle, köşebentle ya da iki parçalı kalıpla bağlanır; plan uygun bağlamayı kendisi seçer. Esneme, işlemin yapıldığı andaki biçimle hesaplanır |
 | 0.98 | 2 Ocak 2027 | Montaj açılınca dosyası gelmeyen standart parçalar (kutu profil, boru, köşebent, lama, mil, haddeli profil, bilyalı rulman) adlarından çizilmek üzere önerilir; onaylananlar yerlerine konur ve adlarında "tahmini" yazar. Çepeçevre dönen serbest yüzeyler (boru, manifold) kaybolmadan okunur |

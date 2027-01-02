@@ -59,7 +59,7 @@ export const BOLT = {
   label: "Cıvata", icon: "Bolt", cmd: "SIMBOLT", tip: "Cıvata önce sıkılır, yük sonra uygulanır. Aynı eksendeki deliklerin hepsinden geçer; dar olan delik dişli sayılır. Gövdesi deliğe dayanmaz, yanal yükü sürtünme taşır",
   params: [{ ...FACE, l: "Delik yüzleri" }, { k: "d", l: "Çap M (0: deliğe göre)", t: "num", d: 0 }, { k: "cls", l: "Sınıfı", t: "sel", d: "8.8", o: ["4.6", "5.6", "5.8", "6.8", "8.8", "10.9", "12.9", "A2-70", "A4-80"].map((c) => [c, c]) },
     { k: "how", l: "Ön yük", t: "sel", d: "part", o: [["part", "Akmanın yüzdesi"], ["force", "Kuvvet"], ["torque", "Sıkma torku"]] }, { k: "part", l: "Akmanın yüzdesi", t: "num", d: 70, when: (p) => (p.how || "part") === "part" }, { ...V("Ön yük (N)", 10000), when: (p) => p.how === "force" },
-    { k: "torque", l: "Sıkma torku (N·m)", t: "num", d: 40, when: (p) => p.how === "torque" }, { k: "k", l: "Tork katsayısı K", t: "num", d: 0.2, when: (p) => p.how === "torque" }, { k: "dw", l: "Baş altı çapı (0: standart)", t: "num", d: 0 }, { ...FLIP, l: "Başı öbür yanda" }],
+    { k: "torque", l: "Sıkma torku (N·m)", t: "num", d: 40, when: (p) => p.how === "torque" }, { k: "k", l: "Tork katsayısı K", t: "num", d: 0.2, when: (p) => p.how === "torque" }, { k: "dw", l: "Baş altı çapı (0: standart)", t: "num", d: 0 }, { k: "shank", l: "Sıktığı boyda gövdesi dişsiz", t: "bool", d: 0 }, { ...FLIP, l: "Başı öbür yanda" }],
 };
 export const defOf = (list, it) => (list === "fixtures" ? FIXES[it.kind] : list === "loads" ? LOADS[it.kind] : list === "bolts" ? BOLT : PAIR);
 
