@@ -1,7 +1,7 @@
 // Progressive dies that bend: the strip, its stations and the die that is made from the calculation
 import { fresh, passes, solve } from "./machcalc";
 import { PROGSAMPLE, onStrip, waysHere } from "./dieprog";
-import { boxOfPts, circleLoop, gap, inside, moved, plateLoop, points } from "./dieshape";
+import { boxOfPts, circleLoop, gap, inside, moved, plateLoop, points, sheetOf } from "./dieshape";
 import { projectFor, withProject } from "./machproj";
 import { material } from "./materials";
 import { newDoc } from "./store";
@@ -198,7 +198,94 @@ test.each([
   const w = withProject(d, e, q, (x) => `${x}${++n}`);
   for (const x of [w.doc.parts, ...q.parts.map((c) => c.spec || 0)]) expect(JSON.stringify(x)).not.toMatch(/null|NaN/);
 });
-test("a leg that turns in under the base is not made here, and that is said", () => {
-  const c = part(30, 120, 0, [both(30, -20, true), both(30, 20, true), both(30, -45, true), both(30, 45, true)]);
+// ---------- ends that turn in under the base ----------
+const cee = (w, leg, lip, h) =>
+  part(w, h, 0, [both(w, -leg, true), both(w, leg, true), both(w, -lip, true), both(w, lip, true)], [0, 0, 5]);
+const oneLip = part(30, 100, 1, [both(30, -25, true, 1), both(30, 12, true, 1), both(30, 36, true, 1)], [0, -8, 5]);
+test.each([
+  ["C", { S: 1, part: cee(36, 24, 46, 114) }, 2],
+  ["C, side cutter", { S: 1, part: cee(36, 24, 46, 114), stopby: "side" }, 2],
+  ["one end only", { S: 0.8, part: oneLip }, 1],
+])("slides turn the ends in after the legs: %s", (_, v, n) => {
+  const r = run(v);
+  const { slides, legs, h, S, Nb, Nc, rise, gapW } = r.out;
+  expect(passes(r)).toBe(true);
+  expect(slides).toHaveLength(n);
+  expect(rise).toBe(0);
+  for (const q of slides) {
+    const leg = legs.find((f) => f.s === q.s);
+    expect(q.st).toBeGreaterThan(Nb);
+    expect(q.st).toBeLessThan(Nc);
+    // head, sheet and slide fill the die to its foot, and the end finds its place beside the stem
+    expect(q.deep + q.gap + q.high + q.wear).toBeCloseTo(h, 2);
+    expect(q.gap).toBeGreaterThan(S);
+    expect(q.stem).toBeGreaterThan(Math.max(q.lip, q.dive));
+    // when it is back the leg, which hangs down still, passes in front of it
+    expect(q.way - q.dive).toBeGreaterThan(S + 1);
+    expect(leg.H).toBeLessThan(h + S - q.wear);
+    expect(q.hold).toBeLessThan(q.deep - q.r + 1e-9);
+    expect(q.back - q.wedge).toBeGreaterThan(gapW + q.beside);
+  }
+  let i = 0;
+  const e = { id: "h1", kind: "dieprog", name: "K", v: { ...fresh("dieprog"), ...v }, at: [0, 0, 0] };
+  const d = { ...newDoc(), mech: [e] };
+  const q = projectFor(d, e);
+  const K = q.parts.map((p) => p.key);
+  for (const k of ["slide", "wear", "camheel", "wedge", "beside"])
+    for (let j = 1; j <= n; j++) expect(K).toContain(`${k}${j}`);
+  expect(K).toContain("camspring");
+  const w = withProject(d, e, q, (x) => `${x}${++i}`);
+  for (const x of [w.doc.parts, ...q.parts.map((c) => c.spec || 0)]) expect(JSON.stringify(x)).not.toMatch(/null|NaN/);
+});
+test("ends that leave no room for the die between them are refused, and so are legs that turn in and out", () => {
+  expect(() => run({ S: 1, part: cee(30, 20, 45, 120) })).toThrow(/uçlar dıştan en çok/);
+  const c = part(30, 160, 0, [both(30, -20, true), both(30, 20, true), both(30, 45, true), both(30, 62, false)]);
   expect(run({ S: 1, part: c }).warn.join()).toMatch(/bütünü bu kalıpta bükülemez/);
+});
+
+// ---------- shapes pressed into the base ----------
+const spot = (x, y, d, h, up) => ({
+  base: [{ t: "circle", c: [x, y], r: d / 2 }],
+  mouth: [{ t: "circle", c: [x, y], r: d / 2 + 1.5 }],
+  ...{ h, r: 1, lean: 25, up },
+});
+const channel = (...K) => ({ ...part(64, 104, 0, [fold(64, -31), fold(64, 31)], [-26, 0, 5], [26, 0, 5]), stamps: K });
+test("shapes keep their places in the part when it is read, and one without a form is only counted", () => {
+  const at = plateLoop(64, 104, 0).map((c) => moved([c], 0, [100, 40])[0]);
+  const q = sheetOf(at, [], [spot(90, 60, 14, 2, true), null, spot(104, 20, 10, 1, false)]);
+  expect(q.stamps.map((s) => s.base[0].c.map((x) => +x.toFixed(4)))).toEqual([
+    [-10, 20],
+    [4, -20],
+  ]);
+  expect(q.strange).toBe(1);
+});
+test("a punch presses what goes down and an insert what stands up, each in its place, and the strip is lifted over them", () => {
+  const v = { S: 1, part: channel(spot(0, 12, 14, 2, true), spot(0, -14, 12, 1.5, false)) };
+  const r = run(v);
+  const o = r.out;
+  expect(passes(r)).toBe(true);
+  expect(o.shapes.map((q) => q.dn).sort()).toEqual([false, true]);
+  const [A, B] = o.shapes.map((q) => q.base[0].c);
+  expect(Math.hypot(A[0] - B[0], A[1] - B[1])).toBeCloseTo(26, 3);
+  expect(o.kf).toBeGreaterThan(0);
+  expect(o.kf).toBeLessThan(o.Nb);
+  let i = 0;
+  const e = { id: "h1", kind: "dieprog", name: "K", v: { ...fresh("dieprog"), ...v }, at: [0, 0, 0] };
+  const d = { ...newDoc(), mech: [e] };
+  const q = projectFor(d, e);
+  const K = q.parts.map((p) => p.key);
+  expect(K).toContain("emboss1");
+  expect(K).toContain("embossup1");
+  const w = withProject(d, e, q, (x) => `${x}${++i}`);
+  for (const x of [w.doc.parts, ...q.parts.map((c) => c.spec || 0)]) expect(JSON.stringify(x)).not.toMatch(/null|NaN/);
+});
+test("a shape too deep for the sheet fails its check; one on a leg or in a part that needs slides is left out with a word", () => {
+  expect(passes(run({ S: 1, part: channel(spot(0, 0, 16, 7, true)) }))).toBe(false);
+  const leg = run({ S: 1, part: channel(spot(0, 42, 10, 1, true)) });
+  expect(leg.out.shapes).toHaveLength(0);
+  expect(leg.warn.join()).toMatch(/bükülen kolda/);
+  const c = run({ S: 1, part: { ...cee(36, 24, 46, 114), stamps: [spot(0, 12, 8, 1, true)] } });
+  expect(c.out.shapes).toHaveLength(0);
+  expect(c.warn.join()).toMatch(/kabartmalar bu kalıpta yapılmaz/);
+  expect(run({ S: 1, part: { ...channel(), stamps: undefined, strange: 2 } }).warn.join()).toMatch(/2 yerde/);
 });

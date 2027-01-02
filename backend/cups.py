@@ -3,6 +3,7 @@ import cadquery as cq
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Torus
 
+import boxcups
 from kernel import face_normal
 
 NOT = "Bu parça düz tabanlı, silindirik bir kap değil"
@@ -35,11 +36,14 @@ def bores(L, o, d, ro):
 
 def read(st, p):
     """The sizes of a cup: {d: inside diameter, h: inside depth, from the bottom to the rim or to the open side of the flange, S: thickness, r: radius inside the bottom,
-    dfl: diameter of the flange or 0, rf: radius between wall and flange or 0, holes, bores: see above}"""
+    dfl: diameter of the flange or 0, rf: radius between wall and flange or 0, holes, bores: see above}; of a square one see boxcups.py"""
     solids = [k for k, b in st.bodies.items() if b.cq().Solids()]
     bid = p.get("body") or (solids[0] if len(solids) == 1 else None)
     if bid not in st.bodies:
         raise ValueError("Kap olacak parça seçilmemiş")
+    square = boxcups.read(st.bodies[bid])
+    if square:
+        return square
     F = [(f, BRepAdaptor_Surface(f)) for f, _ in st.bodies[bid].faces()]
     walls = sorted(((cq.Face(f).Area(), a.Cylinder()) for f, a in F if a.GetType() == GeomAbs_Cylinder), key=lambda q: -q[0])
     if not walls:

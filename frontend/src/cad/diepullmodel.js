@@ -11,6 +11,7 @@ import { shoulderScrew, wider } from "./dieprogmodel";
 import { SHARP, downwards, headed, sink, sinkRound, sized, turned, upwards } from "./diemodel";
 import { boxOfPts, circleLoop, entities, moved, points } from "./dieshape";
 import { PIN, PLUG, slotLoop } from "./diepull";
+import { boxPart, boxPunches, boxRings, boxStrip } from "./diepullboxmodel";
 
 const STEEL = "Çelik";
 const PI = Math.PI;
@@ -68,7 +69,7 @@ const punchProfile = ({ D, A, d, L, r, f = 0, vent = 0, top = 0 }) => [
 ];
 
 export function diePull(o) {
-  const q = set("Çekmeli adımlı kalıp");
+  const q = set(o.box ? "Kare kap adımlı kalıbı" : "Çekmeli adımlı kalıp");
   const { S, D, Df, L, N, p, rows, ws, wr, wb, Ro, half, dp, d, r, rf, ds, h0, t1, t2, ts, a1, ps, Op, tb, z, pad } = o;
   const { Sp, clear, land, T, lift, rise, hollow, hollowBy, inner, outer, punches, pinch, bore, press } = o;
   const { into, tap } = holding(ds);
@@ -93,7 +94,7 @@ export function diePull(o) {
   const at = (L0, f) => L0.map((c) => f([c.x, c.y]));
   const bolts = pad.bolts.map(spot);
   const dowels = pad.pins.map(spot);
-  const isles = D >= 3.5 * ds + 6 ? [1, 2].flatMap(all) : []; // the island inside the slots gets a screw of its own
+  const isles = (o.box ? Math.min(D[0], D[1]) : D) >= 3.5 * ds + 6 ? [1, 2].flatMap(all) : []; // the island inside the slots gets a screw of its own
   const lower = [...bolts, ...isles];
   const spots = pad.spots.map(spot);
   const turnedOf = (w) =>
@@ -114,7 +115,7 @@ export function diePull(o) {
     });
 
   // ---------- die: rings, ejectors, pins that lift and guide the strip ----------
-  const rings = L.map((c, i) => ({
+  const rings = (o.box ? [] : L).map((c, i) => ({
     key: `ring${i + 1}`,
     name: `Çekme halkası ${i + 1}`,
     ejects: `Çekme iticisi ${i + 1}`,
@@ -127,7 +128,7 @@ export function diePull(o) {
     notes: [`Ağız yarıçapı R${f3(c.rd)}, sac değen yüzler çekme yönünde parlatılacak`],
   }));
   const E = L.at(-1);
-  if (o.sizing)
+  if (o.sizing && !o.box)
     rings.push({
       ...rings.at(-1),
       key: "ringk",
@@ -174,6 +175,8 @@ export function diePull(o) {
       std: "ISO 10243",
     });
   const plugs = [];
+  const own = o.box ? boxRings({ q, o, sx, steel, hard, springPart }) : { seats: [], plugs: [], through: [] }; // of a square cup
+  plugs.push(...own.plugs);
   rings.forEach((w) => {
     ringPart(w, ringProfile({ ...w, H: h0 }));
     const { h, spring, tc } = w.eject;
@@ -207,7 +210,7 @@ export function diePull(o) {
     );
     plugs.push(...all(w.st).map((c) => ({ ...c, z: neat(foot - spring.len - PLUG.h) })));
   });
-  if (o.piercing) {
+  if (o.piercing && !o.box) {
     // the cup stands in a pocket, its bottom on a floor with the openings
     const w = {
       key: "ringp",
@@ -259,22 +262,23 @@ export function diePull(o) {
   }
   const endBore = pinch ? bore : o.dfl;
   const endHr = pinch ? neat(rf + land) : land;
-  ringPart(
-    {
-      key: "ringe",
-      name: pinch ? "Ayırma halkası, kıstırmalı" : "Ayırma halkası",
-      st: N,
-      Di: o.DiEnd,
-      b: endBore,
-      hr: endHr,
-      notes: [
-        pinch
-          ? `Yuvarlağın bittiği Ø${f3(bore)} köşesi keser; kap bu ağzın altındaki kademeye takılıp zımbadan sıyrılır`
-          : `Kesme ağzı ${land} mm, parçanın flanş ölçüsünde; kap aşağı düşer`,
-      ],
-    },
-    ringProfile({ Di: o.DiEnd, b: endBore, rd: pinch ? rf : 0, hr: endHr, H: h0, by: 0.75 }),
-  );
+  if (!o.box)
+    ringPart(
+      {
+        key: "ringe",
+        name: pinch ? "Ayırma halkası, kıstırmalı" : "Ayırma halkası",
+        st: N,
+        Di: o.DiEnd,
+        b: endBore,
+        hr: endHr,
+        notes: [
+          pinch
+            ? `Yuvarlağın bittiği Ø${f3(bore)} köşesi keser; kap bu ağzın altındaki kademeye takılıp zımbadan sıyrılır`
+            : `Kesme ağzı ${land} mm, parçanın flanş ölçüsünde; kap aşağı düşer`,
+        ],
+      },
+      ringProfile({ Di: o.DiEnd, b: endBore, rd: pinch ? rf : 0, hr: endHr, H: h0, by: 0.75 }),
+    );
   const pinL = neat(z.strip + 0.6 + PIN.cap - (z.sheet - PIN.stop - rise - PIN.hh) - PIN.hh);
   const pinFoot = neat(z.sheet - PIN.stop - rise - PIN.hh);
   const notch = neat(z.sheet - pinFoot - PIN.hh);
@@ -358,7 +362,9 @@ export function diePull(o) {
         notes: [
           `Halka yuvalarının altında 6 mm büyük, 5 mm derin havşa; kaldırma pimlerinin deliği alttan Ø${f3(PLUG.d)}, derinlik ${f3(h0 - PIN.stop)}`,
           `Kesik ağızları zımbadan her yanda ${f3(clear)} mm büyük; ağız ${land} mm, altı çepeçevre ${f3(rel)} mm geniş`,
-          `Kesiklerin ağzı: iç halka Ø${f3(D)}/Ø${f3(D + 2 * ws)}, dış halka Ø${f3(D + 2 * ws + 2 * wr)}/Ø${f3(2 * Ro)}, köprüler ${f3(wb)} mm`,
+          o.box
+            ? `Kesiklerin içi açınımın çevresinde: iç kesik 0 ile ${f3(ws)} mm, dış kesik ${f3(ws + wr)} ile ${f3(2 * ws + wr)} mm dışta; köprüler ${f3(wb)} mm`
+            : `Kesiklerin ağzı: iç halka Ø${f3(D)}/Ø${f3(D + 2 * ws)}, dış halka Ø${f3(D + 2 * ws + 2 * wr)}/Ø${f3(2 * Ro)}, köprüler ${f3(wb)} mm`,
           `Altta ${lower.length}×M${ds}, derinlik ${f3(into - 2)}`,
           "Kesme profilleri 2B çizimden aktarılıp tel erozyonla kesilecek, Ra 0,8",
           `Sertleştirme: ${hard}, sonra taşlama`,
@@ -373,6 +379,8 @@ export function diePull(o) {
             0,
             5,
           );
+          sink(m, b, "seats", "Halka yuvaları", own.seats, 0, h0, 0);
+          sink(m, b, "seatfeet", "Halka tabanı yuvaları", own.seats, 0, 5, 3);
           sinkRound(
             m,
             b,
@@ -454,8 +462,15 @@ export function diePull(o) {
     dims: [
       { v: "front", k: "v", a: [X0, -half], b: [X0, half], side: -1, tol: "0/-0,1" },
       { v: "front", k: "h", a: [sx(1), 0], b: [sx(2), 0], side: -1, tol: "±0,02" },
-      { v: "front", k: "dia", c: [sx(1), rows[0]], r: D / 2, ang: 40 },
-      { v: "front", k: "dia", c: [sx(2), rows[0]], r: Ro, ang: 60 },
+      ...(o.box
+        ? [
+            { v: "front", k: "h", a: [sx(1) - D[0] / 2, D[1] / 2], b: [sx(1) + D[0] / 2, D[1] / 2], side: 1 },
+            { v: "front", k: "v", a: [sx(1) - D[0] / 2, -D[1] / 2], b: [sx(1) - D[0] / 2, D[1] / 2], side: -1 },
+          ]
+        : [
+            { v: "front", k: "dia", c: [sx(1), rows[0]], r: D / 2, ang: 40 },
+            { v: "front", k: "dia", c: [sx(2), rows[0]], r: Ro, ang: 60 },
+          ]),
       { v: "front", k: "v", a: [sx(0.5), -o.yp], b: [sx(0.5), o.yp], side: 1 },
     ],
     datums: [],
@@ -467,7 +482,9 @@ export function diePull(o) {
       `Besleme yönü: soldan sağa, adım ${f3(p)} mm`,
       `İstasyonlar: arama delikleri 1, iç kesik 2, dış kesik 3, boş 4, çekme ${L.map((c) => c.st + 1).join(", ")}${o.sizing ? `, kalibre ${o.sizing + 1}` : ""}${o.piercing ? `, delme ${o.piercing + 1}` : ""}, ayırma ${N + 1}`,
       `Kesikler ${f3(ws)} mm, aradaki halka ${f3(wr)} mm, köprüler ${f3(wb)} mm; malzemeden yararlanma %${f3(Math.round(o.use * 1000) / 10)}`,
-      "Açınım çapı ilk deneme çekmesinden sonra düzeltilecek",
+      o.box
+        ? `Açınımın köşesi R${f3(D[2])}; ilk deneme çekmesinden sonra düzeltilecek`
+        : "Açınım çapı ilk deneme çekmesinden sonra düzeltilecek",
     ],
   };
   q.add(
@@ -484,13 +501,22 @@ export function diePull(o) {
     ),
     place([0, 0, z.sheet]),
   );
-  const moons = [90, 270].map((a) => slotLoop(Df / 2, D / 2 + ws, wb, a));
+  const moons = o.box ? o.moons : [90, 270].map((a) => slotLoop(Df / 2, D / 2 + ws, wb, a));
   const discs = (from, to, dd) => loops([circleLoop([0, 0], dd)], from, to);
   q.add(
     sheet("strip2", "Bant, kapların taşıyıcısı", x1, X1, (m, w) => {
       sink(m, w, "out", "Dış kesikler", loops(outer, L[0].st, N), 0, S, 0);
       sink(m, w, "in", "Çekilen sacın boşluğu", loops(moons, L[0].st, N), 0, S, 0);
-      sink(m, w, "cups", "Kapların yeri", [...discs(L[0].st, N - 1, Df), ...discs(N, N, pinch ? Df : o.dfl)], 0, S, 0);
+      sink(
+        m,
+        w,
+        "cups",
+        "Kapların yeri",
+        o.box ? boxStrip(o, sx) : [...discs(L[0].st, N - 1, Df), ...discs(N, N, pinch ? Df : o.dfl)],
+        0,
+        S,
+        0,
+      );
     }),
     place([0, 0, z.sheet]),
   );
@@ -513,22 +539,25 @@ export function diePull(o) {
   }));
   const done = { d, h: o.h, r, rd: rf, dfl: Df };
   if (o.sizing) states.push({ c: done, from: o.sizing, to: (o.piercing || N) - 1, name: "Kalibre edilmiş kap" });
-  states.forEach(({ c, from, to, name }, i) =>
-    q.add(
-      cupOf(`cup${i + 1}`, name || `${i + 1}. çekmeden sonra`, c),
-      ...Array.from({ length: to - from + 1 }, (_, j) => from + j).flatMap((i0) =>
-        at(all(i0), (w) => downwards([...w, z.strip])),
+  if (o.box) boxPart({ q, o, sx });
+  else
+    states.forEach(({ c, from, to, name }, i) =>
+      q.add(
+        cupOf(`cup${i + 1}`, name || `${i + 1}. çekmeden sonra`, c),
+        ...Array.from({ length: to - from + 1 }, (_, j) => from + j).flatMap((i0) =>
+          at(all(i0), (w) => downwards([...w, z.strip])),
+        ),
       ),
-    ),
-  );
-  if (o.piercing)
+    );
+  if (o.piercing && !o.box)
     q.add(cupOf("cupp", "Delinmiş kap", done, punches), ...at(all(o.piercing), (w) => downwards([...w, z.strip])));
-  q.add(
-    cupOf("part", "Bitmiş parça", pinch ? { ...done, h: pinch.h, dfl: 0 } : { ...done, dfl: o.dfl }, punches, {
-      std: "Ürün",
-    }),
-    ...at(all(N), (w) => downwards([...w, pinch ? neat(z.strip - (o.h - pinch.h)) : neat(z.sheet - 1)])),
-  );
+  if (!o.box)
+    q.add(
+      cupOf("part", "Bitmiş parça", pinch ? { ...done, h: pinch.h, dfl: 0 } : { ...done, dfl: o.dfl }, punches, {
+        std: "Ürün",
+      }),
+      ...at(all(N), (w) => downwards([...w, pinch ? neat(z.strip - (o.h - pinch.h)) : neat(z.sheet - 1)])),
+    );
   if (pinch)
     q.add(
       cupOf("scrap", "Bantta kalan halka", { ...done, h: 1 }, [], {
@@ -591,7 +620,8 @@ export function diePull(o) {
       flip: 1,
       target: b,
     });
-  L.forEach((c, i) => {
+  const solid = o.box ? boxPunches({ q, o, sx, steel, hard, reach }) : []; // { st, loop, room: around it in the sprung plate }
+  (o.box ? [] : L).forEach((c, i) => {
     const Lp = neat(z.back - z.strip + c.h);
     const top = neat(a1 + Math.min(8, Op / 2));
     hang(
@@ -642,7 +672,7 @@ export function diePull(o) {
       neat(Db + 4),
     );
   const sizeD = neat(Math.min(d + 2 * (S + rf) + 4 * Math.max(1, S), Df - 0.5));
-  if (o.sizing)
+  if (o.sizing && !o.box)
     stepped({
       key: "drawk",
       name: "Kalibre zımbası",
@@ -658,22 +688,23 @@ export function diePull(o) {
   const endD = neat(pinch ? bore - 2 * pinch.c : o.dfl - 2 * clear);
   const endA = pinch ? neat(z.back - z.strip + o.h - pinch.h) : reach(1);
   const noseL = pinch ? pinch.h : Math.min(o.h, Math.max(6, 0.6 * o.h));
-  stepped({
-    key: "blank",
-    name: pinch ? "Ayırma zımbası, kıstırmalı" : "Ayırma zımbası",
-    D: endD,
-    A: endA,
-    d: neat(pinch ? d : d - 0.2),
-    L: neat(endA + noseL),
-    r: pinch ? r : Math.min(3, d / 8),
-    f: 0,
-    st: N,
-    cut: true,
-    notes: [
-      pinch ? "Omuz köşesi keser: pahsız ve keskin, Ra 0,2" : "Burnu kabı ortalar, omuz köşesi keser",
-      ...(pinch ? [] : ["Omuz dibi sacın yuvarlağına değmeyecek kadar boşaltılacak"]),
-    ],
-  });
+  if (!o.box)
+    stepped({
+      key: "blank",
+      name: pinch ? "Ayırma zımbası, kıstırmalı" : "Ayırma zımbası",
+      D: endD,
+      A: endA,
+      d: neat(pinch ? d : d - 0.2),
+      L: neat(endA + noseL),
+      r: pinch ? r : Math.min(3, d / 8),
+      f: 0,
+      st: N,
+      cut: true,
+      notes: [
+        pinch ? "Omuz köşesi keser: pahsız ve keskin, Ra 0,2" : "Burnu kabı ortalar, omuz köşesi keser",
+        ...(pinch ? [] : ["Omuz dibi sacın yuvarlağına değmeyecek kadar boşaltılacak"]),
+      ],
+    });
   const slotPunch = (key, name, L0, st) => {
     const loop = L0;
     const P = points(loop, 4);
@@ -759,10 +790,10 @@ export function diePull(o) {
     ),
   );
   const openings = [
-    ...all(L[0].st).map((c) => ({ ...c, d: neat(L[0].d + 0.2) })),
+    ...(o.box ? [] : all(L[0].st).map((c) => ({ ...c, d: neat(L[0].d + 0.2) }))),
     ...sleeves.flatMap((w) => all(w.st).map((c) => ({ ...c, d: w.u, fit: "H7" }))),
-    ...(o.sizing ? all(o.sizing).map((c) => ({ ...c, d: neat(sizeD + 0.2) })) : []),
-    ...all(N).map((c) => ({ ...c, d: neat(endD + 0.1) })),
+    ...(o.sizing && !o.box ? all(o.sizing).map((c) => ({ ...c, d: neat(sizeD + 0.2) })) : []),
+    ...(o.box ? [] : all(N).map((c) => ({ ...c, d: neat(endD + 0.1) }))),
     ...heads.filter((c) => c.head === neat(c.d + 3)).map((c) => ({ x: c.x, y: c.y, d: neat(c.d + 0.1) })),
   ];
   const [sd, st, sh] = pad.screw;
@@ -815,6 +846,7 @@ export function diePull(o) {
             0,
           );
         sink(m, b, "win", "Zımba geçişleri", cuts, 0, ts, 0.05);
+        solid.forEach((w, i) => sink(m, b, "pass" + i, "Zımba geçişi", [w.loop], 0, ts, w.room));
         sinkRound(
           m,
           b,
@@ -900,6 +932,26 @@ export function diePull(o) {
       ],
       extra: (m, b) => {
         sink(m, b, "seat", "Kesik zımbası yuvaları", cuts, 0, a1, 0);
+        sink(
+          m,
+          b,
+          "seats",
+          "Zımba yuvaları",
+          solid.map((w) => w.loop),
+          0,
+          a1,
+          0,
+        );
+        sink(
+          m,
+          b,
+          "seatheads",
+          "Baş yuvaları",
+          solid.map((w) => w.loop),
+          a1 - HEAD,
+          HEAD,
+          2.2,
+        );
         sinkRound(
           m,
           b,
@@ -946,7 +998,7 @@ export function diePull(o) {
         d: Math.ceil(c.d + 2 * clear + 2 * rel + 1),
       })),
     ),
-    ...all(N).map((c) => ({ ...c, d: Math.ceil(endBore + 2.5) })),
+    ...(o.box ? [] : all(N).map((c) => ({ ...c, d: Math.ceil(endBore + 2.5) }))),
   ];
   const { dims } = frame(q, {
     ...o,
@@ -963,7 +1015,10 @@ export function diePull(o) {
     xm: neat(o.cop + dx),
     base: {
       holes: [...slugs, ...plugs.map((c) => ({ x: c.x, y: c.y, d: PLUG.d, text: PLUG.text }))],
-      extra: (m, b) => sink(m, b, "drop", "Düşürme boşluğu", wider(cuts, clear + rel + 0.3), 0, t1, clear + rel + 0.3),
+      extra: (m, b) => {
+        sink(m, b, "drop", "Düşürme boşluğu", wider(cuts, clear + rel + 0.3), 0, t1, clear + rel + 0.3);
+        sink(m, b, "fall", "Parçanın düştüğü yer", own.through, 0, t1, 1.25);
+      },
       notes: ["Düşürme boşlukları dişi plakadakinden büyük"],
     },
     lid: {

@@ -149,7 +149,8 @@ export function turnedOver(part) {
 // Loose curves put one after the other: the loop around everything first, then the holes in it, all about the middle of the part
 export const loopsOf = (curves) => sheetOf(curves).loops;
 // The same with the lines along which the sheet is bent: { loops, folds: [{ p1, p2, angle, r, up }] }
-export function sheetOf(curves, bends = []) {
+// What is pressed into the sheet goes along: stamps and strange, how many places have a form that no tool is made for
+export function sheetOf(curves, bends = [], pressed = [], digits = 7) {
   const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 5e-3;
   const ends = (c) =>
     c.t === "line" ? [c.p1, c.p2] : c.t === "poly" ? [c.pts[0], c.pts.at(-1)] : [on(c, c.a0), on(c, c.a1)];
@@ -195,11 +196,20 @@ export function sheetOf(curves, bends = []) {
   const o = [-(b[0] + b[2]) / 2, -(b[1] + b[3]) / 2];
   if (out.slice(1).some((L) => !within(points(L, 30)[0], P)))
     throw new Error("Birden çok ayrı parça var; tek parça seçin");
-  const neat = (c) => JSON.parse(JSON.stringify(c, (k, v) => (typeof v === "number" ? +v.toFixed(7) : v)));
+  const neatly = (n) => (c) => JSON.parse(JSON.stringify(c, (k, v) => (typeof v === "number" ? +v.toFixed(n) : v)));
+  const neat = neatly(digits);
   const to = (p) => [p[0] + o[0], p[1] + o[1]];
+  const known = pressed.filter(Boolean);
+  const own = (C) => {
+    const [L] = sheetOf(C, [], [], 12).loops; // it lies about its own middle now: back to its place in the part
+    const c = boxOfPts(C.flatMap((c) => points([c], 6)));
+    return moved(L, 0, to([(c[0] + c[2]) / 2, (c[1] + c[3]) / 2])).map(neatly(12)); // a tool with leaning sides needs smooth corners
+  };
   return {
     loops: out.map((L) => moved(L, 0, o).map(neat)),
     folds: bends.map((q) => neat({ p1: to(q.p1), p2: to(q.p2), angle: q.angle, r: q.r, up: !!q.up })),
+    ...(known.length ? { stamps: known.map((q) => ({ ...q, base: own(q.base), mouth: own(q.mouth) })) } : {}),
+    ...(known.length < pressed.length ? { strange: pressed.length - known.length } : {}),
   };
 }
 const oval = (e) => {
