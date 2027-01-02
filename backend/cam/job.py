@@ -291,7 +291,7 @@ def one(key, job, op, tool, top, before, cleared=(), after=""):
             if tool is None:
                 raise ValueError("İşlem için bir takım seçin")
             p = (Turn if job.kind == "turn" and op["k"] in Turn.KINDS else Mill)(job, {**op, **({"rest_r": before} if before else {}), "cleared": cleared}, tool).run()
-            return {"moves": p.moves, "notes": p.notes, "cycle": p.cycle, "cleared": p.cleared, **({"probe": p.probe} if p.probe else {}), **measure(p.moves, op, job.kind)}
+            return {"moves": p.moves, "notes": p.notes, "cycle": p.cycle, "cleared": p.cleared, **({"short": p.short} if getattr(p, "short", None) else {}), **({"probe": p.probe} if p.probe else {}), **measure(p.moves, op, job.kind)}
         except ValueError as e:
             return {"error": str(e)}
         except Exception as e:

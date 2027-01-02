@@ -2,6 +2,7 @@
 import axios from "axios";
 import { run } from "./engine";
 import { setCam } from "./commandsCam";
+import { setHold } from "./commandsFix";
 import { followers, nearChuck, turnText } from "./camleft";
 import { newSetup, newTilt } from "./cam";
 import { getState, setState } from "./store";
@@ -117,4 +118,15 @@ test("a way of holding that a tool runs into is changed for the next one that is
   expect(turned).toBeGreaterThan(2);
   expect(mains().map((s) => s.hold?.k)).toEqual([undefined, "chuck"]);
   expect(said()).toMatch(/takıma çarpıyordu, Ayna, yumuşak ayak seçildi/);
+});
+test("the plan picks what holds a block: no vise where it is too wide, and a choice taken back is not made again", async () => {
+  const raw = { raw: 1, h: 7, grip: 7, w: 320, area: 2100, a: 90, low: 8, H: 50, ok: true }, holds = [{ ...raw, k: "side", name: "Tablaya yandan sıkma", at: [-150, 0, 150] }, { ...raw, k: "vise", name: "Mengene", ok: false }];
+  post.mockImplementation(async (url, b) => (url.endsWith("/holds") ? { data: { holds } } : url.endsWith("/remain") ? { data: { left: [], ways: [], same: [], hidden: 0 } } : { data: { features: [{ k: "top", z: 0, refs: [ref("e/end")] }], sides: [], frame } }));
+  start(); setCam((c) => ({ ...c, mach: { kind: "m3" }, setups: [newSetup(c, "mill")] }));
+  await done(/tek bağlamada bitiyor/);
+  expect(mains()[0]).toMatchObject({ hold: { k: "side", raw: 1, at: [-150, 0, 150] }, stock: { low: 8 } });
+  expect(said()).toMatch(/yandan sıkma seçildi, mengene 320 mm açılmaz/);
+  setHold(mains()[0].id, null); setState({ log: [] });
+  await done(/tek bağlamada bitiyor/);
+  expect(mains()[0].hold).toBeUndefined();
 });

@@ -279,8 +279,9 @@ export function machining(cam, id) {
   if (!s) return [];
   const on = cam.setups.filter((q) => q.on === s.id), all = (q) => q.ops.map((o, i) => [o, i]), off = all(s).filter(([o]) => o.k === "partoff"), rest = all(s).filter(([o]) => o.k !== "partoff");
   // on a lathe with milling all the roughing comes first, from every direction, and the finishing at the end of the clamping
-  const late = (L) => L.filter(([o]) => FINE(o)), early = (L) => L.filter(([o]) => !FINE(o)), some = (L) => L.some(([o]) => !o.off);
-  if (s.kind === "turn" && some(late(rest)) && on.some((q) => some(early(all(q))))) return [{ s, ops: early(rest) }, ...on.map((q) => ({ s: q, ops: early(all(q)) })), { s, ops: late(rest), fine: 1 }, ...on.map((q) => ({ s: q, ops: late(all(q)), fine: 1 })).filter((q) => q.ops.length), ...(off.length ? [{ s, ops: off, last: 1 }] : [])];
+  const late = (L) => L.filter(([o]) => FINE(o)), early = (L) => L.filter(([o]) => !FINE(o)), first = (q) => (q.whole ? all(q) : early(all(q))), rest_ = (q) => (q.whole ? [] : late(all(q))), // whole: finished at once, while the other directions have not opened the part yet
+    some = (L) => L.some(([o]) => !o.off);
+  if (s.kind === "turn" && some(late(rest)) && on.some((q) => some(early(all(q))))) return [{ s, ops: early(rest) }, ...on.map((q) => ({ s: q, ops: first(q) })), { s, ops: late(rest), fine: 1 }, ...on.map((q) => ({ s: q, ops: rest_(q), fine: 1 })).filter((q) => q.ops.length), ...(off.length ? [{ s, ops: off, last: 1 }] : [])];
   return on.length && off.length ? [{ s, ops: rest }, ...on.map((q) => ({ s: q, ops: all(q) })), { s, ops: off, last: 1 }] : [{ s, ops: [...rest, ...off] }, ...on.map((q) => ({ s: q, ops: all(q) }))];
 }
 // Directions with milling that the chosen control leaves out: the Mazatrol outputs hold turning only
@@ -318,7 +319,7 @@ const slotted = (r) => r.corner > 0 && Math.abs(r.room - 2 * r.corner) < 0.02 * 
 export function plan(rows, setup, cam, o = {}) {
   const crib = new Crib(cam.tools, o.own), feats = o.features || [], ways = o.ways || new Map(), ops = [], add = (k, tool, p) => { const q = newOp(k, tool, p); ops.push(q); return q; }, notes = [], left = rows.filter((r) => r.fit?.why).map((r) => ({ refs: r.refs, why: r.fit.why, t: unreached(r) }));
   rows = rows.filter((r) => !r.fit?.why && !r.fit?.done).map((r) => (r.fit?.near ? { ...r, refs: r.fit.near, depth: r.fit.depth, wall: r.fit.depth } : r)); // of two walls in line only the near one
-  if (setup.kind === "turn") { turning(rows, crib, add, notes, { ...o, left, plain: ["pbq", "mazatrol"].includes(cam.post) }, setup); return { ops, tools: crib.tools, notes, left }; }
+  if (setup.kind === "turn") { turning(rows, crib, add, notes, { ...o, left, plain: ["pbq", "mazatrol"].includes(cam.post), rimmed: cam.setups.find((s) => s.id === (setup.from || setup.sub))?.ops.some((q) => q.k === "partoff" && q.rim && !q.off) }, setup); return { ops, tools: crib.tools, notes, left }; }
   // a tilted plane is only there for what is square to it: the rest belongs to the clamping
   const tilt = !!setup.on, of = (k) => rows.filter((r) => r.k === k && !(tilt && ["top", "outline", "surface"].includes(k))), slots = o.noY ? of("pocket").filter(slotted) : [], pockets = o.noY ? [] : of("pocket"), steps = o.noY ? [] : of("step"), holes = of("hole"), C = cutOf(cam.mat);
   const curved = of("surface")[0], rest = curved?.refs.filter((r) => !(o.square || []).some((q) => (q.f === r.f && (q.i ?? 0) === (r.i ?? 0)) || (q.all && r.f.split("/")[0] === q.all))), free = rest?.length ? { ...curved, refs: rest } : undefined;
@@ -434,7 +435,7 @@ export function plan(rows, setup, cam, o = {}) {
 function spots(crib, add, L, name) {
   for (const [d, G] of groupBy(L.filter((h) => !h.fit || h.fit.spot), (h) => h.fit?.spot?.d || 0)) {
     const f = d && allOf(G.map((h) => h.fit.spot)), t = !d ? crib.first("spot") : crib.tools.find((q) => q.k === "spot" && q.d === d && reaches(q, f)) || crib.add({ ...(crib.all.find((q) => q.k === "spot" && q.d === d && q.ang === 90) || { k: "spot", d, ang: 90, l: 2 * d, mat: "carb" }), id: undefined, n: undefined, auto: 1, out: f.out, hd: f.hd, hl: f.hl, ...(f.ds && f.ds !== d ? { ds: f.ds } : {}) });
-    add("drill", t, { cycle: "spot", refs: refsOf(G), ...(d && G.some((h) => h.d + 0.5 > d) ? { w: d } : {}), name });
+    add("drill", t, { cycle: "spot", refs: refsOf(G), ...(d && G.some((h) => h.d + 0.5 > d) ? { w: d } : {}), wide: R2(Math.min(t?.d || 1e9, Math.max(...G.map((h) => h.d)) + 0.5), 3), name }); // wide: how much of the point cuts, for the force
   }
 }
 const drillFor = (crib, d, L) => (L.length && L.every((h) => h.fit?.drill) ? crib.fit("drill", L.map((h) => ({ ...h.fit.drill, d }))) : crib.drill(d));
@@ -444,6 +445,8 @@ function wideMouth(hole) {
   const top = hole.z + (hole.tip || 0) + hole.l, L = (hole.mouth || []).filter(([D, z]) => D <= 40 && D > hole.d * (z > hole.z + 0.1 ? 1.3 : 0) && D > 20 && top - z <= 5 * D && top - z > 0.5 * D);
   return L.length ? { D: L[0][0], z: L[0][1], below: L[0][2], depth: top - L[0][1] } : null;
 }
+// A grooving or parting blade as deep as the place asks for: the narrowest one that is not longer than ten times its width, or null
+const blade = (k, room, deep) => { const w = [2, 3, 4, 5, 6, 8, 10].find((v) => v <= room + 1e-6 && deep + 1 <= 10 * v); return w ? { k, w, rc: 0.2, dep: Math.ceil(deep) + 1, mat: "carb", made: 1 } : null; };
 // A slim bar with one edge for a hole that no bar in the library goes into: made in solid carbide from about 1 mm on, or null
 const slimSize = (D) => (D >= 5 ? Math.floor((D - 0.6) / 1.2) : Math.floor(((D - 0.6) / 1.2) * 10 + 1e-6) / 10);
 const slimBar = (crib, D, need) => {
@@ -456,11 +459,20 @@ function turning(rows, crib, add, notes, o, setup) {
   const of = (k) => rows.filter((r) => r.k === k), rough = crib.first("tod", (t) => t.ang >= 60) || crib.first("tod"), fine = crib.first("tod", (t) => t.ang < 60) || rough;
   if (of("front")[0]) add("tface", rough);
   if (of("outside")[0]) add("trough", rough, { allow: 0.4 });
+  // turned over, the outside is there already; only the edge that looked towards the chuck is not
+  const edge = !of("outside")[0] && !o.rimmed && of("front")[0]?.edge, rim = edge && { bot: R2(of("front")[0].z - edge.l - 0.2, 3) };
+  if (edge?.h > 1) add("trough", rough, { allow: 0.4, ...rim });
   const hole = of("inside").find((q) => !q.milled), ways = o.ways || new Map(), more = (h) => wantsMore(h, o.features, ways), beside = of("hole").filter((h) => h.off && !(o.front && more(h))); // o.front: a milling direction on the face takes those in the same clamping
   if (of("inside")[0]?.milled) notes.push("Ortadaki boşluk yuvarlak değil; tornalanmaz, alından frezelenir");
   if (beside.length && o.live === false) { notes.push("Eksen dışı delikler var; seçili tezgahta canlı takım olmadığı için plana eklenmedi"); beside.length = 0; }
-  const wide = hole && !o.plain && wideMouth(hole); // the units of Mazatrol take one bar for the whole hole
-  if (wide) {
+  const dish = hole?.bowl?.bar && !o.plain && hole.bowl, wide = hole && !o.plain && !dish && wideMouth(hole); // the units of Mazatrol take one bar for the whole hole
+  if (dish) {
+    // a cavity that narrows to its floor: the drill makes room, a bar that gets to the axis turns it. Where nobody has such a bar it is made
+    const [d, tip] = dish.drill, [D, lead] = dish.bar, reach = Math.ceil(dish.l + 3), own = crib.all.filter((t) => t.k === "tid" && t.d <= D && (t.ang || 80) <= 55 && (t.lead ?? 5) >= lead && (t.lead ?? 5) + (t.ang || 80) <= 88 && (+t.out || 0) >= reach && +t.out <= DEEP * t.d).sort((a, b) => b.d - a.d)[0];
+    const bar = crib.put(own && own.d >= 0.7 * D ? own : { k: "tid", ins: "D", ang: 55, lead, rc: D < 3 ? 0.1 : D < 8 ? 0.2 : 0.4, d: D, out: Math.max(reach, Math.ceil(3 * D)), mat: "carb", made: 1 }), p = { pilot: d, tip, bot: shifted(hole.z) };
+    add("tdrill", crib.drill(d), { bot: tip, name: `Delme Ø${mm(d)}` });
+    add("bore", bar, { ...p, allow: D < 3 ? 0.1 : 0.3, name: "Kavisli boşluğu kaba tornalama" }); add("borefin", bar, { ...p, ...(o.bore || {}), name: "Kavisli boşluğu finiş tornalama" });
+  } else if (wide) {
     // the middle of a wide hole goes with a large drill and a stout bar; only what is narrower further in is left to small ones
     const { D, z, below, depth } = wide, size = Math.max(...[12, 16, 20, 25, 32, 40].filter((v) => bore({ d: v }) <= D)), bar = (ins, ang, lead, rc) => crib.put(crib.all.find((t) => t.k === "tid" && t.ins === ins && t.d === size && +t.out >= depth + 3) || { k: "tid", ins, ang, lead, rc, d: size, out: Math.ceil(Math.max(3 * size, depth + 5)), mat: "carb" });
     const big = bar("C", 80, 5, 0.8), slim = bar("D", 55, 3, 0.4), more_ = z > hole.z + 0.1, d = more_ ? Math.min(20, Math.floor(hole.d - 0.8)) : 0, whole = more_ && below - hole.d < 0.02 && hole.d <= 20 && !o.tight, small = whole ? hole.d : d, end = hole.tip ? R2(shifted(hole.z) + (hole.tip * small) / hole.d, 3) : shifted(hole.z), foot = more_ ? z : shifted(z);
@@ -500,11 +512,12 @@ function turning(rows, crib, add, notes, o, setup) {
   // shoulders that look towards the chuck: the turning inserts lean over them and would leave a cone
   const back = of("behind"), room = Math.min(...back.map((q) => q.l)), deep = of("outside")[0] && back.length ? (+setup.stock?.d || of("outside")[0].d + 2 * (setup.stock?.side ?? 2)) / 2 - Math.min(...back.map((q) => q.d)) / 2 : 0;
   if (back.length) {
-    const L = crib.all.filter((q) => q.k === "groove" && q.w <= room + 1e-6), t = [...L.filter((q) => (q.dep || 0) >= deep)].sort((a, b) => Math.abs(a.w - 3) - Math.abs(b.w - 3))[0] || L.sort((a, b) => (b.dep || 0) - (a.dep || 0))[0] || { k: "groove", w: Math.max(0.5, Math.floor(room * 2) / 2), rc: 0.2, dep: Math.ceil(deep) + 1, mat: "carb" };
+    const L = crib.all.filter((q) => q.k === "groove" && q.w <= room + 1e-6), t = [...L.filter((q) => (q.dep || 0) >= deep)].sort((a, b) => Math.abs(a.w - 3) - Math.abs(b.w - 3))[0] || blade("groove", Math.min(room, 8), deep) || L.sort((a, b) => (b.dep || 0) - (a.dep || 0))[0] || { k: "groove", w: Math.max(0.5, Math.floor(room * 2) / 2), rc: 0.2, dep: Math.ceil(deep) + 1, mat: "carb" };
     add("tback", crib.put(t), { allow: 0.3, name: "Omuz arkası (aynaya bakan)", ...(o.turned?.sizes ? { sizes: o.turned.sizes } : {}), ...(o.turned?.lens ? { lens: o.turned.lens } : {}) });
-    if ((t.dep || 0) < deep) notes.push(`Omuz arkası için kanal kateri ${mm(t.dep || 0)} mm derine iner, ${mm(R2(deep, 1))} mm gerekiyor; daha uzun bir kater tanımlayın`);
+    if ((t.dep || 0) < deep) notes.push(`Omuz arkası için kanal kateri ${mm(t.dep || 0)} mm derine iner, ${mm(R2(deep, 1))} mm gerekiyor. Aradaki ${mm(R2(room, 1))} mm boşluğa bundan kalın kalem sığmıyor, daha ince ve uzunu eğilir; burayı parça çevrilince ikinci bağlamada tornalayın`);
   }
   if (of("outside")[0]) add("tfinish", fine, { ...(o.turned || {}) });
+  if (edge) add("tfinish", fine, { ...rim, name: "Kenar finişi" });
   for (const g of of("groove")) {
     const t = crib.all.filter((q) => q.k === "groove" && q.w <= g.w + 1e-6).sort((a, b) => b.w - a.w)[0];
     add("groove", crib.put(t || { k: "groove", w: g.w >= 0.5 ? Math.floor(g.w * 2) / 2 : Math.max(0.2, Math.floor(g.w * 20 + 1e-6) / 20), rc: 0, mat: "carb" }), { z0: shifted(g.z0, g.z0), z1: shifted(g.z1, g.z1), name: `Kanal ${mm(g.w)} mm`, ...lensOn(o.lens || {}, sizesOn((o.grooves || []).filter((s) => Math.abs(s.d - g.d) < 1e-3))) });
@@ -530,9 +543,9 @@ function turning(rows, crib, add, notes, o, setup) {
     const back = st.low ?? 10, R = (+st.d || out.d + 2 * (st.side ?? 2)) / 2, bored = hole?.through ? hole.d : 0, deep = R - bored / 2;
     if (back < 2) notes.push(`Hamın arkasında ${mm(back)} mm var; parçayı kesmek için yer kalmadığından kesme işlemi eklenmedi. Bağlamada "Arkada (ayna)" değerini büyütün`);
     else {
-      const fits = crib.all.filter((t) => t.k === "cutoff" && t.w <= back + 1e-6), t = fits.filter((q) => q.dep >= deep).sort((a, b) => a.w - b.w)[0] || fits.sort((a, b) => b.dep - a.dep)[0] || { k: "cutoff", w: Math.min(3, Math.floor(back)), rc: 0.2, dep: Math.ceil(deep) + 1, mat: "carb" };
-      add("partoff", crib.put(t), { ...lensOn(o.lens || {}), ...(bored ? { pilot: bored } : {}), name: "Parçayı kesme" });
-      if (t.dep < deep) notes.push(`Kesme kalemi ${mm(t.dep)} mm derine iner, bu çubuk ${mm(R2(deep, 1))} mm ister; daha uzun bir kalem tanımlayın veya kalanı testereyle kesin`);
+      const fits = crib.all.filter((t) => t.k === "cutoff" && t.w <= back + 1e-6), t = fits.filter((q) => q.dep >= deep).sort((a, b) => a.w - b.w)[0] || blade("cutoff", back, deep) || fits.sort((a, b) => b.dep - a.dep)[0] || { k: "cutoff", w: Math.min(3, Math.floor(back)), rc: 0.2, dep: Math.ceil(deep) + 1, mat: "carb" };
+      add("partoff", crib.put(t), { ...lensOn(o.lens || {}), ...(bored ? { pilot: bored } : {}), ...(out.rim && !bored && !o.plain && out.rim.l <= 1.5 * t.w ? { rim: 1 } : {}), name: "Parçayı kesme" });
+      if (t.dep < deep) notes.push(`Kesme kalemi ${mm(t.dep)} mm derine iner, bu çubuk ${mm(R2(deep, 1))} mm ister. Bu kadar ince ve uzun bir kalem eğilir; arkada daha çok çubuk bırakıp daha kalın bir kalem kullanın ya da kalanı testereyle kesin`);
     }
   }
 }

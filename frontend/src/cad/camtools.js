@@ -97,7 +97,7 @@ export function sentTool(t) {
   if (["idrill", "cbore"].includes(t.k)) q.ang = 179.9;
   if (t.k === "center") { const c = cutting(t); q.ang = +t.ang || 60; q.pil = R2(c[2][1] - c[2][0] / tan(q.ang / 2), 4); }
   if (t.k === "csink") q.pil = R2(-(+t.tip || 0) / 2 / tan((+t.ang || 90) / 2), 4);
-  if (+t.out > 0 && !D.turn) q.rest = holding(t).map((p) => p.map((v) => R2(v, 4)));
+  if (!D.turn && t.k !== "probe") q[+t.out > 0 ? "rest" : "near"] = holding(t).map((p) => p.map((v) => R2(v, 4)));
   return q;
 }
 // What is wrong with the sizes of a tool, in words, or null

@@ -132,9 +132,10 @@ def floor_tools(job, row):
     body, S = M.shadow(z + 2e-3).intersection(near), S.intersection(near)
 
     def at(d, left):
-        """Where the middle of a cutter may stand, and how much of the floor it gets to; left: what roughing leaves on the walls"""
+        """Where the middle of a cutter may stand, and how much of the floor it gets to; left: what roughing leaves on the walls.
+        One exactly as wide as the slot has no way along it: both walls at once are not finished in one pass, and the path would end at its mouth"""
         if (d, left) not in known:
-            A = grow(S, d / 2).difference(grow(body, d / 2 + left - 1e-3)).intersection(grow(need, d / 2 * 0.98))
+            A = grow(S, d / 2).difference(grow(body, d / 2 + left + 2e-3)).intersection(grow(need, d / 2 * 0.98))
             if left:  # it has to wind its way down
                 A = union([q for q in polys(A) if q.length > 3 * d or q.distance(job.stock.boundary) < d])
             known[d, left] = A, 0.0 if A.is_empty else grow(A, d / 2).intersection(need).area / need.area
@@ -197,7 +198,7 @@ def stages(job, z, deep, need, last, left, S, parts=4):
         zi = z + deep * i / parts
         body = job.mesh.shadow(zi + 2e-3).intersection(near)
         for d in [q for q in USUAL if q >= last["d"] - 1e-6 and q >= 3]:
-            A = grow(S, d / 2).difference(grow(body, d / 2 + left - 1e-3)).intersection(grow(need, d / 2 * 0.98))
+            A = grow(S, d / 2).difference(grow(body, d / 2 + left + 2e-3)).intersection(grow(need, d / 2 * 0.98))
             A = union([q for q in polys(A) if q.length > 3 * d or q.distance(job.stock.boundary) < d])
             if A.is_empty:
                 continue

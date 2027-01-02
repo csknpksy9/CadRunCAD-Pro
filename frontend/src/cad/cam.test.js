@@ -208,7 +208,7 @@ test("a part turned from the bar is cut off last, with a tool that reaches the a
   expect(kinds(plan(rows, { ...s, stock: { ...s.stock, low: 0 } }, cam))).not.toContain("partoff");
   expect(kinds(plan(rows, { ...s, stock: { k: "body" } }, cam))).not.toContain("partoff");
   const big = plan([{ k: "outside", d: 200, l: 40 }], s, cam);
-  expect(big.notes.some((n) => n.includes("daha uzun bir kalem"))).toBe(true);
+  expect(big.notes.some((n) => n.includes("daha kalın bir kalem"))).toBe(true);
 });
 
 test("trochoidal roughing takes the whole cutting length with a thin step sideways", () => {

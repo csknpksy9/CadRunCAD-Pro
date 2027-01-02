@@ -1052,15 +1052,18 @@ class Mill:
         P = np.array([p for p in P if p is not None], float)
         P = P[P[:, 2] < self.job.part_top] if len(P) else P
         P = P[:: max(1, len(P) // 6000)]
-        worst = 0.0
-        for i, (r, z0, _z1) in enumerate(self.tool.get("rest") or []):
-            if not len(P) or (r <= self.r + 1e-6 and not self.under and i < len(self.tool["rest"]) - 1):
+        worst, rest = 0.0, self.tool.get("rest") or self.tool.get("near") or []  # near: nobody has said how far it stands out, only whether that would do is asked
+        for i, (r, z0, _z1) in enumerate(rest):
+            if not len(P) or (r <= self.r + 1e-6 and not self.under and i < len(rest) - 1):
                 continue
             h = Dropper(self.mesh.tris, self.mesh.n, r, 0, self.job.part_bottom - 1e3)(P[:, :2]) if not self.under else np.full(len(P), -1e9)
             deep = float((h - P[:, 2] - z0).max())
             if deep > 0.05 and deep > worst:
                 worst = deep
-                self.path.note(f"{'Tutucu' if i == len(self.tool['rest']) - 1 else 'Takım sapı'} parçaya değiyor: takımı en az {math.ceil(deep * 10) / 10:g} mm daha uzun bağlayın veya daha uzun takım seçin")
+            if deep > 0.05:
+                self.path.short = {**(self.path.short or {}), "holder" if i == len(rest) - 1 else "shank": round(deep, 2)}
+            if deep > 0.05 and deep == worst and self.tool.get("rest"):
+                self.path.note(f"{'Tutucu' if i == len(rest) - 1 else 'Takım sapı'} parçaya değiyor: takımı en az {math.ceil(deep * 10) / 10:g} mm daha uzun bağlayın veya daha uzun takım seçin")
 
     def run(self):
         self.KINDS[self.op["k"]](self)

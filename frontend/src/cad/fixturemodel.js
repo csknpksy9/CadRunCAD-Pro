@@ -1,4 +1,4 @@
-// The parts of a fixture and where they stand, from the answer of fixture.js: carved vise jaws, a nest plate with its clamps, or jaws for a
+// The parts of a fixture and where they stand, from the answer of fixture.js: carved vise jaws, a nest plate with its clamps, two halves on the table for large parts, or jaws for a
 // chuck. The underside of the fixture is at 0, the part lies in it as it is machined; x is the way the jaws close.
 import { asmSpec, place, set } from "./machasm";
 import { circle } from "./machmodel";
@@ -49,6 +49,23 @@ export function fixture(o) {
     const x = neat(gap / 2 + depth - 16);
     q.add(capScrew("bolt", ds, 35, cap), ...screws.flatMap((y) => [place([x, y, at]), place([-x, y, at], [-1, 0, 0], [0, -1, 0])]));
     wide = [-(gap / 2 + depth), gap / 2 + depth]; tall = half;
+  } else if (o.k === "frame") {
+    const { L, depth, gap, x, ys, side } = o, half = L / 2, pins = [ys[0] + 28, ys[ys.length - 1] - 28].filter((y, i, A) => !i || Math.abs(y - A[0]) > 12);
+    for (const [key, name, s] of [["fixed", "Sabit yarım", -1], ["moving", "Hareketli yarım", 1]]) {
+      const P = s < 0 ? box4(neat(-gap / 2 - depth), -half, -gap / 2, half) : box4(gap / 2, -half, neat(gap / 2 + depth), half), d = s < 0 ? ds + 1 : ds + 4, head = cap[0] + (s < 0 ? 2 : 6);
+      q.add(platePart({
+        key, name, mat, text, t: high, P, ...own, tolT: "±0,05", cutX: neat(s * x),
+        holes: [...ys.map((y) => ({ x: neat(s * x), y, d, text: `Ø${d}, üstten havşa Ø${f3(head)} derinlik ${f3(cap[1] + 2)}` })), ...(s < 0 ? pins.map((y) => ({ x: neat(-x), y, d: 10, fit: "H7" })) : [])],
+        dims: level.map((l) => ({ ...l, a: [foot, half], b: [high, half] })),
+        notes: [...notes, s < 0 ? "İki pim tabladaki yerini belirler; cıvatalar T somununa sıkılır" : "Cıvata delikleri boşlukludur: önce yandan sıkma elemanlarıyla parçaya bastırılır, sonra cıvatalar sıkılır"],
+        extra: (m, b) => { carve(m, b, P); sinkRound(m, b, "heads", "Cıvata başı yuvaları", ys.map((y) => ({ x: neat(s * x), y, d: head })), neat(high - cap[1] - 2), cap[1] + 2); },
+      }), place([0, 0, 0]));
+    }
+    q.add(capScrew("bolt", ds, Math.ceil((high - cap[1] + 15) / 5) * 5, cap), ...[-1, 1].flatMap((s) => ys.map((y) => downwards([neat(s * x), y, neat(high - cap[1] - 2)]))));
+    q.add(cylPart("pin", `Pim Ø10×${Math.ceil((high + 10) / 5) * 5}`, 10, Math.ceil((high + 10) / 5) * 5, { mat: "Çelik", text: "Sert çelik", std: "ISO 8734" }), ...pins.map((y) => downwards([neat(-x), y, high])));
+    const out = neat(gap / 2 + depth), t = neat(Math.min(high, 30));
+    q.add(platePart({ key: "push", name: "Yandan sıkma elemanı 60×40", mat: "Çelik", text: "Hazır eleman", t, P: box4(0, -20, 60, 20), notes: ["Hazır alınır; biçimi üreticiye göre değişir"] }), ...side.map((y) => place([out, y, 0])));
+    whole.push("bolt", "pin", "push"); wide = [-out, neat(out + 60)]; tall = half;
   } else if (o.k === "nest") {
     const { X, Y, bolts, pins, C, stud } = o, P = box4(-X, -Y, X, Y), tap = 0.85 * stud, into = Math.min(high - 2, 1.5 * stud + 3);
     q.add(platePart({

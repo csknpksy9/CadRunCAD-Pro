@@ -12,6 +12,7 @@ import cad_engine
 
 from . import hold, holes, machine
 from .geom import Point
+from .turn import upper
 
 FLAT = 1e-6
 MOST = 10  # places on one face
@@ -107,7 +108,7 @@ def shaded(job, P, d):
     return out
 
 
-def turned(job, sight, P, N, K):
+def turned(job, sight, P, N, K, ops=()):
     """Places that a turning tool makes: on faces that run around the axis, from outside or through the hole at the front"""
     r = np.hypot(P[:, 0], P[:, 1])
     out = np.c_[P[:, 0], P[:, 1]] / np.maximum(r, 1e-9)[:, None]
@@ -123,7 +124,8 @@ def turned(job, sight, P, N, K):
     top = profile_top(job)
     radial = (N[i, 0] * out[i, 0] + N[i, 1] * out[i, 1])
     outer = radial > -2e-3
-    ok[i] = np.where(outer, r[i] >= top(P[i, 2]) - 0.1, False)
+    behind = (N[i, 2] < -0.8) & (N[i, 2] > -1 + FLAT)  # steep cones towards the chuck: only what goes straight in gets there
+    ok[i] = np.where(outer, (r[i] >= top(P[i, 2]) - 0.1) & (~behind | bool({"tback", "partoff"} & set(ops))), False)
     ok[i] |= sight(P[i], N[i], (0, 0, 1))
     return ok
 
@@ -140,19 +142,8 @@ def facet(job, k):
 
 def profile_top(job):
     """The greatest radius of the part at a height"""
-    T = job.mesh.tris
-    r, z = np.hypot(T[:, :, 0], T[:, :, 1]).max(1), T[:, :, 2]
-    lo, hi = z.min(1), z.max(1)
-    order = np.argsort(-r)
-    r, lo, hi = r[order], lo[order], hi[order]
-
-    def at(Z):
-        out = np.zeros(len(Z))
-        for v in np.unique(np.round(Z, 3)):
-            m = (lo <= v + 1e-6) & (hi >= v - 1e-6)
-            out[np.abs(Z - v) < 6e-4] = r[np.argmax(m)] if m.any() else 0.0
-        return out
-    return at
+    g = job.turned()["g"]
+    return lambda Z: np.array([upper(g, v) for v in np.asarray(Z)])
 
 
 class Clamping:
@@ -164,6 +155,7 @@ class Clamping:
         self.R = np.array([A[:, :3] @ np.array(q.toTuple()) for q in (B.x, B.y, B.n)])  # rows: the axes of this clamping
         self.o = A[:, :3] @ np.array(B.o.toTuple()) + A[:, 3]
         self.turns = job.kind == "turn" and bool(set(group.get("ops") or []) & {"trough", "tfinish", "tface", "bore", "borefin", "groove", "tback"})
+        self.ops = group.get("ops") or []
         self.cuts = "partoff" in (group.get("ops") or [])
         self.ways = [self.R.T @ (0, 0, 1)] if job.kind != "turn" or {"drill", "tdrill", "fgroove", "tface"} & set(group.get("ops") or []) else []
 
@@ -199,7 +191,7 @@ class Clamping:
         Q = self.here(P)
         if self.turns:
             job = self.job
-            ok |= turned(job, Sight(job.mesh.tris), Q, N @ self.R.T, K) & ~held(job, Q)
+            ok |= turned(job, Sight(job.mesh.tris), Q, N @ self.R.T, K, self.ops) & ~held(job, Q)
         ok &= ~self.under(Q, N)
         if self.cuts:
             ok |= (np.abs(Q[:, 2] - self.job.mesh.lo[2]) < 0.05) & (N @ self.R[2] < -1 + FLAT)
@@ -263,7 +255,7 @@ def stock(first, group, d, side_done):
     return {"k": "box", "side": float(q.get("side", 2) or 0), "top": low if flip else 0, "low": 0}
 
 
-def remaining(feats, groups, mach=None, options=True, steel=True, then=None):
+def remaining(feats, groups, mach=None, options=True, steel=True, then=None, wide=None):
     """groups: the clampings of the part in their order, [{setup, ops: [kinds], on: [{setup, ops}]}].
     then: a clamping that comes next; what its jaws cover is marked in `left` (hid). setup.later: faces a clamping leaves to the next one on purpose.
     → {left: [{ref, area}], share, same: faces that another direction of the same clamping would reach, ways: [{setup, n, area, faces, holds}]}"""
@@ -357,7 +349,7 @@ def remaining(feats, groups, mach=None, options=True, steel=True, then=None):
                 continue  # nothing, or clearly less than another way
             found.append(set(mine))
             need = [k for k in mine if k not in same]  # the rest can be cut before the part is turned over, so the jaws may cover it
-            res["ways"].append({"setup": q, **({} if side_done or turn else {"walls": 1}), "n": [round(float(v), 6) for v in D[i]], "flip": bool(D[i][2] < -1 + 1e-6), "area": round(area, 2), "share": round(area / max(1e-9, float(A[miss].sum())), 4), "faces": rows(mine), "need": len(need), "holds": covered(job, first, S, mine, hold.ways(job, need or mine, steel), seen, D, [i, *axes])})
+            res["ways"].append({"setup": q, **({} if side_done or turn else {"walls": 1}), "n": [round(float(v), 6) for v in D[i]], "flip": bool(D[i][2] < -1 + 1e-6), "area": round(area, 2), "share": round(area / max(1e-9, float(A[miss].sum())), 4), "faces": rows(mine), "need": len(need), "holds": covered(job, first, S, mine, hold.ways(job, need or mine, steel, wide or hold.OPEN), seen, D, [i, *axes])})
         return res
 
 
@@ -442,16 +434,16 @@ def holdable(job, k):
     return edge.distance(Point(c)) < 1.0
 
 
-def holding(feats, setup, faces=None, steel=True, mach=None):
+def holding(feats, setup, faces=None, steel=True, mach=None, wide=None):
     """The ways one clamping can be held. faces: references of what is cut in it; without them the raw stock is held"""
     from .job import job_of
     with cad_engine._lock:
         job = job_of(feats, setup)[1]
         machine.check(job, mach)
         if faces is None:
-            return raw(job)
+            return raw(job, steel, wide or hold.OPEN)
         want = {(r["f"], r.get("i", 0)) for r in faces}
-        return hold.ways(job, [k for k, r in enumerate(holes.refs(job)) if r and (r["f"], r.get("i", 0)) in want], steel)
+        return hold.ways(job, [k for k, r in enumerate(holes.refs(job)) if r and (r["f"], r.get("i", 0)) in want], steel, wide or hold.OPEN)
 
 
 def fixture(feats, setup, hold_=None):
@@ -475,11 +467,10 @@ def fixture(feats, setup, hold_=None):
 BEHIND = 5.0  # mm between the part and what holds its bar: the cutting-off tool and the run-out of the finish
 
 
-def raw(job):
+def raw(job, steel=True, wide=hold.OPEN):
     """Holding the raw stock by what it has below the part"""
     low = float(job.part_bottom - job.bottom)
     x0, y0, x1, y1 = (float(v) for v in job.stock.bounds)
-    round_ = abs(job.stock.area - math.pi * ((x1 - x0) / 2) ** 2) < 0.02 * job.stock.area
     if job.kind == "turn":  # a bar: as much as is needed stands behind the part, with room for the tool that cuts off
         r = (x1 - x0) / 2
         h = min(40.0, max(15.0, 1.5 * r))
@@ -488,14 +479,7 @@ def raw(job):
         one = {"raw": 1, "h": round(h, 3), "low": max(low, math.ceil(h + BEHIND)), "d": round(2 * r, 3), "w": 2 * r, "grip": round(h, 3), "ok": True, "why": "", "special": False, "H": round(float(job.top - job.part_bottom) + BEHIND + h, 3)}
         L = [{**one, "k": k, "name": "Torna aynası" if k == "chuck" else hold.NAMES[k], "area": round(2 * math.pi * r * h * part, 1), "score": s} for k, part, s in (("chuck", 0.35, 1), ("collet", 0.8, 1.1 if r <= 13 else 0.9)) if k == "chuck" or r <= hold.COLLET]
         return sorted(L, key=lambda q: -q["score"])
-    if low < hold.LEAST + 1:
-        return []
-    h = low - 1
-    if round_:
-        r = (x1 - x0) / 2
-        return [{"k": "chuck", "name": hold.NAMES["chuck"], "raw": 1, "h": round(h, 3), "d": 2 * r, "w": 2 * r, "grip": h, "area": round(2 * math.pi * r * h * 0.35, 1), "ok": True, "why": "", "special": False, "score": 1, "H": round(float(job.top - job.bottom), 3)}]
-    w, a, L = min((y1 - y0, 90.0, x1 - x0), (x1 - x0, 0.0, y1 - y0))
-    return [{"k": "vise", "name": hold.NAMES["vise"], "raw": 1, "h": round(h, 3), "a": a, "w": round(w, 3), "len": round(L, 3), "grip": round(h, 3), "area": round(L * h, 1), "ok": w <= 200, "why": "" if w <= 200 else "Mengene bu kadar açılmaz", "special": False, "score": 1, "H": round(float(job.top - job.bottom), 3)}]
+    return hold.raw(job, steel, wide)
 
 
 from .job import Job  # noqa: E402
