@@ -210,3 +210,23 @@ def test_points_given_twice_do_not_stop_a_curve():
     import numpy as np
     c = native_mend._through([np.array(p, float) for p in [(0, 0, 0), (1, 1, 0), (1, 1, 0), (2, 0, 1)]])
     assert c.EndPoint().Z() == pytest.approx(1)
+
+
+def test_a_surface_that_goes_all_the_way_round():
+    ring = [(0, 0), (30, 0), (30, 20), (0, 20), (0, 0)]
+    g = {"u_degree": 1, "v_degree": 1, "u_knots": [0, 0, 1, 2, 3, 4, 4], "v_knots": [0, 0, 1, 1], "poles": {"rows": [[xyz((x, y, z)) for z in (0, 50)] for x, y in ring]}}
+    assert native_mend._spline_surface({**g, "u_periodic": True}).IsUPeriodic() and not native_mend._spline_surface(g).IsUPeriodic()
+    g["poles"]["rows"][-1] = [xyz((0, 4, z)) for z in (0, 50)]  # it only says so
+    assert not native_mend._spline_surface({**g, "u_periodic": True}).IsUPeriodic()
+
+
+def test_a_face_that_shrank_to_nothing_is_made_again():
+    class Flat(cq.Face):
+        def Area(self):
+            return 0.0
+    g, faces = written(BODY.val())
+    fid = rounded(faces)
+    m = native_mend.Mender(BODY.val(), g, {"export": {"losses": []}})
+    m.written[fid] = Flat(faces[fid].wrapped)
+    shape, missing = m.run()
+    assert not missing and fid in m.lost and len(shape.Solids()) == 1 and shape.Volume() == pytest.approx(BODY.val().Volume(), rel=2e-5)

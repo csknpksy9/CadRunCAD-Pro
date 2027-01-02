@@ -13,6 +13,7 @@ import { IMPORT_ACCEPT, plainName, extOf, isCompanion, isNative, isPicture, kind
 import { loadMesh } from "./meshfiles";
 import { countOf, merged } from "./partinfo";
 import { withFileMaterials } from "./matfile";
+import { missingParts } from "./guessparts";
 import { getState, setState, log, setFeatures, resetDoc, newDoc, commit, runtime, newTab, saved, untouched } from "./store";
 
 import { NEW_NAME } from "./partname";
@@ -336,9 +337,14 @@ export async function readSheets(files) {
 // A file of solids: { parts, components, notes }, and `one` where it holds a single part that stands in its own place
 export async function readSolid(file, beside = []) {
   const fd = new FormData(); fd.append("file", file); beside.forEach((f) => fd.append("beside", f));
-  const got = (await axios.post(`${API}/cad/assembly`, fd)).data, [c, more] = got.components, F = got.parts[c.params.part].features;
+  const got = (await axios.post(`${API}/cad/assembly`, fd)).data, [c, more] = got.components;
+  if (!c) { // no part came along: only where standard ones can be drawn from their names is there something to open
+    if (!missingParts(got).some((q) => q.got)) throw new Error(`Dosya okunamadı: ${got.notes.join(". ")}`);
+    return { ...got, one: null };
+  }
+  const F = got.parts[c.params.part].features;
   const home = c.params.m.every((v, i) => Math.abs(v - (i % 5 ? 0 : 1)) < 1e-12);
-  return { ...got, one: !more && home && F.length === 1 && F[0].type === "imported" ? F[0].params : null, own: got.parts[c.params.part] };
+  return { ...got, one: !more && !got.gaps && home && F.length === 1 && F[0].type === "imported" ? F[0].params : null, own: got.parts[c.params.part] };
 }
 
 // Sizes, tolerances and face colours of a file that came in as one body go with it
@@ -369,7 +375,7 @@ export async function importFile(file, open = false, beside = []) {
       const got = await readSolid(file, parts);
       if (open) { ownTab(); if (untouched()) setState((s) => ({ doc: { ...s.doc, name: got.name || base, startAs: undefined }, dirty: false })); }
       if (got.one) { runtime.askStandards = true; addFeature("imported", got.one, got.name || base); bringOwn(got.own); }
-      else { const { addAssembly } = await import("./commandsAsm"); addAssembly(got, got.name || base); }
+      else { const { addAssembly } = await import("./commandsAsm"); addAssembly(got, got.name || base); (await import("./commandsGuess")).offerMissing(); }
       if (got.notes.length) log(got.notes.join(", "), "warn");
       fit3d();
       return got.used;

@@ -107,7 +107,7 @@ export const MENUS = [
     { l: "Toleransı veya Sembolü Değiştir", c: "PMIEDIT" }, { l: "Sil", c: "PMIDELETE" }, { l: "3B Ölçüleri Göster / Gizle", c: "PMISHOW" }, "-", { l: "Görünüş Üzerine İşaretleme", c: "MARKUP", strong: true },
   ] },
   { id: "montaj", label: "Montaj", items: [
-    { l: "Bu Modeli Montaja Çevir", c: "ASSEMBLY" }, { l: "Yeni Parça", c: "NEWPART" }, { l: "Parça Ekle (kopya veya dosya)", c: "INSERTPART", strong: true }, { l: "Parçayı Aç", c: "EDITPART" }, { l: "Montaja Dön", c: "CLOSEPART" }, "-",
+    { l: "Bu Modeli Montaja Çevir", c: "ASSEMBLY" }, { l: "Yeni Parça", c: "NEWPART" }, { l: "Parça Ekle (kopya veya dosya)", c: "INSERTPART", strong: true }, { l: "Eksik Standart Parçalar", c: "MISSINGPARTS" }, { l: "Parçayı Aç", c: "EDITPART" }, { l: "Montaja Dön", c: "CLOSEPART" }, "-",
     { l: "İlişki Kur", c: "MATE", strong: true }, { l: "Bileşeni Sürükle", c: "DRAGPART" }, { l: "Bileşeni Taşı", c: "MOVE3D" }, { l: "Bileşeni Döndür", c: "ROTATE3D" }, { l: "Sabitle / Serbest Bırak", c: "FIXCOMPONENT" }, { l: "Bileşen Deseni", c: "COMPONENTPATTERN" }, { l: "Bileşeni Aynala", c: "COMPONENTMIRROR" }, "-",
     { l: "Girişim Denetimi", c: "INTERFERE" }, { l: "Patlatılmış Görünüş", c: "EXPLODEVIEW" }, { l: "Parça Sayıları ve Kütle", c: "ASMLIST" }, { l: "Bütün Parçaların Resmi...", c: "PARTDRAWINGS", strong: true },
   ] },

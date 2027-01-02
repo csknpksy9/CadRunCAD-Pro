@@ -169,8 +169,8 @@ export function addAssembly(data, name) {
   for (const [k, p] of Object.entries(got.parts)) parts[k] = { ...p, name: fresh({ parts }, p.name) };
   let mats = [];
   const told = (d) => { const r = partMaterials(d, d0); mats = r.said; return r.d; };
-  if (!d0.features.length) commit(() => told({ ...d0, parts, features: got.features, ...(data.info ? { info: data.info } : {}) }));
-  else { const id = uid("p"); parts[id] = { name: fresh({ parts }, name), features: got.features, ...(data.info ? { info: data.info } : {}) }; commit(() => told({ ...d0, parts })); place(id, besides(id)); }
+  if (!d0.features.length) commit(() => told({ ...d0, parts, features: got.features, ...(data.info ? { info: data.info } : {}), ...(data.gaps ? { gaps: data.gaps } : {}) }));
+  else { const id = uid("p"); parts[id] = { name: fresh({ parts }, name), features: got.features, ...(data.info ? { info: data.info } : {}), ...(data.gaps ? { gaps: data.gaps } : {}) }; commit(() => told({ ...d0, parts })); place(id, besides(id)); }
   mats.slice(0, 8).forEach((t) => log(t, "result"));
   shown({ zoomFit3d: Date.now() });
   log(`${name}: ${got.features.length} bileşen, ${usedParts(got.features, got.parts).size} parça`, "result");
@@ -186,7 +186,7 @@ async function addPartFile(file, beside = []) {
     else {
       const got = await readSolid(file, beside);
       if (got.notes.length) log(got.notes.join(", "), "warn");
-      data = got.one ? { ...got.own, features: [{ id: got.own.features[0].id, type: "imported", name: base, params: got.one }] } : { features: got.components, parts: got.parts, ...(got.info ? { info: got.info } : {}) };
+      data = got.one ? { ...got.own, features: [{ id: got.own.features[0].id, type: "imported", name: base, params: got.one }] } : { features: got.components, parts: got.parts, ...(got.info ? { info: got.info } : {}), ...(got.gaps ? { gaps: got.gaps } : {}) };
     }
     if (!data.features?.length) throw new Error("dosyada 3B model yok");
     const d = outOfSpace(doc()), start = loosePart(d) ? toAssembly(d, "Parça1") : d, r = asPart(start, data, data.name || base), m = partMaterials(r.doc, start);
@@ -194,6 +194,7 @@ async function addPartFile(file, beside = []) {
     m.said.slice(0, 8).forEach((t) => log(t, "result"));
     place(r.id, besides(r.id));
     setState({ zoomFit3d: Date.now() });
+    if (!data.entities) (await import("./commandsGuess")).offerMissing();
   } catch (e) { log(`${file.name} eklenemedi: ${e.response?.data?.detail || e.message}`, "err"); } finally { setState({ building: false }); }
 }
 
