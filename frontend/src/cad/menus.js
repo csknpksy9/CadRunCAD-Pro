@@ -103,7 +103,7 @@ export const MENUS = [
     { l: "Tasarım Çalışması", c: "DESIGNSTUDY" }, { l: "Maliyet ve Çevre Etkisi...", c: "COSTING", strong: true },
   ] },
   { id: "mbd", label: "3B Ölçü", items: [
-    { l: "Otomatik Ölçülendir", c: "PMIAUTO", strong: true }, { l: "3B Ölçü Ver", c: "PMIDIM", strong: true }, { l: "Standart Özellikleri Bul", c: "STANDARDS", strong: true }, "-", { l: "Referans...", c: "PMIDATUM" }, { l: "Yere Göre Geometrik Tolerans", c: "PMIGTOLAUTO", strong: true }, { l: "Geometrik Tolerans...", c: "PMIGTOL" }, { l: "Yüzey Dokusu...", c: "PMIROUGH" }, { l: "Kaynak...", c: "PMIWELD" }, "-", { l: "Yüzeye Not", c: "PMINOTE" }, { l: "Parça Notu", c: "PARTNOTE" }, "-",
+    { l: "Otomatik Ölçülendir", c: "PMIAUTO", strong: true }, { l: "3B Ölçü Ver", c: "PMIDIM", strong: true }, { l: "Standart Özellikleri Bul", c: "STANDARDS", strong: true }, { l: "Resimdeki Ölçüleri Gir", c: "DRAWINGSIZES", strong: true }, "-", { l: "Referans...", c: "PMIDATUM" }, { l: "Yere Göre Geometrik Tolerans", c: "PMIGTOLAUTO", strong: true }, { l: "Geometrik Tolerans...", c: "PMIGTOL" }, { l: "Yüzey Dokusu...", c: "PMIROUGH" }, { l: "Kaynak...", c: "PMIWELD" }, "-", { l: "Yüzeye Not", c: "PMINOTE" }, { l: "Parça Notu", c: "PARTNOTE" }, "-",
     { l: "Toleransı veya Sembolü Değiştir", c: "PMIEDIT" }, { l: "Sil", c: "PMIDELETE" }, { l: "3B Ölçüleri Göster / Gizle", c: "PMISHOW" }, "-", { l: "Görünüş Üzerine İşaretleme", c: "MARKUP", strong: true },
   ] },
   { id: "montaj", label: "Montaj", items: [

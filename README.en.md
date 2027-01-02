@@ -150,8 +150,8 @@ The iPhone and iPad version is built from the same code but has no ready package
 | --- | --- | --- |
 | **2D** | DWG, DXF, PDF, SVG, PLT and pictures | DWG, DXF, PDF, SVG, PLT, PNG |
 | **3D** | STEP, IGES, BREP, FreeCAD | STEP, IGES, BREP |
-| **Other CAD programs** | SolidWorks (parts, assemblies, drawings), CATIA V5, NX, PTC Creo, Parasolid (X_T, X_B) | |
-| **No sample at hand** | Inventor, Solid Edge, Rhino, ACIS, SketchUp and a few more: a reader is there, still untested | |
+| **Other CAD programs** | SolidWorks (parts, assemblies, drawings), CATIA V5, NX, PTC Creo, Inventor, Fusion, Rhino, SketchUp, Parasolid (X_T, X_B) | |
+| **No sample at hand** | Solid Edge, ACIS, Shapr3D and a few more: a reader is there, still untested | |
 | **Meshes** | STL, 3MF, OBJ, PLY, GLB and others | STL, 3MF, OBJ, PLY, GLB, USD |
 
 Parts from other programs come in as exact solids without their feature history, and not every file opens. A SolidWorks drawing opens as it looked when last saved.

@@ -353,7 +353,9 @@ def write(cam, setup, r, job, milled=False):
             notes.append(f"UNo. {unit}: parçayı kesen birimdir; ondan sonra birim eklemeyin. BNT-Z parçanın arka yüzüdür, kater aynaya doğru {num(w)} mm yer ister")
         elif k == "tdrill":
             deep = depth(o.get("bot") if o.get("bot") not in (None, "") else job.part_bottom)
-            q = min(float(o.get("q") or 0) or deep, deep)
+            q = deep if o.get("cycle") == "ream" else min(float(o.get("q") or 0) or deep, deep)
+            if o.get("cycle") == "ream":
+                notes.append(f"UNo. {unit}: rayba, matkap birimi olarak yazıldı; takımı raybayla bağlayın ve geri çıkışın hızını kumandada denetleyin")
             L += [rec_drill(unit, float(tools[o["tool"]]["d"])), tool(o, DRILL, 1, 0, 0x24, deps=(q, q, q), pat=1), rec_drill_fig(1, 0, deep)]
         else:
             raise ValueError(f"{o.get('name')}: bu işlemin Mazatrol dosyasındaki yazılışını henüz görmedik; {stop}")

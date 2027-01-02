@@ -27,7 +27,7 @@ export function push(op, tool, cam) {
     const f = v("f", 0.1), wide = ["groove", "fgroove", "partoff"].includes(op.k) ? +tool.w || 3 : v("ap", op.allow > 0 ? 2 : 0.4);
     return chip(mat, f) * f * wide;
   }
-  const z = +tool.z || 2, fz = v("f", 100) / (v("s", 1000) * z), ap = Math.min(v("ap", 0.3), +tool.l || 1e9), side = { contour: 0.15 * d, helix: 0.5 * d, engrave: d, waterline: 0.05 * d, chamfer: 0.1 * d }[op.k];
+  const z = +tool.z || 2, fz = v("f", 100) / (v("s", 1000) * z), ap = Math.min(v("ap", 0.3), +tool.l || 1e9), side = { contour: Math.min(0.15 * d, op.skin || d), helix: 0.5 * d, engrave: d, waterline: 0.05 * d, chamfer: 0.1 * d }[op.k];
   const ae = Math.min(d, op.k === "slot" ? d : v("ae", side ?? 0.1 * d)), turn = Math.acos(1 - (2 * ae) / d), h = fz * (ae >= d / 2 ? 1 : Math.sin(turn)), teeth = Math.max(1, (z * turn) / (2 * PI));
   return chip(mat, h) * h * ap * teeth;
 }

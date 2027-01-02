@@ -22,6 +22,11 @@ export const facePoints = (b, f) => [...new Set(b.indices.slice(f.s, f.s + f.c))
 // The material lies outside this round face
 export const hollow = (b, f) => { const i = b.indices[f.s]; return dot(b.normals.slice(i * 3, i * 3 + 3), offAxis(corner(b, i), f.ax)) < 0; };
 const twins = (b, f) => b.faces.filter((q) => q.t === "cylinder" && Math.abs(q.r - f.r) < 1e-6 && sameAxis(q.ax, f.ax));
+// The middle of the end of a round face that looks away from the rest of the body
+export function outerEnd(b, f) {
+  const H = facePoints(b, f).map((p) => dot(sub(p, f.ax.o), f.ax.n)), lo = Math.min(...H), hi = Math.max(...H), all = []; for (let i = 0; i < b.positions.length; i += 3) all.push(dot(sub(b.positions.slice(i, i + 3), f.ax.o), f.ax.n));
+  return plus(f.ax.o, f.ax.n, Math.max(...all) - hi < lo - Math.min(...all) ? hi : lo);
+}
 // Round all the way, unlike an inner fillet
 export const fullRound = (b, f) => { const P = twins(b, f).flatMap((q) => facePoints(b, q)).map((p) => offAxis(p, f.ax)); const a = P[0], s = cross(f.ax.n, a || [0, 0, 0]), r2 = f.r * f.r; return !!a && P.some((p) => dot(p, a) < -0.8 * r2) && [1, -1].every((k) => P.some((p) => k * dot(p, s) > 0.7 * r2)); }; // the round end of a slot is only half of one
 // One face for each cylindrical hole of a body

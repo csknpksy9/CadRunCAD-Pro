@@ -1063,7 +1063,7 @@ LATE = ("tfinish", "borefin", "groove", "fgroove", "thread", "tback", "contour",
 
 def late(op):
     """Finishing, which waits for the end of the clamping"""
-    return op["k"] in LATE or op["k"] == "drill" and op.get("cycle") in ("ream", "bore")
+    return op["k"] in LATE or op["k"] in ("drill", "tdrill") and op.get("cycle") in ("ream", "bore")
 
 
 def ordered(ops, turn):

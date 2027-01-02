@@ -24,8 +24,18 @@ export function byHand(op, p) {
 export const given = (op) => !!op.mine?.some((k) => k === "ap" || k === "aps");
 
 const key = (q) => `${q.f || (q.e || []).join("&")}|${q.i ?? 0}`, sizeOf = (cam, o) => cam.tools.find((t) => t.id === o.tool)?.d || 0;
+// Threads that the user has put on a face: a model seldom says where one belongs, so a new plan takes them over
+const threadsOf = (cam) => { const L = cam.setups.flatMap((s) => s.ops.filter((o) => o.k === "thread" && o.hand && o.refs?.length).map((op) => ({ su: s.name, op }))); return L.length ? L : undefined; };
+// The operations with one more thread: after the finishing and the grooves, before the part is cut off. Where the section is thicker
+// than the thread, finishing turns it to the size of the thread
+export function withThread(ops, op) {
+  const on = new Set(op.refs.map(key)), L = ops.filter((o) => !(o.k === "thread" && o.refs?.some((r) => on.has(key(r))))).map((o) => (op.sizes && o.k === "tfinish" ? { ...o, sizes: [...(o.sizes || []).filter((s) => !s.refs.some((r) => on.has(key(r)))), ...op.sizes] } : o));
+  const at = L.reduce((a, o, i) => (OPS[o.k]?.turn && o.k !== "partoff" ? i + 1 : a), 0);
+  return [...L.slice(0, at), op, ...L.slice(at)];
+}
 // Before a new plan: what was given by hand is put aside, with what tells its operation again. Old ones that found no place wait on
-export function putAside(cam) {
+export function putAside(cam0) {
+  const cam = cam0.setups.some((s) => s.ops.length) ? { ...cam0, threads: threadsOf(cam0) } : cam0;
   const mine = cam.setups.flatMap((s) => s.ops.flatMap((o, i) => (o.mine?.length ? [{ su: s.name, k: o.k, d: sizeOf(cam, o), nth: s.ops.slice(0, i).filter((q) => q.k === o.k).length, refs: (o.refs || []).map(key), set: Object.fromEntries(o.mine.map((k) => [k, o[k]])) }] : [])));
   const same = (a, b) => a.su === b.su && a.k === b.k && a.nth === b.nth && a.refs.join() === b.refs.join(), all = [...(cam.mine || []).filter((a) => !mine.some((b) => same(a, b))), ...mine];
   return all.length ? { ...cam, mine: all } : cam;

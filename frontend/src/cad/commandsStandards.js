@@ -25,11 +25,19 @@ export const showOn = (q) => setState({ pick3d: q ? q.faces.map((f) => ({ ref: f
 runtime.modelReady = () => {
   if (!runtime.askStandards) return; runtime.askStandards = false;
   const n = proposals().filter((q) => q.sure).length;
+  const { doc } = getState(), own = ownBodies(getState()).some((b) => b.faces?.length);
+  if (own && !(doc.pmi || []).some((e) => e.tol || e.k === "gtol")) log("Dosyada tolerans bilgisi yok, program tolerans tahmin etmez. Resimdeki tolerans ve dişleri tek pencereden girmek için DRAWINGSIZES", "warn");
   if (n) log(`Bu parçada standart ölçülere uyan ${n} yer bulundu (vida yuvası, kanal, kama yuvası gibi). Görmek ve onaylamak için STANDARDS`, "warn");
 };
 
 register("STANDARDS", () => {
-  if (getState().stdPanel) return setState({ stdPanel: false, pick3d: [] });
+  if (getState().stdPanel === true) return setState({ stdPanel: false, pick3d: [] });
   if (!ownBodies(getState()).some((b) => b.faces?.length)) return log("İncelenecek katı gövde yok", "err");
   setState({ stdPanel: true, lookPanel: null, mode: "3d" });
 }, { alias: ["STANDARTBUL", "STANDARTLAR"], mode: "3d" });
+
+register("DRAWINGSIZES", () => {
+  if (getState().stdPanel === "sizes") return setState({ stdPanel: false, pick3d: [] });
+  if (!ownBodies(getState()).some((b) => b.faces?.length)) return log("İncelenecek katı gövde yok", "err");
+  setState({ stdPanel: "sizes", lookPanel: null, mode: "3d", pick3d: [] });
+}, { alias: ["RESIMOLCU", "RESIMDEKIOLCULER"], mode: "3d" });

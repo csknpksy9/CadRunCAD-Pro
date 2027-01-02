@@ -87,6 +87,66 @@ def still_full(bodies, later):
     return out, good
 
 
+def stub(job, later, E):
+    """A turned part with so many places left to the next clamping that the kernel can not close them: where they lie beside the chuck the
+    part is still the plain turned shape, a short thick stub. → (height up to which it counts as firm, bending of the stub: mm for each
+    N at a height above it), or None"""
+    M, lo, high = job.mesh, float(job.mesh.lo[2]), float(job.mesh.hi[2] - job.mesh.lo[2])
+    if job.kind != "turn" or len(job.bodies) != 1:
+        return None
+    try:
+        Z = [[float(v) for v in (q.min(), q.max())] for q in (M.tris[M.own == M.number(find_face(job.bodies, r)[1])][:, :, 2] for r in later)]
+    except (ValueError, KeyError):
+        return None
+    top = lo
+    for a, c in sorted(Z):
+        if a < top + 0.1 * high and c < lo + 0.5 * high:
+            top = max(top, c)
+    if top <= lo or sum(c <= top + 1e-6 for _, c in Z) < 0.9 * len(Z):
+        return None
+    g, n = job.turned()["g"], 24
+    H = lo + (np.arange(n) + 0.5) * (top - lo) / n
+    I = []
+    for h in H:
+        cut = g.intersection(shapely.LineString([(h, 0), (h, 1e5)]))
+        I.append(sum(math.pi / 4 * (q.bounds[3] ** 4 - q.bounds[1] ** 4) for q in getattr(cut, "geoms", [cut]) if q.length > 0))
+    if min(I) <= 0:
+        return None
+    I = np.array(I)
+    return top, lambda z: float((np.maximum(0.0, z - H) ** 2 / (E * I)).sum() * (top - lo) / n)
+
+
+def thicker(job, setup, ops, E, foot):
+    """A bar is thick while it is turned: towards the chuck there is still what the later cuts take away.
+    → {id of a turning operation: z → what a push at z bends the part less than its finished shape, as a beam, mm/N of (finished, now)}"""
+    if job.kind != "turn" or len(job.bodies) != 1 or setup.get("from") or setup.get("sub"):
+        return {}
+    L = [o for o in ops if not o.get("off") and o["k"] in Turn.KINDS]
+    at = {k: next((i for i, o in enumerate(L) if o["k"] == k), None) for k in ("trough", "tfinish")}
+    if at["trough"] is None:
+        return {}
+    st, g, hi, n = setup.get("stock") or {}, job.turned()["g"], float(job.mesh.hi[2]), 60
+    H = foot + (np.arange(n) + 0.5) * (hi - foot) / n
+    R = []
+    for h in H:
+        cut = g.intersection(shapely.LineString([(h, 0), (h, 1e5)]))
+        R.append([(q.bounds[1], q.bounds[3]) for q in getattr(cut, "geoms", [cut]) if q.length > 0])
+    if not all(R):
+        return {}
+    bar = float(st.get("d") or 0) / 2 or max(r[-1][1] for r in R) + float(st.get("side") or 0)
+
+    def beam(more):
+        inert = np.array([sum(b ** 4 - a ** 4 for a, b in r) + max(r[-1][1], min(bar, r[-1][1] + more)) ** 4 - r[-1][1] ** 4 for r in R]) * math.pi / 4
+        return lambda z: float((np.maximum(0.0, z - H) ** 2 / (E * inert)).sum() * (hi - foot) / n)
+    done, out = beam(0.0), {}
+    for i, o in enumerate(L):
+        allow = float(L[at["trough"]].get("allow") or 0)
+        more = bar if i < at["trough"] else allow + float(o.get("ap") or 0) if i == at["trough"] else allow if at["tfinish"] is not None and i <= at["tfinish"] else 0.0
+        if more > 0:
+            out[o["id"]] = (done, beam(more))
+    return out
+
+
 def touching(job, X, tri):
     """Where the part is held: (triangles that can not move, triangles that only stand on something), and of the first those the jaws press"""
     C, lo = X[tri[:, 3:]].mean(1), float(job.mesh.lo[2])
@@ -114,15 +174,15 @@ def touching(job, X, tri):
 
 
 def reached(leg, op, tool, r, X, back):
-    """Places of the part that an operation comes to, as places of X"""
+    """Places of the part that an operation comes to, as places of X; with several floors also the floor (number of the ref) each belongs to"""
     moves = [m for m in r["moves"] if m[0] != "thread"]
     A, B, N = hold.pieces(moves, 1.0)
     if not len(A):
-        return np.zeros(0, int)
+        return np.zeros(0, int), None
     use = np.array([m[0] != 0 for m in moves])[N]
     A, B = A[use], B[use]
     if not len(A):
-        return np.zeros(0, int)
+        return np.zeros(0, int), None
     n = np.maximum(1, np.ceil(np.linalg.norm(B - A, axis=1) / 2)).astype(int)
     if n.sum() > 4000:
         n = np.maximum(1, (n * 4000 / n.sum()).astype(int))
@@ -130,12 +190,26 @@ def reached(leg, op, tool, r, X, back):
     if leg.kind == "turn" and op["k"] in Turn.KINDS:  # the part turns: every place of that radius
         Q = np.c_[np.hypot(X[:, 0], X[:, 1]), X[:, 2]]
         d = cKDTree(np.c_[np.abs(P[:, 0]), P[:, 2]]).query(Q)[0]
-        return np.flatnonzero(d < 1.5)
+        return np.flatnonzero(d < 1.5), None
     R = float(tool.get("d") or 10) / 2
     deep = float(op.get("ap") or 0) or 2 * R
     H = np.arange(0, deep + 1e-9, max(1.0, deep / 4))
     W = back(np.concatenate([P + (0, 0, h) for h in H]))
-    return np.flatnonzero(cKDTree(W).query(X)[0] < R + 1.0)
+    d, i = cKDTree(W).query(X)
+    L, G = np.flatnonzero(d < R + 1.0), floors(leg, op)
+    if G is None:
+        return L, None
+    on = np.argmin([shapely.distance(g, shapely.points(P[:, :2])) for g in G], axis=0)
+    return L, on[i[L] % len(P)]
+
+
+def floors(leg, op):
+    """The floors of an operation seen from above, one for each ref; None unless it is a cut along several floors"""
+    if op["k"] not in ("contour", "pocket") or len(op.get("refs") or []) < 2:
+        return None
+    K = [leg.mesh.number(find_face(leg.bodies, r)[1]) for r in op["refs"]]
+    flat = dict(leg.mesh.flats())
+    return [leg.mesh.region([k]) for k in K] if all(k in flat for k in K) else None
 
 
 def spots(field, L, X, size):
@@ -151,7 +225,7 @@ def spots(field, L, X, size):
 
 def bending(feats, legs, tools, mach, E, nu, N=0.0, level="coarse"):
     """legs: the clamping and its milling directions, [{setup, ops: [{..., F: push in N}]}]; N: what the jaws press with.
-    → {ops: {id: {u: mm, at}}, squeeze: mm or None, full: whether pockets left for later could be counted as full, nodes}"""
+    → {ops: {id: {u: mm, at, by: [u at each floor, where there are several]}}, squeeze: mm or None, full: whether pockets left for later could be counted as full, nodes}"""
     from .job import compute, job_of
     R = [compute(feats, g["setup"], g["ops"], tools, mach)["ops"] for g in legs]
     with cad_engine._lock:
@@ -174,8 +248,11 @@ def bending(feats, legs, tools, mach, E, nu, N=0.0, level="coarse"):
     fast, on, jaw = touching(job, X, tri)
     if fast.sum() < 3:
         raise ValueError("Parçanın bağlamaya değdiği yer bulunamadı; Bağlama Şekli ile tutma şeklini seçin")
+    root = None if full else stub(job, legs[0]["setup"].get("later"), E)
+    if root:
+        on, full = on & ~(X[tri].max(1)[:, 2] <= root[0] + 0.05), True
     H = fem.Holds(n)
-    a = np.unique(tri[fast])
+    a = np.unique(np.concatenate([tri[fast].ravel(), *([np.flatnonzero(X[:, 2] <= root[0] + 0.05)] if root else [])]))
     for d in np.eye(3):
         H.add(a, d)
     if on.any():
@@ -196,14 +273,16 @@ def bending(feats, legs, tools, mach, E, nu, N=0.0, level="coarse"):
             r, tool = res.get(op["id"]), by.get(op.get("tool"))
             if op.get("off") or op["k"] in SKIP or not r or r.get("error") or not tool or not float(op.get("F") or 0) > 0:
                 continue
-            L = reached(leg, op, tool, r, X[skin], back)
+            L, on = reached(leg, op, tool, r, X[skin], back)
             if len(L):
-                found.append((op, W[:, 2], leg.kind == "turn" and op["k"] in Turn.KINDS, spots(weak, skin[L], X, size)))
+                each = None if on is None else [max(skin[L[on == k]], key=lambda i: weak[i], default=None) for k in range(len(op["refs"]))]  # the weakest place at each floor
+                found.append((op, W[:, 2], leg.kind == "turn" and op["k"] in Turn.KINDS, spots(weak, skin[L], X, size), each))
     step, most = 0.06 * size, max(2, min(SPOTS, int(SPOTS * MANY / n)))
-    for *_, L in sorted(found, key=lambda q: -max(weak[i] for i in q[3])):
+    for *_, L, _ in sorted(found, key=lambda q: -max(weak[i] for i in q[3])):
         for i in L:
             if len(places) < most and all(np.linalg.norm(X[i] - X[j]) > step for j in places):
                 places.append(i)
+    bar = thicker(job, legs[0]["setup"], legs[0]["ops"], E, float(X[tri[fast]][:, :, 2].max())) if not root else {}
     give, pushed, patch = {}, [], max(2.0, 0.6 * m.info["size"])
     for i in places:
         C = X[tri[:, 3:]].mean(1)
@@ -216,19 +295,25 @@ def bending(feats, legs, tools, mach, E, nu, N=0.0, level="coarse"):
     for m3, (i, f0) in enumerate(zip(places, pushed)):
         C = np.einsum("n,nij->ij", f0, np.stack(U[3 * m3:3 * m3 + 3], 2))
         give[i] = (C + C.T) / 2
+
+    def way(op, ax, turns, i):
+        """How far the push of an operation moves place i, and the place that was looked at for it"""
+        j = min(places, key=lambda j: np.linalg.norm(X[i] - X[j]))
+        C, F = give[j] * math.sqrt(weak[i] / weak[j]), float(op["F"])  # a place that was not looked at itself: by how weak it is beside the nearest one
+        if op["k"] in ("drill", "tdrill"):
+            return float(ax @ C @ ax) * F, j
+        P = np.eye(3) if turns else np.eye(3) - np.outer(ax, ax)
+        c = float(np.linalg.eigvalsh(P @ C @ P)[-1])
+        if op["id"] in bar:  # only the bending of the whole bar gets less, not that of a thin wall
+            b0, b1 = (b(float(X[i][2])) for b in bar[op["id"]])
+            c = max(c - (b0 - b1), c * b1 / b0, b1) if b0 > 0 else c
+        return (c + (root[1](X[i][2]) if root else 0)) * F, j
     out = {}
-    for op, ax, turns, L in found:
-        best = (-1.0, None)
-        for i in L:
-            j = min(places, key=lambda j: np.linalg.norm(X[i] - X[j]))
-            C, F = give[j] * math.sqrt(weak[i] / weak[j]), float(op["F"])  # a place that was not looked at itself: by how weak it is beside the nearest one
-            if op["k"] in ("drill", "tdrill"):
-                u = float(ax @ C @ ax) * F
-            else:
-                P = np.eye(3) if turns else np.eye(3) - np.outer(ax, ax)
-                u = float(np.linalg.eigvalsh(P @ C @ P)[-1]) * F
-            best = max(best, (u, [round(float(v), 2) for v in X[j]]), key=lambda q: q[0])
-        out[op["id"]] = {"u": round(best[0], 5), "at": best[1]}
+    for op, ax, turns, L, each in found:
+        u, j = max((way(op, ax, turns, i) for i in L), key=lambda q: q[0])
+        out[op["id"]] = {"u": round(u, 5), "at": [round(float(v), 2) for v in X[j]]}
+        if each:
+            out[op["id"]]["by"] = [None if i is None else round(min(u, way(op, ax, turns, i)[0]), 5) for i in each]
     k = (job.setup.get("hold") or {}).get("k")
     press = squeezed(job, X, T, tri, jaw, pat, data, K, N, k) if N > 0 and jaw.any() and k in (*ROUND, "vise", "soft") else None
     return {"ops": out, "squeeze": press, "full": full, "nodes": n}

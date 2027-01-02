@@ -41,7 +41,13 @@ test("holes with a thread, a fit or a component of an assembly are left alone", 
   expect(threadFinder(b, { features: [{ id: "b", type: "component", params: {} }] }, [])).toEqual([]);
 });
 test("the floor of a groove shorter than one and a half pitches is not proposed as a thread", () => {
-  const b = (h) => { const q = body([["b/1", 4.7625 / 2, [0, 0], false]]); q.positions = q.positions.map((v, i) => (i % 3 === 2 && v > 0 ? h : v)); return q; };
-  expect(threadFinder(b(20), doc, [])[0].choices.map((c) => c.label)).toContain("BSW 3/16");
-  expect(threadFinder(b(0.8), doc, []).flatMap((q) => q.choices.map((c) => c.label))).not.toContain("BSW 3/16");
+  const b = (h) => { const q = body([["b/1", 16.662 / 2, [0, 0], false]]); q.positions = q.positions.map((v, i) => (i % 3 === 2 && v > 0 ? h : v)); return q; };
+  expect(threadFinder(b(20), doc, [])[0].choices.map((c) => c.label)).toContain("G 3/8");
+  expect(threadFinder(b(0.8), doc, []).flatMap((q) => q.choices.map((c) => c.label))).not.toContain("G 3/8");
+});
+test("two sections of a shaft with the same diameter are two proposals, so that a thread goes on one of them alone", () => {
+  const b = body([["b/1", 16.662 / 2, [0, 0], false], ["b/2", 16.662 / 2, [0, 0], false]]); b.faces[1].p[2] = 50;
+  const L = threadFinder(b, doc, []);
+  expect(L.map((r) => r.faces.length)).toEqual([1, 1]);
+  expect(L[0].id).not.toBe(L[1].id);
 });

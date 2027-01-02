@@ -178,7 +178,7 @@ export const RIBBON = {
     { title: "Kenar", tools: [["FILLETEDGE", "Radyus", "CornerDownRight", 1, ROUNDS], LIVE] },
   ] },
   mbd: { label: "MBD Ölçüler", d3: 1, panels: [
-    { title: "Ölçü", tools: [["PMIAUTO", "Otomatik", "Wand2", 1], ["PMIDIM", "3B Ölçü", "Ruler", 1], ["STANDARDS", "Standartları Bul", "BookCheck", 1]] },
+    { title: "Ölçü", tools: [["PMIAUTO", "Otomatik", "Wand2", 1], ["PMIDIM", "3B Ölçü", "Ruler", 1], ["STANDARDS", "Standartları Bul", "BookCheck", 1], ["DRAWINGSIZES", "Resimdeki Ölçüler", "ListChecks", 1]] },
     { title: "Tolerans", tools: [["PMIGTOLAUTO", "Yere Göre Tolerans", "Crosshair", 1], ["PMIGTOL", "Tolerans", "Frame", 1, [["PMIGTOL", "Geometrik (elle)", "Frame"], ["PMIDATUM", "Referans", "Triangle"], ["PMIROUGH", "Yüzey", "Check"], ["PMIWELD", "Kaynak", "Flame"]]]] },
     { title: "Notlar", tools: [["PMINOTE", "Yüzeye Not", "MessageSquareText", 1], ["PARTNOTE", "Parça Notu", "StickyNote", 1]] },
     { title: "Düzenle", tools: [["PMIEDIT", "Toleransı Değiştir", "PencilLine", 1, [["PMIEDIT", "Toleransı Değiştir", "PencilLine"], ["PMIDELETE", "Sil", "Trash2"]]], ["PMISHOW", "Göster / Gizle", "Eye", 1]] },

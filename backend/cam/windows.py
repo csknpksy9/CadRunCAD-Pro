@@ -134,12 +134,19 @@ def windows(M, R=None, skip=()):
 
 def whole(job):
     """Hollow cylinders that go more than half way round: holes, never walls of a window"""
-    M, out = job.mesh, set()
-    for k, (_, _, r, a, b) in job.hollow().items():
+    M, out, L = job.mesh, set(), []  # two halves of one hole count together
+    for k, (o, d, r, a, b) in job.hollow().items():
         V = M.tris[M.own == k]
         area = (np.linalg.norm(np.cross(V[:, 1] - V[:, 0], V[:, 2] - V[:, 0]), axis=1) / 2).sum()
+        q = next((q for q in L if abs(q[2] - r) < 5e-3 and abs(abs(q[1] @ d) - 1) < 1e-9 and np.linalg.norm(q[0] - o) < 1e-2 and np.abs(np.sort((q[3:5] if q[1] @ d > 0 else (-q[4], -q[3]))) - (a, b)).max() < 5e-3), None)
+        if q is None:
+            L.append([o, d, r, a, b, 0.0, []])
+            q = L[-1]
+        q[5] += area
+        q[6].append(k)
+    for _, _, r, a, b, area, ks in L:
         if b - a > 1e-6 and area / (2 * math.pi * r * (b - a)) > 0.55:
-            out.add(k)
+            out.update(ks)
     return out
 
 

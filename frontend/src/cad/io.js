@@ -142,7 +142,7 @@ export async function linkImages(doc, files) {
 // The pictures of a drawing with the names their files get: Map from data to { name, px, bytes }
 async function picturesOf(doc) {
   const out = new Map(), used = new Set();
-  const logos = layoutsOf(doc).map((l) => sheetFrom(doc, l.sheet)).filter((s) => s.logo && s.frame !== false).map((s) => ({ type: "image", src: s.logo.src, file: "logo.png" }));
+  const logos = layoutsOf(doc).map((l) => sheetFrom(doc, l.sheet)).filter((s) => s.logo && s.frame !== false && (!s.tpl || s.tpl.logo)).map((s) => ({ type: "image", src: s.logo.src, file: "logo.png" }));
   for (const e of [...allEnts(doc), ...logos]) if (e.type === "image" && e.src && !out.has(e.src)) {
     const i = new Image(); i.src = e.src; await i.decode().catch(() => {});
     let blob = await (await fetch(e.src)).blob(), ext = { "image/jpeg": "jpg", "image/gif": "gif", "image/bmp": "bmp", "image/png": "png" }[blob.type];

@@ -173,4 +173,10 @@ export function drawTitleBlock(ctx, sheet, { tb, x: X, y: Y } = titleBlock(sheet
   rect(THICK, X, Y, tb.w, tb.h);
 }
 
-export function drawSheetFurniture(ctx, sheet) { if (sheet.frame === false) return; if (sheet.tpl) return drawTemplate(ctx, sheet, sheet.scale && scaleLabel(sheet.scale)); drawFrame(ctx, sheet); drawTitleBlock(ctx, sheet); }
+function drawOwn(ctx, sheet) {
+  const { logo, sign } = sheet.tpl;
+  drawTemplate(ctx, sheet, sheet.scale && scaleLabel(sheet.scale));
+  if (sign) drawProjection(ctx, sign.x, sign.y, sign.d, sheet.projection === 3);
+  if (logo && sheet.logo) drawLogo(ctx, sheet.logo, logo.x, logo.y, logo.w, logo.h, true);
+}
+export function drawSheetFurniture(ctx, sheet) { if (sheet.frame === false) return; if (sheet.tpl) return drawOwn(ctx, sheet); drawFrame(ctx, sheet); drawTitleBlock(ctx, sheet); }

@@ -4,12 +4,12 @@ import { register as add, run } from "./engine";
 import { getState, log, setState } from "./store";
 import { API } from "./io";
 import { word } from "@/i18n";
-import { camOf, dropSetup, fitsMachine, mapOp, mapSetup, newSetup, opName, OPS, otherMaterial } from "./cam";
+import { camOf, dropSetup, fitsMachine, mapOp, mapSetup, newOp, newSetup, opName, OPS, otherMaterial } from "./cam";
 import { sentTool } from "./camtools";
 import { fromBehind, here, makePlan, planAgain, sameDoc, selCam, step, current, sent, setCam, setupHere, setupNow, shapes, why } from "./commandsCam";
 import { DEEP } from "./toolfit";
 import { given, putAside, putBack } from "./passes";
-import { asked, kN, lighter, limitOf, MAY, mm } from "./flex";
+import { asked, kN, lighter, limitOf, MAY, mm, parted } from "./flex";
 import { chain, followers, groupsOf, nearChuck, turnText } from "./camleft";
 import { GRIPS, f2, hardest, holdName, holding, isJaw, orderOf, pickOf } from "./fixture";
 import { listOf, openCalc } from "./commandsMach";
@@ -173,13 +173,19 @@ export async function relieve(sid) {
       if (at !== here()) return;
       const ops = {};
       let less = 0;
-      for (const t of legsOf(q.id)) for (const o of t.ops) {
-        const u = r.ops[o.id]?.u;
+      for (const t of legsOf(q.id)) for (let o of t.ops) {
+        const u = r.ops[o.id]?.u, two = (getState().camRes[t.id]?.ops?.[o.id]?.time || 0) > 3 && parted(o, r.ops[o.id]?.by); // not worth it for short ones
+        if (two) {
+          const { id, k, tool, ...p } = two.soft, own = newOp(k, { id: tool }, p);
+          setCam((c) => mapSetup(c, t.id, (x) => ({ ...x, ops: x.ops.flatMap((y) => (y.id === o.id ? [two.firm, own] : [y])) })));
+          ops[o.id] = { ...r.ops[o.id], u: two.u };
+          o = own;
+        }
         if (!(u >= 0)) continue;
         if (u > limitOf(o.k) * 1.001 && given(o)) log(`${t.name}, ${opName(o)}: parça ${mm(u)} esniyor; paso miktarını siz verdiğiniz için değiştirilmedi`, "warn");
         const w = lighter(o, cam().tools.find((x) => x.id === o.tool), cam(), u);
         if (w) { less++; setCam((c) => mapOp(c, t.id, o.id, (x) => ({ ...x, ...w.p }))); log(`${t.name}, ${opName(o)}: parça ${mm(u)} esniyordu; ${"ap" in w.p ? "paso derinliği" : "ilerleme"} azaltıldı, ${mm(w.u)} kaldı`, "warn"); }
-        ops[o.id] = { ...r.ops[o.id], u: w ? w.u : u };
+        ops[o.id] = { at: r.ops[o.id]?.at, ...r.ops[o.id], u: w ? w.u : u };
       }
       const N = r.N && less ? asked(doc(), cam(), q, sent, getState().camRes[q.id]).N : r.N; // lighter cuts need less of the jaws
       found[q.id] = { ...r, ops, N, ...(r.squeeze > 0 ? { squeeze: (r.squeeze * N) / r.N } : {}) };

@@ -15,7 +15,6 @@ import zlib
 from pathlib import Path
 
 import cadquery as cq
-from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.ShapeFix import ShapeFix_Shape
 
 import catproduct
@@ -24,12 +23,15 @@ import exchange
 import kernel
 import matdata
 import native_display
+import native_close
 import native_mend
 import swpmi
 
-PARTS = ("sldprt", "catpart", "prt", "ipt", "par", "psm", "3dm", "x_t", "x_b", "xmt_txt", "xmt_bin", "sat", "sab", "skp", "shapr", "ad_prt", "ad_smp", "ics", "pvz")
+PARTS = ("sldprt", "catpart", "prt", "ipt", "par", "psm", "3dm", "x_t", "x_b", "xmt_txt", "xmt_bin", "sat", "sab", "skp", "f3d", "shapr", "ad_prt", "ad_smp", "ics", "pvz")
 ASSEMBLIES = ("sldasm", "iam", "asm", "catproduct")
 EXT = PARTS + ASSEMBLIES
+KERNEL = ("x_t", "x_b", "xmt_txt", "xmt_bin", "sat", "sab")
+MODELS = KERNEL + ("skp", "f3d")  # files of one piece that may hold a whole assembly
 MAY_HOLD_PARTS = ASSEMBLIES + ("prt",)  # NX calls its parts and its assemblies the same
 RENAMED = {"xmt_txt": "x_t", "xmt_bin": "x_b"}
 SECONDS = 300
@@ -156,14 +158,85 @@ def _year(data):
     return f" SolidWorks {v} ile kaydedilmiş." if v else ""
 
 
-def _step(path, name):
-    """→ (STEP bytes, whether something of the shape was left out, what cadmpeg reports)"""
+def _a_number(name):
+    """Whether a name is only what a program counts by, no word of a person"""
+    return name.isdigit() or bool(re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", name))
+
+
+def _drop_bodies(g, bodies):
+    """Takes bodies out of a geometry, with all that only they are made of"""
+    gone = set(bodies)
+    for kind, owner in (("bodies", "id"), ("regions", "body"), ("shells", "region"), ("faces", "shell"), ("loops", "face"), ("coedges", "owner_loop")):
+        out = {x["id"] for x in g.get(kind) or [] if x[owner] in gone}
+        if kind == "coedges":
+            edges = {c["edge"] for c in g[kind] if c["id"] in out} - {c["edge"] for c in g[kind] if c["id"] not in out}
+        g[kind] = [x for x in g.get(kind) or [] if x["id"] not in out]
+        gone |= out
+    ends = [{v for e in g.get("edges") or [] if (e["id"] in edges) is out for v in (e.get("ends") or {}).values()} for out in (True, False)]
+    g["edges"] = [e for e in g.get("edges") or [] if e["id"] not in edges]
+    g["vertices"] = [v for v in g.get("vertices") or [] if v["id"] not in ends[0] - ends[1]]
+
+
+def _without_hidden(path):
+    """→ (file to read on with, how many hidden groups and bodies of a SketchUp or Fusion model it no longer has, all that cadmpeg reads of it)"""
+    whole = _dump(path)
+    model = (whole or {}).get("model") or {}
+    hidden = {o["id"] for o in model.get("occurrences") or [] if o.get("visible") is False}
+    defs, occs = ({x["id"]: x for x in model.get(k) or []} for k in ("product_definitions", "occurrences"))
+    used, ways = set(), [d["id"] for d in defs.values() if d["storage"]["kind"] == "file"]
+    while ways:  # from the model down to everything that is seen in it
+        d = ways.pop()
+        if d not in used:
+            used.add(d)
+            ways += [occs[o]["prototype"] for o in defs[d].get("occurrences") or [] if o not in hidden]
+    defs = list(defs.values())
+    left = [o for d in defs if d["id"] in used for i in d.get("occurrences") or [] if i not in hidden for o in [occs[i]]]
+    # written to STEP as well, though they stand nowhere: what only hidden groups used, and unused entries of the component list
+    idle = [d for d in defs if d["id"] not in used]
+    bodies = {b["id"]: b for b in whole["geometry"].get("bodies") or []} if whole else {}
+    unseen_bodies = {b for d in defs if d["id"] in used for b in d.get("bodies") or [] if bodies.get(b, {}).get("visible") is False}
+    if not hidden and not idle and not unseen_bodies or not any(d.get("bodies") for d in defs if d["id"] in used) or not set(bodies) - unseen_bodies:
+        return path, 0, whole
+    unseen = sum(o in hidden for d in defs if d["id"] in used for o in d.get("occurrences") or [])
+    stay = [{**d, "occurrences": [o for o in d.get("occurrences") or [] if o not in hidden], "bodies": [b for b in d.get("bodies") or [] if b not in unseen_bodies]}
+            for d in defs if d["id"] in used]
+    seen = {**whole, "geometry": dict(whole["geometry"]), "model": {**model, "occurrences": left, "product_definitions": stay, "attributes": [], "presentation_layers": []}}  # the last two name the hidden ones too
+    _drop_bodies(seen["geometry"], {b for d in idle for b in d.get("bodies") or []} | unseen_bodies)
+    out = path + ".seen.cadir.json"
+    with open(out, "w", encoding="utf-8") as fh:
+        json.dump(seen, fh)
+    return out, unseen + len(unseen_bodies), whole
+
+
+def _converted(path, name):
+    """→ (STEP file, what cadmpeg reports)"""
     out, report = path + ".stp", path + ".json"
     r = _run("convert", path, "-o", out, "--reject-empty", "--report", report)
     if r.returncode or not os.path.exists(out):
         raise ValueError(f"{name}: içindeki geometri okunamadı. Kendi programında STEP olarak kaydedip onu açın")
     with open(report, encoding="utf-8") as fh:
-        rep = json.load(fh)
+        return out, json.load(fh)
+
+
+def _bare_edges(rep):
+    """Whether cadmpeg left edges out because they have no curve in space"""
+    return any("omitted because curve" in l.get("message", "") for l in (rep.get("export") or {}).get("losses", []))
+
+
+def _step(path, name):
+    """→ (STEP bytes, whether something of the shape was left out, what cadmpeg reports)"""
+    out, rep = _converted(path, name)
+    if ext_of(name) in KERNEL and _bare_edges(rep):
+        try:
+            whole = _dump(path)
+            if native_close.with_curves(whole):
+                with open(path + ".curves.cadir.json", "w", encoding="utf-8") as fh:
+                    json.dump(whole, fh)
+                again, said = _converted(path + ".curves.cadir.json", name)
+                if len(native_mend.omitted(said)) < len(native_mend.omitted(rep)):
+                    out, rep = again, said
+        except Exception:  # then the faces around them stay away
+            logging.getLogger(__name__).exception("with_curves_%s", ext_of(name))
     lost = [l for k in ("decode_report", "export") for l in (rep.get(k) or {}).get("losses", []) if l.get("severity") in ("error", "blocking")
             # it says of every part of newer SolidWorks versions that a graphics body was left out, also where there is none
             and l["code"].get("kind", "").startswith(("geometry", "topology")) and "mesh-body" not in str(l["code"])]
@@ -182,7 +255,7 @@ class Reader:
                     self.files.setdefault(n.lower(), (n, d))
         self.asm = exchange.Assembly("")
         self.trees, self.parts, self.used, self.said, self.guessed = {}, {}, set(), {}, {}
-        self.missing, self.unread, self.partial, self.open, self.second, self.configs = set(), set(), set(), set(), set(), {}
+        self.missing, self.unread, self.partial, self.open, self.second, self.configs, self.hidden = set(), set(), set(), set(), set(), {}, {}
 
     # ---------- part files ----------
     def part(self, key):
@@ -196,11 +269,16 @@ class Reader:
         path = _store(self.folder, name, data)
         says, drawn = self.said.pop(key, None), None
         try:
-            step, lost, rep = _step(path, name)
+            source, hidden, says = _without_hidden(path) if ext_of(name) in ("skp", "f3d") else (path, 0, says)
+            if hidden:
+                self.hidden[name] = hidden
+            step, lost, rep = _step(source, name)
             try:
                 got = exchange.import_assembly(step, "stp")
             except ValueError:  # read, but without a single surface
                 raise ValueError(f"{name}: içindeki geometri okunamadı. Kendi programında STEP olarak kaydedip onu açın")
+            if ext_of(name) in MODELS and _arranged(got):
+                return self._arrangement(key, name, got, lost)
             bodies = exchange.flattened(got)
         except ValueError as e:
             if ext_of(name) not in ("catpart", "sldprt"):
@@ -238,7 +316,21 @@ class Reader:
                 shape, all_there, guessed = better
                 if guessed:
                     self.guessed[name] = guessed
-                shapes, whole, lost = [(None, x.wrapped) for x in native_mend.pieces(shape)], _whole(shape), lost and not all_there
+                shapes, whole, lost = [(None, x.wrapped) for x in native_mend.pieces(shape)], native_close.closed(shape), lost and not all_there
+        if ext_of(name) == "prt" and not whole and shapes:
+            try:
+                more = native_close.filled(cq.Compound.makeCompound([cq.Shape.cast(x) for _, x in shapes]), *native_close.left_out(says))
+            except Exception:
+                logging.getLogger(__name__).exception("filled_%s", ext_of(name))
+                more = None
+            if more:
+                shape, told = more
+                if told:
+                    self.guessed[name] = self.guessed.get(name, 0) + told
+                shapes, whole = [(None, x.wrapped) for x in native_mend.pieces(shape)], native_close.closed(shape)
+                lost = lost and not whole
+        if not any(exchange.has_faces(x) for _, x in shapes):
+            raise ValueError(f"{name}: içindeki geometri okunamadı. Kendi programında STEP olarak kaydedip onu açın")
         if lost:
             self.partial.add(name)
         if not whole:
@@ -276,6 +368,42 @@ class Reader:
             info = {}
         if info:
             self.asm.parts[pid]["info"] = info
+        return self.parts[key]
+
+    def _arrangement(self, key, name, got, lost):
+        """A file that holds a whole assembly: its parts stay parts, and stand where the file puts them"""
+        ids, sound = {}, True
+        for pid, p in got["parts"].items():
+            for f in p["features"]:
+                if f["type"] == "imported":
+                    s, whole = checked(f["params"]["brep"])
+                    f["params"] = {"brep": exchange.brep_text(s), "format": self.asm.fmt}
+                    sound = sound and whole
+            plain_name = f"{stem(name)}_{len(ids) + 1}" if not p["name"] or _a_number(p["name"]) else p["name"]
+            for f in p["features"]:
+                if f["type"] == "imported" and _a_number(f["name"]):
+                    f["name"] = plain_name
+            ids[pid] = self.asm.part(plain_name, p["features"], p.get("color"))
+            self.asm.parts[ids[pid]].update({k: v for k, v in p.items() if k in ("pmi", "info")})
+        def own(comps):
+            for c in comps:
+                self.asm.n += 1
+                c["id"], c["params"]["part"] = f"c{self.asm.n}", ids.get(c["params"]["part"], c["params"]["part"])
+                if _a_number(c["name"]):
+                    c["name"] = self.asm.parts[c["params"]["part"]]["name"]
+            return comps
+        for pid in ids.values():
+            for f in self.asm.parts[pid]["features"]:
+                if f["type"] == "component":
+                    own([f])
+                else:
+                    self.asm.n += 1
+                    f["id"] = f"i{self.asm.n}"
+        if lost:
+            self.partial.add(name)
+        if not sound:
+            self.open.add(name)
+        self.parts[key] = self.asm.part(stem(name), own(got["components"]))
         return self.parts[key]
 
     # ---------- assembly files ----------
@@ -392,6 +520,8 @@ class Reader:
             out.append(f"Bazı yüzeyler eksik olabilir: {some(self.partial)}")
         for name, n in sorted(self.guessed.items()):
             out.append(f"{name}: dosyada okunamayan {n} yüzey, çevresindeki kenarlardan hesaplandı. Ölçü almadan önce kontrol edin")
+        for name, n in sorted(self.hidden.items()):
+            out.append(f"{name}: dosyada gizlenmiş {n} grup ya da gövde getirilmedi. Gerekirse kendi programında görünür yapıp yeniden kaydedin")
         if self.second:
             out.append(f"Dosyanın sürümü tam tanınmadı, katı içindeki Parasolid verisinden okundu: {some(self.second)}. Son yapılan değişiklik eksik olabilir, ölçü almadan önce kontrol edin")
         if self.open:
@@ -446,7 +576,7 @@ def _displayed(data, whole):
     except Exception:  # OpenCASCADE raises many kinds of its own; then the part stays as cadmpeg gives it
         logging.getLogger(__name__).exception("putting together a catpart")
         return None
-    return shape if shape is not None and _whole(shape) else None
+    return shape if shape is not None and native_close.closed(shape) else None
 
 
 def _moved(pmi, old, new, shape):
@@ -468,26 +598,33 @@ def _mended(geometry, before, rep):
         return None
     shape, missing, guessed = native_mend.mend(cq.Compound.makeCompound(before), geometry, rep)
     left = sum(n for why, n in missing.items() if not why.startswith("written"))
-    if left >= len(native_mend.omitted(rep)) and not _whole(shape):
+    if left >= len(native_mend.omitted(rep)) and not native_close.closed(shape):
         return None
     return shape, not left, guessed
 
 
-def _whole(c):
-    solids = c.Solids()
-    return bool(solids) and len(c.Faces()) == sum(len(x.Faces()) for x in solids) and c.isValid() and all(x.Volume() > 0 for x in solids)
+def _arranged(got):
+    """Whether a file says more than that there are some bodies: parts inside parts, moved ones, or one used several times"""
+    comps = got["components"]
+    return any(f["type"] == "component" for p in got["parts"].values() for f in p["features"]) or len({c["params"]["part"] for c in comps}) < len(comps) \
+        or len(comps) > 1 and any(max(abs(a - b) for a, b in zip(c["params"]["m"], exchange.IDENTITY)) > 1e-9 for c in comps)
 
 
 def checked(brep):
     """→ (shape, whether it is a sound closed solid); small faults are mended"""
-    s = cq.Shape.importBrep(io.BytesIO(brep.encode())).wrapped
-    if not BRepCheck_Analyzer(s).IsValid():
-        fix = ShapeFix_Shape(s)
+    s = native_close.outward(cq.Shape.importBrep(io.BytesIO(brep.encode())))
+    if not s.isValid():
+        s = native_close.settled(s)
+    for thorough in (False, True):  # looking for edges that cross themselves takes minutes on long splines
+        if native_close.closed(s) or s.isValid():
+            break
+        fix = ShapeFix_Shape(s.wrapped)
+        if not thorough:
+            fix.FixWireTool().FixSelfIntersectingEdgeMode = fix.FixWireTool().FixIntersectingEdgesMode = 0
         fix.Perform()
         if exchange.has_faces(fix.Shape()):
-            s = fix.Shape()
-    c = cq.Shape.cast(s)
-    return s, _whole(c)
+            s = native_close.settled(cq.Shape.cast(fix.Shape()))
+    return s.wrapped, native_close.closed(s)
 
 
 def read(files):
@@ -514,6 +651,11 @@ def read(files):
                 comps = [r.asm.component(r.part(first), exchange.IDENTITY)]
         else:
             comps = r.components(top)
+        inside_it = r.asm.parts[comps[0]["params"]["part"]]["features"] if top is None else []
+        while top is None and inside_it and all(f["type"] == "component" for f in inside_it):  # an assembly in one file, without the wrapping around it
+            del r.asm.parts[comps[0]["params"]["part"]]
+            comps = inside_it
+            inside_it = r.asm.parts[comps[0]["params"]["part"]]["features"] if len(comps) == 1 else []
         notes = r.notes()
         if not comps:
             raise ValueError(". ".join(notes) or "montajda açılacak parça yok")

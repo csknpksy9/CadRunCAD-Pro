@@ -99,6 +99,6 @@ lock=$work/cadmpeg-0.7.19/Cargo.lock
 sed '/^name = "cadmpeg-parasolid"$/,/^$/{/^source = /d;/^checksum = /d;}' "$lock" > "$lock.new" && mv "$lock.new" "$lock"
 printf '\n[patch.crates-io]\ncadmpeg-parasolid = { path = "../cadmpeg-parasolid-0.7.19" }\n' >> "$work/cadmpeg-0.7.19/Cargo.toml"
 cd "$work/cadmpeg-0.7.19"
-cargo install --path . --locked --root "$out" --no-default-features --features sldprt,catia,nx,creo,step,inventor,solidedge,rhino,sat,xt,edrawings,alibre,ironcad,pvz,shapr3d,skp
+cargo install --path . --locked --force --root "$out" --no-default-features --features sldprt,catia,nx,creo,step,inventor,solidedge,rhino,sat,xt,edrawings,alibre,ironcad,pvz,shapr3d,skp,f3d
 cd "$out"
 rm -f .crates.toml .crates2.json

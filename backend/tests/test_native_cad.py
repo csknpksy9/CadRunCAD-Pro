@@ -70,8 +70,8 @@ def test_nx_assembly():
 
 
 def test_names_that_pack_and_go_gives_library_parts():
-    asm = sldasm({7: "C:\\is\\M12x40.SLDPRT", 8: "C:\\is\\Pim.SLDPRT"}, [("M12x40", 7, IDENTITY, ""), ("Pim", 8, IDENTITY, "")])
-    r = native_cad.read([("Montaj.SLDASM", asm), ("M12x40_B18.3.1M - 12 x 1.75 x 40.sldprt", data("plaka.sldprt")), ("pim.sldprt", data("pim.sldprt"))])
+    asm = sldasm({7: "C:\\is\\M9x33.SLDPRT", 8: "C:\\is\\Pim.SLDPRT"}, [("M9x33", 7, IDENTITY, ""), ("Pim", 8, IDENTITY, "")])
+    r = native_cad.read([("Montaj.SLDASM", asm), ("M9x33_Ornek kitaplik - 9 x 33.sldprt", data("plaka.sldprt")), ("pim.sldprt", data("pim.sldprt"))])
     assert r["notes"] == [] and len(r["used"]) == 3 and len(r["components"]) == 2
 
 

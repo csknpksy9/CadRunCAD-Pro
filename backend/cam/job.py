@@ -297,7 +297,7 @@ def one(key, job, op, tool, top, before, cleared=(), after=""):
         except Exception as e:
             logging.exception("cam", extra={"what": op.get("k")})
             return {"error": f"Bu değerlerle takım yolu hesaplanamadı ({type(e).__name__})"}
-    skip = ("id", "name", "off", "s", "cool", "note", "F")  # F: the push, for the bending of the part
+    skip = ("id", "name", "off", "s", "cool", "note", "skin", "F")  # F: the push, for the bending of the part
     return keep(_paths, text(key, {k: v for k, v in op.items() if k not in skip or (k == "s" and op["k"] in ("drill",))}, tool, round(top, 6), before, after), make, 1_500_000, lambda r: 500 + len(r.get("moves") or ()))  # a large part has hundreds of operations
 
 

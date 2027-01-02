@@ -1,5 +1,5 @@
 // The table of general tolerances on a sheet: rows of { g: group, n: what it is for, v: value }, all of them free for the person to change.
-// A value that begins with a sign of geometry ("⌓ 0,5 A B C") is shown as a tolerance frame, one with Ra or Rz as the surface sign.
+// A value that begins with a sign of geometry ("⌓ 0,4 A B C") is shown as a tolerance frame, one with Ra or Rz as the surface sign.
 // The start values come from the classes of ISO 2768-1; those for geometry and surfaces are a proposal. Pure functions.
 const SIZES = ["0,5 – 3", "3 – 6", "6 – 30", "30 – 120", "120 – 400", "400 – 1000", "1000 – 2000", "2000 – 4000"];
 const LINEAR = { f: [0.05, 0.05, 0.1, 0.15, 0.2, 0.3, 0.5, null], m: [0.1, 0.1, 0.2, 0.3, 0.5, 0.8, 1.2, 2], c: [0.2, 0.3, 0.5, 0.8, 1.2, 2, 3, 4], v: [null, 0.5, 1, 1.5, 2.5, 4, 6, 8] };

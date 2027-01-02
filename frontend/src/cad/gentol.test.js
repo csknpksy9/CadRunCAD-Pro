@@ -3,11 +3,11 @@ import { annoGeom } from "./symbols";
 import { startRows, valueOf } from "./gentol";
 
 test("what a value of the table is shown as", () => {
-  expect(valueOf("⌓ 0,5 A B C")).toEqual({ frame: [{ c: "⌓", v: "0,5", d: ["A", "B", "C"] }] }); expect(valueOf("⌖ Ø 1 | A | B")).toEqual({ frame: [{ c: "⌖", v: "Ø1", d: ["A", "B"] }] });
-  expect(valueOf("Ra 3,2")).toEqual({ rough: "Ra 3,2" }); expect(valueOf("±0,5")).toEqual({ text: "±0,5" }); expect(valueOf("⌓")).toEqual({ text: "⌓" }); expect(valueOf(undefined)).toEqual({ text: "" });
+  expect(valueOf("⌓ 0,4 A B C")).toEqual({ frame: [{ c: "⌓", v: "0,4", d: ["A", "B", "C"] }] }); expect(valueOf("⌖ Ø 0,8 | B | C")).toEqual({ frame: [{ c: "⌖", v: "Ø0,8", d: ["B", "C"] }] });
+  expect(valueOf("Ra 0,8")).toEqual({ rough: "Ra 0,8" }); expect(valueOf("±0,7")).toEqual({ text: "±0,7" }); expect(valueOf("⌓")).toEqual({ text: "⌓" }); expect(valueOf(undefined)).toEqual({ text: "" });
 });
 test("the start rows end with the size of the part and name the datums of the sheet", () => {
-  const R = startRows("m", 280, ["A"]), lin = R.filter((r) => r.g === "Doğrusal ölçüler"); expect(lin.map((r) => r.v)).toEqual(["±0,1", "±0,1", "±0,2", "±0,3", "±0,5"]); expect(R.find((r) => r.n === "Delik konumu").v).toBe("⌖ Ø0,2 A");
+  const R = startRows("m", 300, ["A"]), lin = R.filter((r) => r.g === "Doğrusal ölçüler"); expect(lin.map((r) => r.v)).toEqual(["±0,1", "±0,1", "±0,2", "±0,3", "±0,5"]); expect(R.find((r) => r.n === "Delik konumu").v).toBe("⌖ Ø0,2 A");
   expect(startRows("v", 20)[0]).toMatchObject({ n: "3 – 6", v: "±0,5" }); expect(startRows("c", 9999).filter((r) => r.g === "Doğrusal ölçüler").length).toBe(8);
 });
 test("the table is drawn with every text inside its lines, equal groups once", () => {

@@ -1,7 +1,7 @@
 // Standard shapes read from bare sizes: what a groove, a step, a slot or a hole of an opened file is likely to be. Every find is only
 // a proposal; nothing goes to the model before the person accepts it. Pure functions.
 //   A finder (b, doc) → [{ id (stays the same), what, faces: [refs], sure, choices: [{ label, why, apply(doc) → doc }] }], the likeliest first.
-import { threadFinder } from "./threadfind";
+import { reliefFinder, threadFinder } from "./threadfind";
 import { word } from "@/i18n";
 import { along, cross, dot, facePoints, fullRound, hollow, holeOf, holesOf, len, near, offAxis, plus, refOf, sameAxis, sub, unit } from "./bodyfaces";
 import { parseTol } from "./dims";
@@ -125,7 +125,7 @@ function bearingFinder(b) {
   });
 }
 
-export const finders = [grooveFinder, keyFinder, screwFinder, bearingFinder, threadFinder];
+export const finders = [grooveFinder, keyFinder, screwFinder, bearingFinder, reliefFinder, threadFinder];
 const MANY = 4000; // faces: beyond that the search would hold up the screen
 // All proposals for the bodies that are still open: not accepted before, not turned down
 export function propose(bodies, doc, L = finders) {

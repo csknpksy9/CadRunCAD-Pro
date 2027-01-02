@@ -165,7 +165,8 @@ def floor_tools(job, row):
                 break
         return None
     c = row.get("corner")
-    wall = pick(0.985, max(SIZES[-1], min(12, 2 * c if c else 12)))
+    wide = min(SIZES[0], max(12, deep / LONG))  # a high wall is finished with a thicker cutter, where the corners let it
+    wall = pick(0.985, max(SIZES[-1], min(wide, 2 * c if c else wide)))
     if wall is None:
         wall = pick(0.3, 12)
     clear, left = next(((t, v) for v in (0.3, 0.1) if (t := pick(0.6, 16, v))), (wall, 0.0))  # left: what stays on the walls
@@ -202,7 +203,7 @@ def stages(job, z, deep, need, last, left, S, parts=4):
                 continue
             share = grow(A, d / 2).intersection(need).area / area
             t = end_mill(free_at(job, A, zi), d, deep - (zi - z))
-            if share > 0.1 and t["ld"] <= 1.2 * LONG and rate(t) > 1.3 * rate(last):
+            if share > 0.1 and t["ld"] <= max(8, 0.75 * last["ld"]) and rate(t) > 1.3 * rate(last):
                 L.append((t, i, share))
 
     def takes(plan):
@@ -219,7 +220,7 @@ def stages(job, z, deep, need, last, left, S, parts=4):
     best, now = [], takes([])
     for plan in [[a] for a in L] + [[a, b] for a in L for b in L if a[0]["d"] > b[0]["d"] or a[0]["d"] == b[0]["d"] and a[1] > b[1]]:
         v = takes(plan)
-        if v < 0.75 * takes(best) if len(plan) > len(best) else v < takes(best) - 1e-9:
+        if v < max(0.75 * takes(best), takes(best) - 5) if len(plan) > len(best) else v < takes(best) - 1e-9:
             best = plan
     return [{**t, "left": left, "bot": None if not i else round(z + deep * i / parts, 2)} for t, i, _ in best] if takes(best) < 0.75 * now else []
 
@@ -231,7 +232,7 @@ def near_wall(job, row):
         return None
     S = sorted(h["steps"], key=lambda s: -s["top"])
     i = next((i for i in range(1, len(S)) if S[i]["top"] < S[i - 1]["bot"] - 0.5), 0)
-    if not i or abs(S[i - 1]["d"] - h["d"]) > 1e-3:
+    if not i or abs(S[i - 1]["d"] - h["d"]) > 1e-2:
         return None
     R = refs(job)
     return {"bot": S[i - 1]["bot"], "near": [R[k] for s in S[:i] for k in s["faces"] if R[k]], "far": [R[k] for s in S[i:] for k in s["faces"] if R[k]]}

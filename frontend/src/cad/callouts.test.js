@@ -23,8 +23,8 @@ test("a frame under a size has no pointer of its own, stands below the text and 
 });
 
 test("a datum hangs on the lower side of a frame, in the dialog too", () => {
-  const f = fromForm("fcf", { ...formOf({ rows: [{ c: "⌓", v: "0,25", d: [] }] }), datum: "a" }); expect(f.datum).toBe("A"); expect(formOf(f).datum).toBe("A");
-  const e = frame("f", [60, -40], [0, 0], { rows: f.rows, datum: "A" }), g = annoGeom(e); expect(g.texts.map((t) => t.s)).toEqual(["⌓", "0,25", "A"]); expect(g.fills.length).toBe(1); expect(Math.max(...g.fills[0].map((p) => p[1]))).toBeCloseTo(-5, 6);
+  const f = fromForm("fcf", { ...formOf({ rows: [{ c: "⌓", v: "0,3", d: [] }] }), datum: "a" }); expect(f.datum).toBe("A"); expect(formOf(f).datum).toBe("A");
+  const e = frame("f", [60, -40], [0, 0], { rows: f.rows, datum: "A" }), g = annoGeom(e); expect(g.texts.map((t) => t.s)).toEqual(["⌓", "0,3", "A"]); expect(g.fills.length).toBe(1); expect(Math.max(...g.fills[0].map((p) => p[1]))).toBeCloseTo(-5, 6);
   expect(annoGeom({ ...e, datum: undefined }).fills.length).toBe(0); expect(fromForm("fcf", { c1: "⌓", v1: "1" }).datum).toBeUndefined();
 });
 

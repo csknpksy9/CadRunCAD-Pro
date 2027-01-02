@@ -115,7 +115,7 @@ def turned(job, sight, P, N, K):
     rings, own = holes.rings(job), np.zeros(len(P), bool)
     for k in np.unique(K):
         m = K == k
-        own[m] = int(k) in rings if np.abs(N[m][:, 2]).min() > 1 - FLAT else side[m].max() < 0.02
+        own[m] = int(k) in rings if np.abs(N[m][:, 2]).min() > 1 - FLAT else side[m].max() < 0.02 + facet(job, k)
     ok, i = np.zeros(len(P), bool), np.flatnonzero(own)
     if not len(i):
         return ok
@@ -126,6 +126,16 @@ def turned(job, sight, P, N, K):
     ok[i] = np.where(outer, r[i] >= top(P[i, 2]) - 0.1, False)
     ok[i] |= sight(P[i], N[i], (0, 0, 1))
     return ok
+
+
+def facet(job, k):
+    """How far the normal of a place may lean off its own radius on a round face, as the mesh of a small one has few flats; 0 on a flat face"""
+    m = job.mesh.own == k
+    T, n = job.mesh.tris[m], job.mesh.n[m]
+    if np.ptp(n, axis=0).max() < 1e-6:
+        return 0.0
+    a = np.unwrap(np.arctan2(T[:, :, 1], T[:, :, 0]), axis=1)
+    return float(min(0.3, math.sin(min(1.0, np.ptp(a, axis=1).max()))))
 
 
 def profile_top(job):

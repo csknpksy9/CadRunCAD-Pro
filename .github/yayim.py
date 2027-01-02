@@ -126,7 +126,7 @@ def main():
     top = max(releases, key=number, default=None)
     ahead = changed = True
     if top and not mine:
-        c = api(f"compare/{top['target_commitish']}...{sha}")
+        c = api(f"compare/{top['tag_name']}...{sha}")
         ahead = c["status"] == "ahead"
         files = c.get("files", [])
         changed = len(files) >= 300 or any(not NOT_IN_PACKAGES.match(f["filename"]) for f in files)

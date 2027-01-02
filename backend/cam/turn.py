@@ -280,6 +280,38 @@ def fnum(p, k, d=0.0):
     return num(p, k, d)
 
 
+def section(job, picked):
+    """The round faces picked for a thread → (z of the lower end, of the upper end, radius) or None"""
+    if not picked:
+        return None
+    K = [job.mesh.number(find_face(job.bodies, r)[1]) for r in picked]
+    L = [q for q in seats(job) if q["k"] in K]
+    if not L:
+        raise ValueError("Diş için dönme ekseni üzerindeki silindirik bir yüz seçin")
+    return min(q["z0"] for q in L), max(q["z1"] for q in L), L[0]["r0"]
+
+
+def run_out(g, z0, r, h, P):
+    """Where a thread that starts at z0 on a shaft of radius r comes to an end by itself: in the first groove or behind the section it
+    stands on, half a groove far but no more than two turns. The smallest z of the part where there is none"""
+    low, Z = g.bounds[0], np.arange(z0 - 0.02, g.bounds[0], -min(0.05, P / 8))
+    R = np.array([upper(g, float(z)) for z in Z])
+    on = np.flatnonzero(R > r - min(0.5 * h, 0.1))
+    if not len(on):
+        return low
+    low_ = r - min(0.9 * h, max(0.25 * h, 0.1))  # a groove may be shallower than the thread
+    off = np.flatnonzero(R[on[0]:] < low_)
+    if not len(off):
+        return low
+    a = on[0] + off[0]
+    back = np.flatnonzero(R[a:] >= low_)
+    V = np.array([c[0] for q in polys(g) for c in q.exterior.coords])
+    at = lambda z: float(V[np.abs(V - z).argmin()]) if np.abs(V - z).min() < 0.06 else float(z)  # noqa: E731
+    start = at(Z[a])
+    wide = start - (at(Z[a + back[0]]) if len(back) else low)
+    return round(start - min(wide / 2, 2 * P), 3) if wide > 0.3 * P else low
+
+
 def threaded(job, op, g):
     """Where a thread starts and ends along the axis: → (start, end, d, depth, notes). op.z1 is the start, op.z0 the end. What was left
     empty comes from the part: the end stops before the shoulder, in its undercut where there is one; so does one that was taken from
@@ -290,9 +322,24 @@ def threaded(job, op, g):
     if d <= 0 or P <= 0:
         raise ValueError("Diş çapı ve hatve sıfırdan büyük olmalı")
     given = lambda k: op.get(k) not in (None, "")  # noqa: E731
-    z0, z1 = fnum(op, "z1", job.part_top), fnum(op, "z0", job.part_bottom)
+    face = section(job, op.get("refs"))
+    if face and not fnum(op, "d"):
+        d = 2 * face[2] + (2 * h if inside else 0)
+    has = upper(g, (face[0] + face[1]) / 2) if face else 0  # with what finishing is told to take off besides
+    if face and not inside and not -0.5 * h < has - d / 2 < 0.05:
+        raise ValueError(f"Seçilen yüzün çapı Ø{2 * has:.4g}, {op.get('std') or 'bu'} dişinin dış çapı Ø{d:.4g}. Bu yüze bu diş çekilemez: diş ölçüsünü ya da modeldeki çapı düzeltin")
+    z0 = fnum(op, "z1", face[1] if face else job.part_top)
+    long = fnum(op, "len")
+    z1 = z0 - long if long > 0 and not given("z0") else fnum(op, "z0", face[0] if face else job.part_bottom)
     if given("z0") and given("z1") and z0 < z1:  # the boxes had each other's names before 0.64
         z0, z1 = z1, z0
+    relief = False  # whether it ends in a groove
+    if not given("z0") and not long > 0 and not inside:
+        end = run_out(g, z0, d / 2, h, P)
+        relief = end > g.bounds[0]
+        z1 = max(z1, end) if not face else min(face[0], max(end, face[0] - 2 * P))
+    if not given("z0") and z1 > job.part_bottom + 1e-6:  # a place that is known now: only a shoulder can still move it
+        op = {**op, "z0": z1, "auto": 0 if relief else 1}
     if z0 <= z1:
         raise ValueError("Dişin başlangıcı ve bitişi ters veya aynı")
     # what the tip may not touch: larger than the thread, or for one inside, smaller than its hole; a tapered one grows along a shaft
@@ -310,6 +357,13 @@ def threaded(job, op, g):
     wall = next((q[1] for q in W if q[1] <= z0 - 1e-3), None)
     if wall is None:
         return z0, z1, d, h, notes
+    if relief:  # as near to the far side of the groove as the insert is wide
+        z1 = max(z1, round(wall + P / 2 + 0.02, 3))
+    if z0 - z1 < 3 * P and not inside:
+        notes.append(f"Diş kısa: {z0 - z1:.3g} mm boya yalnız {(z0 - z1) / P:.1f} tur sığıyor")
+    neck = min((upper(g, float(z)) for z in np.linspace(z1, wall, 9)[:-1]), default=0.0) if relief else 0.0
+    if relief and neck > d / 2 - h + 0.02:
+        notes.append(f"Çıkış kanalı Ø{2 * neck:.4g}, diş dibi Ø{2 * (d / 2 - h):.4g}: kanal dişten sığ, kalem kanalın tabanına da izini bırakır")
     tight = max(1.5, P)
     pulled = given("z0") and op.get("auto") and z1 < wall + max(2.0, 2.5 * P) - 1e-6
     if not given("z0") or pulled:
@@ -921,7 +975,7 @@ class Turn:
 
     def drill(self):
         k = self.op.get("cycle") or "peck"
-        tip = fnum(self.tool, "d", 10) / 2 / math.tan(math.radians(fnum(self.tool, "ang", 118) / 2))
+        tip = 0.0 if k == "ream" else fnum(self.tool, "d", 10) / 2 / math.tan(math.radians(fnum(self.tool, "ang", 118) / 2))
         z = fnum(self.op, "bot", self.job.part_bottom) - (tip + fnum(self.op, "below", 1) if self.op.get("through") else 0)
         top, q = fnum(self.op, "top", self.job.part_top), fnum(self.op, "q", fnum(self.tool, "d", 10) / 2)
         self.path.moves.append([0, 0.0, 0.0, round(self.job.clear, 4)])
@@ -936,6 +990,8 @@ class Turn:
         if h < top:
             self.path.rapid(z=h + 0.5)
         self.path.feed(0, 0, z, self.f)
+        if k == "ream":  # out again at the feed: a quick way out leaves a groove in the wall
+            self.path.feed(0, 0, top + 2, self.f)
         self.path.rapid(z=self.job.clear)
 
     def fits(self):

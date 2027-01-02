@@ -2,7 +2,8 @@
 import { useState } from "react";
 import { log } from "@/cad/store";
 import { pickFiles, readSheets } from "@/cad/io";
-import { dropSheet, renameSheet, sheetTemplates } from "@/cad/sheettpl";
+import { dropSheet, renameSheet, sheetById, sheetTemplates, sizeText } from "@/cad/sheettpl";
+import { STANDARD_SHEETS } from "@/cad/stdsheets";
 import { inputCls } from "./DraftDialogs";
 import { Icon } from "./Icon";
 
@@ -24,10 +25,11 @@ export const SheetPick = ({ id, tpl, projection, onPick }) => {
     <div>
       <div className="flex items-end gap-2">
         <label className="flex min-w-0 flex-1 flex-col gap-0.5 text-[10.5px] text-[#8C97A7]">Pafta şablonu
-          {name === null ? <select data-testid={id} value={tpl?.id || ""} onChange={(e) => onPick(list.find((t) => t.id === e.target.value) || null)} className={inputCls}>
+          {name === null ? <select data-testid={id} value={tpl?.id || ""} onChange={(e) => onPick(sheetById(e.target.value) || null)} className={inputCls}>
             <option value="">CADRUN çerçevesi ve anteti (ISO)</option>
-            {tpl && !mine && <option value={tpl.id} translate="no">{tpl.name}</option>}
-            {list.map((t) => <option key={t.id} value={t.id} translate="no">{t.name}</option>)}
+            {tpl && !mine && !tpl.std && <option value={tpl.id} translate="no">{tpl.name}</option>}
+            <optgroup label="Hazır şablonlar">{STANDARD_SHEETS.map((t) => <option key={t.id} value={t.id} translate="no">{`ANSI ${sizeText(t)}`}</option>)}</optgroup>
+            {list.length > 0 && <optgroup label="Kendi şablonlarım">{list.map((t) => <option key={t.id} value={t.id} translate="no">{t.name}</option>)}</optgroup>}
           </select> : <input autoFocus data-testid={`${id}-name`} value={name} onChange={(e) => setName(e.target.value)} onBlur={named} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); named(); } if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setName(null); } }} className={inputCls} />}
         </label>
         {mine && <><button type="button" data-testid={`${id}-rename`} title="Şablonun adını değiştir" aria-label="Şablonun adını değiştir" className={BTN} onClick={() => setName(tpl.name)}><Icon name="Pencil" size={13} /></button>

@@ -26,7 +26,7 @@ import { takeOff } from "@/cad/commandsCallout";
 import { LogoPick, useLogo } from "./LogoPick";
 import { TitleBlockEditor } from "./TitleBlockEditor";
 import { fieldsOf, keepTemplate, template } from "@/cad/titleblock";
-import { sizeText } from "@/cad/sheettpl";
+import { sizeText, valueOf } from "@/cad/sheettpl";
 import { SheetPick } from "./SheetPick";
 import { facts, given } from "@/cad/modeldata";
 import { materialNames } from "@/cad/materials";
@@ -205,6 +205,8 @@ const PlotDialog = () => {
   const now = facts(doc, bodies), behind = Object.keys(now).some((k) => (sheet[k] ?? "") !== now[k]);
   const setMaterial = (material) => { const mats = given(doc, bodies, material); if (mats) { commit((d) => ({ ...d, mats })); const q = facts({ ...doc, mats }, bodies); upd({ ...q, from: q, material }); } else upd({ material }); };
   const setLogo = (logo) => { upd(logo ? { logo, frame: true } : { logo }); keepTemplate({ logo }, ["logo"]); }, [askLogo, badLogo] = useLogo(setLogo);
+  // a changed general tolerance holds for later sheets too
+  const setField = (k, v) => { upd({ [k]: v }); if (sheet.tpl?.start?.[k]) keepTemplate({ [k]: v }, [k]); };
   const pickSheet = (tpl) => { upd({ tpl, ...(tpl ? { frame: true } : {}), ...(tpl?.projection && !views ? { projection: tpl.projection } : {}) }); keepTemplate({ tpl }, ["tpl"]); };
   const Sel = ({ k, label, options, parse = (x) => x }) => (
     <label className="flex flex-col gap-1 text-[11px] text-[#8C97A7]">{label}
@@ -236,7 +238,7 @@ const PlotDialog = () => {
             <label className="flex items-center gap-2 text-[11.5px]"><input type="checkbox" data-testid="plot-frame" checked={sheet.frame !== false} onChange={(e) => upd({ frame: e.target.checked })} /> Çerçeve ve antet</label>
           </div>
           <div className="flex flex-wrap items-start gap-2 border-t border-[#2F3746] pt-2">
-            {!sheet.tpl && <LogoPick id="plot-logo" logo={sheet.logo} ask={askLogo} bad={badLogo} onRemove={() => setLogo(undefined)} />}
+            {(!sheet.tpl || sheet.tpl.logo) && <LogoPick id="plot-logo" logo={sheet.logo} ask={askLogo} bad={badLogo} onRemove={() => setLogo(undefined)} />}
             {!sheet.tpl && <button data-testid="plot-tb" onClick={() => setEditing(true)} className="h-7 flex-1 whitespace-nowrap rounded border border-[#3E485C] px-2 text-[11.5px] hover:border-[#00E5FF]">Anteti düzenle</button>}
             {behind && <button data-testid="plot-facts" onClick={() => upd({ ...now, from: now })} title="Malzeme, kütle ve ölçüleri modelden yeniden al" className="h-7 rounded border border-[#3E485C] px-2 text-[11.5px] hover:border-[#00E5FF]">Modelden al</button>}
           </div>
@@ -244,7 +246,7 @@ const PlotDialog = () => {
             <datalist id="plot-mats">{materialNames(doc).map((m) => <option key={m} value={m} />)}</datalist>
             {fieldsOf(sheet).map(([k, l]) => (
               <label key={k} className="flex flex-col gap-0.5 text-[10.5px] text-[#8C97A7]">{l}
-                <input data-testid={`plot-${k}`} value={own?.[k] ?? sheet[k] ?? ""} list={k === "material" ? "plot-mats" : undefined} onChange={(e) => (k === "material" ? setMaterial(e.target.value) : upd({ [k]: e.target.value }))} className={inputCls} />
+                <input data-testid={`plot-${k}`} value={own?.[k] ?? valueOf(sheet, k) ?? ""} list={k === "material" ? "plot-mats" : undefined} onChange={(e) => (k === "material" ? setMaterial(e.target.value) : setField(k, e.target.value))} className={inputCls} />
               </label>
             ))}
           </div>

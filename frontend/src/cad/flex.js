@@ -34,5 +34,13 @@ export function lighter(op, tool, cam, u) {
   if (!(v > 0 && v < had)) return null;
   return { p: { [key]: v }, u: (u * push({ ...op, [key]: v }, tool, cam)) / now };
 }
+// One cut along several floors of which only some give way: these get an operation of their own, the others keep their full cut.
+// by: how far the part gives way at each of op.refs → { firm, soft } (two operations, the second without id) or null
+export function parted(op, by) {
+  const may = limitOf(op.k), soft = op.refs?.filter((_, i) => by?.[i] > may) || [];
+  if (!by || by.length !== op.refs?.length || !soft.length || soft.length === by.length || given(op) || op.did?.length) return null;
+  const { id, ...rest } = op;
+  return { firm: { ...op, refs: op.refs.filter((r) => !soft.includes(r)) }, soft: { ...rest, refs: soft }, u: Math.max(...by.filter((u) => u <= may), 0) };
+}
 export const mm = (u) => (u < 0.001 ? "0,001 mm'den az" : `${String(+u.toFixed(3)).replace(".", ",")} mm`);
 export const kN = (N) => `${f2(N / 1000)} kN`;

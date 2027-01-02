@@ -175,7 +175,7 @@ def test_what_the_jaws_cover_is_told():
     assert not any(q.get("hid") for q in r["left"])  # the cross hole stays above the jaws
 
 
-PIN = [(0, 0), (3.5, 0), (3.5, 8), (2.3, 8), (2.3, 9.2), (3.5, 9.2), (3.5, 14), (2.2, 14), (2.2, 15), (3.5, 15), (3.5, 22), (0, 22)]
+PIN = [(0, 0), (5, 0), (5, 14), (3.8, 14), (3.8, 15.6), (5, 15.6), (5, 24), (3, 24), (3, 25), (5, 25), (5, 34), (0, 34)]
 PIN = [{"id": "s1", "type": "sketch", "params": {"plane": {"std": "XZ"}, "curves": [{"id": f"q{i}", "t": "line", "p1": p, "p2": PIN[(i + 1) % len(PIN)]} for i, p in enumerate(PIN)]}},
        {"id": "r", "type": "revolve", "params": {"sketch": "s1", "axis": {"axis": "Z"}, "op": "new"}}]
 
@@ -185,7 +185,7 @@ def test_a_bar_is_held_behind_the_part(k):
     h = {q["k"]: q for q in remain.holding(PIN, TURNED)}[k]
     job = J.job_of(PIN, {**TURNED, "stock": {**TURNED["stock"], "low": h["low"]}, "hold": h})[1]
     assert max(q["z1"] for q in job.held) <= job.part_bottom - 4  # room for cutting off
-    bar = shapely.Point(0, 0).buffer(5.4)
+    bar = shapely.Point(0, 0).buffer(6.9)
     for i, a in enumerate(job.held):
         assert a["P"].intersection(bar).area < 0.01, a["name"]
         for b in job.held[i + 1:]:  # the jaws of a thin bar do not run into each other
@@ -195,13 +195,13 @@ def test_a_bar_is_held_behind_the_part(k):
 def test_a_part_stands_out_of_its_jaws():
     job = J.job_of(PIN, {**TURNED, "flip": 1, "stock": {"k": "cyl", "side": 0, "top": 0.5, "low": 0}})[1]
     W = {q["k"]: q["h"] for q in hold.ways(job, [])[::-1]}
-    assert {"chuck", "pie", "collet"} <= set(W) and max(W[k] for k in ("chuck", "pie", "collet")) <= 0.61 * 22
+    assert {"chuck", "pie", "collet"} <= set(W) and max(W[k] for k in ("chuck", "pie", "collet")) <= 0.61 * 34
 
 
 def test_a_groove_as_wide_as_its_insert():
     key, job = J.job_of(PIN, TURNED)
-    r = J.one(key, job, {"id": "g", "k": "groove", "z0": -8, "z1": -7, "f": 0.05, "vc": 80}, {"id": "x", "k": "groove", "w": 1, "rc": 0.1, "dep": 5}, job.top, None)
-    assert "error" not in r and min(m[1] for m in r["moves"] if m[0] in (1, 2, 3)) == pytest.approx(2.2, abs=0.01)
+    r = J.one(key, job, {"id": "g", "k": "groove", "z0": -10, "z1": -9, "f": 0.05, "vc": 80}, {"id": "x", "k": "groove", "w": 1, "rc": 0.1, "dep": 5}, job.top, None)
+    assert "error" not in r and min(m[1] for m in r["moves"] if m[0] in (1, 2, 3)) == pytest.approx(3, abs=0.01)
 
 
 def joined(post, kind="mill"):

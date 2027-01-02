@@ -41,6 +41,8 @@ def rounds(job):
         lo, hi = P[:, 2].min(), P[:, 2].max()
         area = (np.linalg.norm(np.cross(V[:, 1] - V[:, 0], V[:, 2] - V[:, 0]), axis=1) / 2).sum()
         r0, r1 = float(r[P[:, 2] < lo + 1e-4].max()), float(r[P[:, 2] > hi - 1e-4].max())
+        if t == GeomAbs_Cylinder:  # where a wall is round on its outside the points of the edge lie a hair off
+            r0 = r1 = s.Cylinder().Radius()
         full = math.pi * (r0 + r1) * math.hypot(hi - lo, r1 - r0)
         out.append({"k": k, "x": float(o[0]), "y": float(o[1]), "z0": float(lo), "z1": float(hi), "r0": r0, "r1": r1, "hollow": hollow, "part": float(area / full) if full else 0})
     job.rounds = out
@@ -66,7 +68,9 @@ def find(job):
         # half cylinders that belong together become one step
         steps = {}
         for q in g:
-            s = steps.setdefault((round(q["z0"], 3), round(q["z1"], 3), round(q["r0"], 3), round(q["r1"], 3)), {**q, "ks": [], "part": 0.0})
+            key = (q["z0"], q["z1"], q["r0"], q["r1"])
+            key = next((k for k in steps if max(abs(u - v) for u, v in zip(k, key)) < 5e-3), key)
+            s = steps.setdefault(key, {**q, "ks": [], "part": 0.0})
             s["ks"].append(q["k"])
             s["part"] += q["part"]
         L = sorted((s for s in steps.values() if s["part"] > 0.6), key=lambda s: -s["z1"])
@@ -143,7 +147,7 @@ def features(job):
         th = next((q for q in screwed(job) if q["inner"] and math.hypot(q["x"] - h["x"], q["y"] - h["y"]) < 1e-2 and any(abs(2 * q["r"] - s["d"]) < 0.02 for s in h["steps"])), None)
         main = max(h["steps"], key=lambda s: s["d"])
         out.append({"k": "hole", "d": h["d"], "depth": h["top"] - h["bot"], "top": h["top"], "bot": h["bot"], "through": h["through"], "x": h["x"], "y": h["y"], "refs": own, **({"th": th} if th else {}),
-                    "sink": h.get("sink"), "bore": {"d": main["d"], "depth": main["top"] - main["bot"], "bot": main["bot"], "refs": [R[k] for k in h["faces"] if abs(M.span(k)[0][2] - main["bot"]) < 1e-3 and R[k]], "floors": [R[k] for k in h["floors"] if abs(M.span(k)[0][2] - main["bot"]) < 1e-3 and R[k]]} if main["d"] > h["d"] + 1e-3 else None})
+                    "sink": h.get("sink"), "bore": {"d": main["d"], "depth": main["top"] - main["bot"], "bot": main["bot"], "refs": [R[k] for k in h["faces"] if abs(M.span(k)[0][2] - main["bot"]) < 1e-3 and R[k]], "floors": [R[k] for k in h["floors"] if abs(M.span(k)[0][2] - main["bot"]) < 1e-3 and R[k]]} if main["d"] > h["d"] + 1e-2 else None})
     by = {}
     if job.base is not None and job.base.kind == "turn":
         taken |= rings(job.base)

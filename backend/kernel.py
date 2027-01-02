@@ -33,6 +33,8 @@ from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Face
 from OCP.TopTools import TopTools_IndexedDataMapOfShapeListOfShape, TopTools_IndexedMapOfShape, TopTools_ListOfShape
 from OCP.gp import gp_Ax2, gp_Ax3, gp_Dir, gp_Pln, gp_Trsf, gp_Vec
 
+import native_close
+
 LIN = 1e-6
 RUN, _count = uuid.uuid4().hex[:12] + "-", itertools.count()  # keys of this run are not those of another
 
@@ -542,7 +544,7 @@ def picture(body):
         "positions": whole_of(P, 3).round(4) + 0.0, "normals": whole_of(N, 3).round(3) + 0.0, "indices": whole_of(I, 3).astype(np.uint32), "edges": whole_of(lines, 6).round(4) + 0.0, "faces": faces, "edgeGroups": groups,
         "volume": round(v.Mass(), 3) if solid else 0, "area": round(area, 3), "cog": [_r(q) for q in cog],
         "bbox": [bb.xmin, bb.ymin, bb.zmin, bb.xmax, bb.ymax, bb.zmax],
-        "solid": solid and BRepCheck_Analyzer(shape, True, True).IsValid(),
+        "solid": solid and (BRepCheck_Analyzer(shape, True, True).IsValid() or native_close.closed(cq.Shape.cast(shape))),
     }
     return body._pic
 

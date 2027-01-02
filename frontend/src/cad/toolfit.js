@@ -13,6 +13,8 @@ export const both = (a, b) => ({ ...a, l: Math.max(a.l, b.l), ...(has(a.ln) || h
 export const allOf = (L) => { const M = L.reduce((a, b) => (a ? both(a, b) : b), null); return M && has(M.ln) && M.ln <= M.l ? { ...M, ln: Math.ceil(M.l) + 1 } : M; };
 // Whether it is a common tool, only with its length out of the holder set
 export const plain = (k, f) => !has(f.ln) && slender({ k, ...f }) <= (k === "drill" ? 2 * LONG : LONG) + 1e-6 && (!f.ds || near(f.ds, f.d) || f.d < 6);
+// 0: a common tool, 1: a long one, 2: one longer than anybody likes. Places of different classes do not share a tool, or the easy ones get the weak one
+export const reachOf = (k, f) => (plain(k, f) ? 0 : slender({ k, ...f }) <= (k === "drill" ? 2 : 1) * DEEP ? 1 : 2);
 export const made = (k, { left, ld, ...f }) => ({ k, ...f, ...(k === "drill" ? { ang: 118 } : { z: f.d < 3 ? 2 : f.d < 12 ? 3 : 4 }), mat: "carb", made: 1 });
 // What to know about a tool the program has worked out, or null
 export function caution(t) {

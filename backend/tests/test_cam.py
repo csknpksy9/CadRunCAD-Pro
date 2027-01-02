@@ -329,6 +329,28 @@ def test_a_thread_that_would_run_into_the_part_is_refused(o, says):
         J.program(shouldered(), {"post": "fanuc", "prog": {}, "tools": CUTTERS}, [{**LATHE, "ops": [{"id": "a", "name": "Diş", "k": "thread", "tool": "th", "d": 20, "pitch": 1.5, "s": 800, **o}]}])
 
 
+def necked():
+    """Ø20 over 20 mm, a groove of Ø16 and 4 wide, Ø20 again over 30 mm, then Ø50"""
+    P = [(0, 0), (25, 0), (25, 30), (10, 30), (10, 60), (8, 60), (8, 64), (10, 64), (10, 84), (0, 84)]
+    return [sketch("s1", {"std": "XZ"}, [{"id": f"q{i}", "t": "line", "p1": P[i], "p2": P[(i + 1) % len(P)]} for i in range(len(P))]), F("r", "revolve", sketch="s1", axis={"axis": "Z"}, op="new")]
+
+
+def test_a_thread_ends_in_the_first_groove_or_on_the_section_that_was_picked():
+    near, far = {"f": "r/s/q7"}, {"f": "r/s/q3"}
+    assert end_of(cut_thread(necked())) == {-22}  # not on through the groove to the shoulder
+    assert end_of(cut_thread(necked(), refs=[near])) == {-22}
+    assert end_of(cut_thread(necked(), refs=[near], d="")) == {-22}  # the face says the diameter
+    assert end_of(cut_thread(necked(), refs=[near], len=12)) == {-12} == end_of(cut_thread(necked(), len=12))
+    assert "Ø20" in cut_thread(necked(), refs=[near], d=12, std="M12")["error"]
+    assert "silindirik" in cut_thread(necked(), refs=[{"f": "r/s/q0"}])["error"]
+    # a thinner thread on it only where finishing takes the section down first; its groove may be shallower than the thread
+    thin = {"refs": [near], "d": 19.6, "std": "X", "pitch": 4, "sizes": [{"refs": [near], "a": -0.2}]}
+    assert end_of(cut_thread(necked(), **thin)) <= {-21.98, -22}
+    assert "Ø20" in cut_thread(necked(), **{**thin, "sizes": None})["error"]
+    r = cut_thread(necked(), refs=[far], len=15)  # behind the groove: in front of it there is no room for the run in
+    assert "malzemenin içinde" in r.get("error", "") or end_of(r) == {-39}
+
+
 def test_an_inside_thread_stops_before_the_bottom_of_its_hole():
     r = cut_thread(shaft(), d=11, inside=1, pilot=9.8)  # a hole of Ø10, 30 deep
     (z,) = end_of(r)
@@ -1125,3 +1147,12 @@ def test_a_plate_with_an_opening_has_one_and_a_blind_pocket_none():
     blind = [*plate[:2], sketch("w", {"f": "t/end"}, rounded(20, 15, 50, 40, 5)), F("c", "extrude", sketch="w", op="cut", h=6)]
     kinds = [r["k"] for r in J.recognise(blind, MILL)["features"]]
     assert "window" not in kinds and "pocket" in kinds
+
+
+def test_a_reamer_on_the_axis_goes_down_once_and_comes_out_at_its_feed():
+    s = {"id": "s1", "kind": "turn", "dir": {"std": "XY"}, "stock": {"k": "cyl", "side": 2, "top": 1, "low": 0}}
+    P = [(0, 0), (10, 0), (10, 30), (3, 30), (3, 12), (0, 10)]
+    feats = [sketch("s1", {"std": "XZ"}, [{"id": f"q{i}", "t": "line", "p1": p, "p2": q} for i, (p, q) in enumerate(zip(P, P[1:] + P[:1]))]), F("r", "revolve", sketch="s1", axis={"axis": "Z"}, op="new")]
+    o = {"id": "a", "k": "tdrill", "tool": "r", "cycle": "ream", "bot": -18, "s": 300, "f": 0.1}
+    r = J.compute(feats, s, [o], [{"id": "r", "k": "ream", "d": 6, "l": 40}])["ops"]["a"]
+    assert [(m[0], m[3]) for m in r["moves"] if m[0] == 1] == [(1, -18.0), (1, 2.0)]

@@ -1,7 +1,8 @@
 // The layout of the title block: cells in millimetres, y down from its upper left corner. The one of ISO 7200 stands in
 // for sheets without a layout of their own (sheet.tb = { w, h, cells: [{ id, key, x, y, w, h, size?, label?, text? }] }).
 import { uid } from "./geom";
-import { sheetTemplates, valuesOf } from "./sheettpl";
+import { sheetById, valuesOf } from "./sheettpl";
+import { TOLERANCES } from "./stdsheets";
 
 // Title block fields: [key, label]. The first group is required by ISO 7200.
 export const FIELDS = [
@@ -120,12 +121,12 @@ export function fieldsOf(sheet) {
 }
 
 // ---------- the template for later drawings ----------
-const KEY = "ocad.titleblock", KEPT = ["owner", "company", "logo", "tb", "dept", "creator", "approver", "tol", "paper", "orient", "projection", "tpl"];
+const KEY = "ocad.titleblock", KEPT = ["owner", "company", "logo", "tb", "dept", "creator", "approver", "tol", "paper", "orient", "projection", "tpl", ...TOLERANCES.map(([k]) => k)];
 const kept = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
 // of a sheet template only its name in the list is kept
-export const template = () => { const { tpl, ...t } = kept(), own = tpl && sheetTemplates().find((x) => x.id === tpl); return own ? { ...t, tpl: own } : t; };
+export const template = () => { const { tpl, ...t } = kept(), own = tpl && sheetById(tpl); return own ? { ...t, tpl: own } : t; };
 export function keepTemplate(sheet, keys = KEPT) {
   const now = kept();
-  for (const k of keys) { if (sheet[k]) now[k] = k === "tpl" ? sheet.tpl.id : sheet[k]; else delete now[k]; }
+  for (const k of keys) { if (sheet[k] || (sheet[k] === "" && TOLERANCES.some(([t]) => t === k))) now[k] = k === "tpl" ? sheet.tpl.id : sheet[k]; else delete now[k]; }
   try { localStorage.setItem(KEY, JSON.stringify(now)); return true; } catch { return false; }
 }

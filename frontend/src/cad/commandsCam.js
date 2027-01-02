@@ -1,5 +1,9 @@
 // CAM: setups, operations, tool paths, simulation and programs for the machine. What a plan is made of lives in cam.js and tbm.js.
 import { matching, threadOf, threadOp } from "./threads";
+import { threadsFor } from "./threadfind";
+import { hollow } from "./bodyfaces";
+import { find as findFace } from "./pmi";
+import { withThread } from "./passes";
 import { partName } from "./partname";
 import axios from "axios";
 import { register as add, run } from "./engine";
@@ -263,11 +267,12 @@ async function planned(sid, tbm) {
     if (s.kind === "turn") { const t = turnedTo(d.pmi, c, facesNow(), rows, rows.frame); D.table = withTurned(D.table, t.table); o.turned = { ...lensOn(t.out, sizesOn(t.out.sizes)), ...(t.out.ra ? { f: feedForRa(t.out.ra, 0.4) } : {}) }; o.tight = [...D.ways.keys()].some((h) => !h.off); o.bore = lensOn(t.out, sizesOn(t.out.bore)); o.lens = t.out; o.grooves = t.out.sizes; }
     table = D.table;
   }
-  const { ops: made, tools, notes, left } = plan(rows, s, { ...c, tools: cam().tools }, o), ops = kept ? windowed(made, rows, s) : made;
+  const { ops: made, tools, notes, left } = plan(rows, s, { ...c, tools: cam().tools }, o), mine = s.kind === "turn" && !s.on ? (c.threads || []).filter((q) => q.su === s.name && tools.some((t) => t.id === q.op.tool)) : [], ops = mine.reduce((L, q) => withThread(L, q.op), kept ? windowed(made, rows, s) : made);
   setCam((x) => ({ ...mapSetup(x, sid, (q) => ({ ...q, ops, left, found: FOUND })), tools }));
   selCam(sid);
   log(`${s.name}: ${ops.length} işlem oluşturuldu${s.ops.length ? `. Önceki ${s.ops.length} işlemin yerine geçti; Ctrl+Z geri alır` : ""}`, "result");
   ops.forEach((q, i) => log(`${i + 1}. ${opName(q)}: ${toolName(tools.find((t) => t.id === q.tool))}`));
+  if (mine.length) log(`Elle verilen diş korundu: ${mine.map((q) => q.op.std || `Ø${q.op.d}`).join(", ")}`, "result");
   notes.forEach((n) => log(n, "warn"));
   if (s.on) left.forEach((q) => log(q.t, "warn"));
   if (table) setState({ camTbm: { setup: sid, table, left: (d.pmi || []).filter(asks).length - new Set(table.map((q) => q.id)).size, done: ops.length } });
@@ -430,17 +435,31 @@ for (const [name, [k, p = {}]] of Object.entries(STARTS)) register(name, functio
     Object.assign(o, { d0, d1, depth: h });
   }
   if (k === "thread") {
-    const r = yield { kind: "text", msg: "Diş (örn. M20×1,5, G 3/8, NPT 1/2, Tr 20×4) veya çap <M20>" }, s0 = (r.s || "").trim() || "M20", th = threadOf(s0), d = th ? th.d : +s0.replace(",", ".");
+    // picked on the part: the thread stands on that section alone; nothing picked: from the end of the part to its first groove or shoulder
+    const on = yield* pick("Diş açılacak silindirik yüzü seçin, sonra Enter (seçmeden Enter: parçanın ucundan ilk kanala ya da omuza kadar)", ["face"], { multi: true }), round = (on || []).filter((q) => q.r);
+    if (on?.length && !round.length) return log("Diş için silindirik bir yüz seçin", "err");
+    const face = round[0] && findFace(getState().bodies, round[0].ref), hole = face?.f ? hollow(face.b, face.f) : false, fit = face?.f ? threadsFor(face.b, face.f).L[0]?.n : "", def = fit || "M20";
+    if (round.length) Object.assign(o, { refs: round.map((q) => q.ref), hand: 1 });
+    const r = yield { kind: "text", msg: `${round.length ? `Ø${+(2 * round[0].r).toFixed(3)} ${hole ? "delik" : "mil"} için diş` : "Diş"} (örn. M20×1,5, G 1/2, BSW 1/4, Tr 20×4) veya çap <${def}>` }, s0 = (r.s || "").trim() || def, th = threadOf(s0), d = th ? th.d : +s0.replace(",", ".");
     if (r.type === "cancel") return;
     if (!(d > 0)) return log(`"${s0}" anlaşılamadı`, "err");
-    const inside = yield* choose("Diş", [["D", "Dış diş", 0], ["I", "İç diş", 1]]), q = inside == null ? 0 : th ? th.P : yield* number("Hatve", 1.5);
+    const inside = face?.f ? (hole ? 1 : 0) : yield* choose("Diş", [["D", "Dış diş", 0], ["I", "İç diş", 1]]), q = inside == null ? 0 : th ? th.P : yield* number("Hatve", 1.5);
     if (!(q > 0)) return;
     Object.assign(o, { d, pitch: q, ...(inside ? { inside: 1 } : {}), ...(th ? threadOp(th, inside) : {}) });
+    const R = round[0]?.r, more = R && !inside ? +(d / 2 - R).toFixed(4) : 0;
+    if (more < -0.02) { // the section is thicker than the thread
+      if (!(yield* choose(`Seçilen bölüm Ø${+(2 * R).toFixed(3)}, ${th?.n || `Ø${+d.toFixed(3)}`} dış çapı Ø${+d.toFixed(3)}. Bölüm önce Ø${+d.toFixed(3)} ölçüsüne tornalansın mı?`, [["E", "Evet, önce tornala", 1], ["H", "Hayır, vazgeç", 0]]))) return log("Diş eklenmedi: bölümün çapı dişin dış çapından büyük", "warn");
+      o.sizes = [{ refs: o.refs, a: more }];
+    }
+    const len = yield* number("Diş boyu, yüzün takım tarafındaki ucundan (0: kanala ya da omuza kadar)", 0);
+    if (len == null) return;
+    if (len > 0) o.len = len;
+    if (hole && round[0]) o.pilot = +(2 * round[0].r).toFixed(3);
   }
   const { dia, ...rest } = o, crib = new Crib(cam().tools, ownTools()), near = dia && o.cycle === "tap" ? matching(dia, true)[0] : null, own = o.cycle === "tap" && (getState().camFound[s.id] || []).find((r) => r.th && r.refs?.some((q) => o.refs?.some((x) => x.f === q.f)))?.th, said = own || (near && { n: near.n, d: near.d, pitch: near.P, a: near.a, t: near.t });
   if (said) log(`Kılavuz: ${said.n}${own ? "" : " (delik çapından; başka bir diş istiyorsanız takımı değiştirin)"}`, "info");
   const t = said ? crib.tap(said) : k === "thread" && o.std ? crib.insert({ a: o.a, pitch: o.pitch }) : dia && k === "drill" && o.cycle !== "tap" ? (o.cycle === "drill" ? crib.drill(+dia.toFixed(3)) : crib.sized(o.cycle, +dia.toFixed(3))) : suits(k, crib, { ...o, dia: Number.isFinite(dia) ? dia : 0 }), q = newOp(k, t, rest);
-  setCam((c) => ({ ...mapSetup(c, s.id, (x) => ({ ...x, ops: k === "probe" && q.act !== "check" ? [q, ...x.ops] : [...x.ops, q] })), tools: crib.tools }));
+  setCam((c) => ({ ...mapSetup(c, s.id, (x) => ({ ...x, ops: k === "probe" && q.act !== "check" ? [q, ...x.ops] : k === "thread" && q.refs ? withThread(x.ops, q) : [...x.ops, q] })), tools: crib.tools }));
   selCam(s.id, q.id);
 }, { mode: "3d" });
 
@@ -520,7 +539,7 @@ register("CAMTBMLIST", async () => {
 register("CAMTBM", async () => {
   const s = setupHere();
   if (!s) return;
-  if (!(doc().pmi || []).some(asks)) return log("Modelde tolerans yok. Önce modele toleranslı ölçü verin", "err");
+  if (!(doc().pmi || []).some(asks)) return log("Modelde tolerans yok. Resimdeki değerleri DRAWINGSIZES ile girin", "err");
   try { await whole(async () => { if (await wholePlan(s.id, true)) { await relieve(s.id); setState({ dialog: "camtbm" }); } }); } catch (e) { log(`Plan oluşturulamadı: ${why(e)}`, "err"); }
 }, { alias: ["TOLERANSLIPLAN", "TBM"] });
 

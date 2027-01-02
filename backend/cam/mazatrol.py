@@ -244,6 +244,8 @@ def write(cam, setup, r, job, milled=False):
                    [[*tool(o, "DIS", part, deps=(val(o, "ap"), "♦", "♦"), f="")[:10], str(int(math.pi * d * float(o.get("s") or 0) / 1000)), "", "8"]])
         elif k == "tdrill":
             deep = z1 - float(o["bot"]) if o.get("bot") not in (None, "") else total
+            if o.get("cycle") == "ream":
+                notes.append(f"UNo. {S.no + 1}: rayba, matkap birimi olarak yazıldı; takımı raybayla bağlayın ve geri çıkışın hızını kumandada denetleyin")
             q = num(min(float(o.get("q") or 0) or deep, deep))
             S.unit("T.MKP", "", ["CAP"], [val(tools[o["tool"]], "d")], ["BNT-Z", "SNT-Z"], [["0.", num(deep)]], [tool(o, "T.MKP", "", deps=(q, q, q), pat="1")])
         elif k == "drill" and (res.get("cycle") or {}).get("pts"):

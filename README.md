@@ -150,8 +150,8 @@ Arayüz Türkçe, İngilizce ve Almancadır. Bütün modülleri anlatan resimli 
 | --- | --- | --- |
 | **2B** | DWG, DXF, PDF, SVG, PLT ve resimler | DWG, DXF, PDF, SVG, PLT, PNG |
 | **3B** | STEP, IGES, BREP, FreeCAD | STEP, IGES, BREP |
-| **Diğer CAD programları** | SolidWorks (parça, montaj, teknik resim), CATIA V5, NX, PTC Creo, Parasolid (X_T, X_B) | |
-| **Elde örneği olmayanlar** | Inventor, Solid Edge, Rhino, ACIS, SketchUp ve birkaçı daha: okuyucusu var, henüz denenmedi | |
+| **Diğer CAD programları** | SolidWorks (parça, montaj, teknik resim), CATIA V5, NX, PTC Creo, Inventor, Fusion, Rhino, SketchUp, Parasolid (X_T, X_B) | |
+| **Elde örneği olmayanlar** | Solid Edge, ACIS, Shapr3D ve birkaçı daha: okuyucusu var, henüz denenmedi | |
 | **Üçgen ağ** | STL, 3MF, OBJ, PLY, GLB ve diğerleri | STL, 3MF, OBJ, PLY, GLB, USD |
 
 Başka programların parçaları ölçülü katı olarak gelir, komut geçmişi gelmez; her dosya açılmayabilir. SolidWorks teknik resmi son kaydedilen görüntüsüyle açılır. Hangi dosyalarla denendiği [özellikler sayfasında](docs/OZELLIKLER.md#dosya-türleri) yazılıdır.

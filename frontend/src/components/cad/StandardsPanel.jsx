@@ -4,6 +4,7 @@ import { setState, useStore } from "@/cad/store";
 import { proposals, refuseStandards, showOn, takeStandards } from "@/cad/commandsStandards";
 import { MAIN, inputCls } from "./DraftDialogs";
 import { Icon } from "./Icon";
+import { SizesPanel } from "./SizesPanel";
 
 const Panel = () => {
   const L = useStore((s) => proposals(s)), busy = useStore((s) => s.building), [ticks, setTicks] = useState({}), [pick, setPick] = useState({}), [seen, setSeen] = useState(null), [more, setMore] = useState(false);
@@ -20,6 +21,7 @@ const Panel = () => {
         ? <select data-testid="std-choice" value={at(q)} onChange={(e) => { const v = +e.target.value; setPick((x) => ({ ...x, [q.id]: v })); setTicks((x) => ({ ...x, [q.id]: true })); }} className={`${inputCls} mt-1`}>{q.choices.map((c, i) => <option key={i} value={i}>{c.label}</option>)}</select>
         : <div className="mt-0.5 text-[#D1D7E0]" data-testid="std-label">{q.choices[0].label}</div>}
       <div className="mt-0.5 text-[10.5px] text-[#8C97A7]">{q.choices[at(q)].why}</div>
+      {q.pitch && <div className="mt-0.5 text-[10.5px] text-[#FFB300]" data-testid="std-pitch">Hatve ölçülerden kesin çıkmıyor; resimdekini listeden seçin.</div>}
     </div>
   );
   return (
@@ -33,7 +35,8 @@ const Panel = () => {
         {open && rest.map(row)}
       </div>
       {!!L.length && <button data-testid="std-take" disabled={!chosen.length} onClick={() => { takeStandards(chosen.map((q) => [q, at(q)])); setSeen(null); }} className={`${MAIN} mt-2 w-full`}>{`Seçilenleri ekle (${chosen.length})`}</button>}
+      <button data-testid="std-sizes" onClick={() => setState({ stdPanel: "sizes", pick3d: [] })} className="mt-1.5 text-left text-[#00E5FF] hover:underline">Toleransları ve dişi resimden gir</button>
     </div>
   );
 };
-export const StandardsPanel = () => (useStore((s) => s.stdPanel) ? <Panel /> : null);
+export const StandardsPanel = () => { const v = useStore((s) => s.stdPanel); return v === "sizes" ? <SizesPanel /> : v ? <Panel /> : null; };

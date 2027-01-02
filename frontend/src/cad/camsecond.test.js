@@ -88,12 +88,12 @@ test("the milling near the chuck goes to the second clamping", async () => {
   expect(said()).toMatch(/Aynaya yakın 2 yüzeyin/);
 });
 test("holes that only the other end is near to are drilled in the second clamping", async () => {
-  const H = (f, drill) => ({ k: "hole", off: true, d: 2.6, depth: 37, top: 0, bot: -37, through: true, x: 30, y: 0, refs: [ref(f)], fit: { drill, spot: null } }), far = { d: 2.6, l: 41, out: 190, hd: 11, hl: 150, ld: 54.6 }, near = { d: 2.6, l: 41, out: 44, hd: 28, hl: 40, ld: 16.9 };
+  const H = (f, drill) => ({ k: "hole", off: true, d: 3.2, depth: 46, top: 0, bot: -46, through: true, x: 30, y: 0, refs: [ref(f)], fit: { drill, spot: null } }), far = { d: 3.2, l: 51, out: 200, hd: 12, hl: 150, ld: 46.9 }, near = { d: 3.2, l: 51, out: 54, hd: 28, hl: 40, ld: 17 };
   post.mockImplementation(async (url, b) => {
     const open = (b.groups?.[0].setup.later || []).map((q) => ({ ref: q, area: 5 }));
     if (url.endsWith("/remain")) return { data: b.options === false ? { left: open } : { left: b.groups.length > 1 ? [] : open, same: [], hidden: 0, ways: b.groups.length > 1 || !open.length ? [] : [{ ...way, need: open.length, faces: open, holds: [{ ...PIE, cover: [] }] }] } };
     const back = !!b.setup.flip;
-    return { data: { features: [{ k: "front", l: 1 }, { k: "outside", d: 100, l: 230 }, back ? H("h/x", near) : { ...H("h/x", far), fit: { why: "derin", d: 2.6, h: 37, ld: 54.6 } }, H("k/x", back ? near : { ...far, ld: 15 })], sides: [], frame: { ...frame, n: [0, 0, back ? -1 : 1] } } };
+    return { data: { features: [{ k: "front", l: 1 }, { k: "outside", d: 90, l: 150 }, back ? H("h/x", near) : { ...H("h/x", far), fit: { why: "derin", d: 3.2, h: 46, ld: 46.9 } }, H("k/x", back ? near : { ...far, ld: 15 })], sides: [], frame: { ...frame, n: [0, 0, back ? -1 : 1] } } };
   });
   start();
   setState({ bodies: [{ id: "e", solid: true, faces: [{ f: "e/end" }, { f: "h/x" }, { f: "k/x" }] }] });

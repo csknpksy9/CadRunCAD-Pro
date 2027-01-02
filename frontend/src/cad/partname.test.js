@@ -14,7 +14,7 @@ Blob.prototype.text ||= function () { return new Promise((r) => { const f = new 
 
 const box = (id, more = {}) => ({ id, type: "box", name: id, params: { l: 10, w: 10, h: 10, ...more }, suppressed: false });
 const comp = (id, part) => ({ id, type: "component", name: id, params: { part, m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0] }, suppressed: false });
-const TOP = "GE070101000000_Hoisting", SUB = "GE070101060000_Trolley", PIN = "GE070101060200_SWIVEL";
+const TOP = "AB100_Ust montaj", SUB = "AB110_Alt montaj", PIN = "AB111_Parca";
 const base = () => ({ ...newDoc(), name: TOP, entities: [{ id: "e1", type: "line", layer: "0", p1: [0, 0], p2: [1, 1] }], features: [comp("c1", "S"), comp("c2", "X")], mats: { b1: "S235", x1: "S355" }, sheet: { title: "Vinç", number: "1", owner: "Firma" },
   parts: { S: { name: SUB, features: [comp("k1", "P"), comp("k2", "P")] }, P: { name: PIN, features: [box("b1")], looks: { b1: { color: "#ff0000" } } }, X: { name: "Başka", features: [box("x1")] } },
   layouts: [{ id: "L1", name: "Montaj", entities: [] }, { id: "L2", name: "Pim", part: "P", entities: [{ id: "v", type: "sym", kind: "view", view: "w", part: "P", n: [0, 0, 1], x: [1, 0, 0] }] }] });

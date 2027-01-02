@@ -869,6 +869,7 @@ class Mender:
             return self.made[e["id"]]
         found = self.edges.find(self.model.at(e["ends"]["start"]), self.model.at(e["ends"]["end"])) if e.get("ends") else []
         sides = [s for s in (self.surface(f) for f in dict.fromkeys(self.uses.get(e["id"], []))) if s]
+        found = [x for x in found if x.Length() > 1e-6]
         if found:  # a long edge can be cut elsewhere in the STEP file; then it is not this one
             ends = [self.model.at(e["ends"][k]) for k in ("start", "end")]
             found = [x for x in found if max(min(np.linalg.norm(_arr(x.positionAt(t).toPnt()) - q) for q in ends) for t in (0, 1)) < LOOSE]
