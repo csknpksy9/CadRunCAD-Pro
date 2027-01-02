@@ -670,6 +670,7 @@ function liftersOf({
   ];
   const flat = legs.map((q) => ({ x: (q.st - 0.5) * step, s: q.s, y: q.face - q.s * (q.r + 1) }));
   const inPlate = ([x, y], q) =>
+    x + q <= xr &&
     y + q <= edge[0] - 1 &&
     y - q >= -edge[1] + 1 &&
     lanes.every((l) => x + q < l.x - 2 || (y - q >= l.die[0] + 2.5 && y + q <= l.die[1] - 2.5)) &&
@@ -883,7 +884,7 @@ export const PROGDIES = {
       });
       const lifters = liftersOf({
         ...{ rise, step, edge, lanes, legs, H, N2, last, at, gn, late, Nc, pilots, stop, block, pad, xl0 },
-        xr: mx + pad.X,
+        xr: Nc * step + boxOfPts(points(last.loop))[0], // behind the last cut lies no strip
       });
       need(shut - t1 - 6 > T + rise + high, "Kollar bu kalıp tipi için çok uzun");
       // the block behind each bending punch takes its side thrust; it meets the punch above the slim nose
@@ -997,7 +998,7 @@ export const PROGDIES = {
             [q.x1, y[1]],
             [q.x0, y[1]],
           ],
-          q.dn ? "s" : "g",
+          q.dn ? "s" : "u",
         ];
       });
       const gone = legs.map((f) => {
@@ -1052,7 +1053,7 @@ export const PROGDIES = {
             ...(legs.some((q) => q.dn) ? [["s", "Bu vuruşta aşağı bükülen kol"]] : []),
             ...(rise
               ? [
-                  ["g", "Bu vuruşta yukarı bükülen kol"],
+                  ["u", "Bu vuruşta yukarı bükülen kol"],
                   ["d", "Bandı kaldıran pim"],
                 ]
               : []),

@@ -73,7 +73,7 @@ export const BendPicture = ({ s }) => {
   );
 };
 // Any section that the calculation has drawn itself: { title, label, polys: [[corners, what]], key: [[what, text]] }
-const PAINT = { a: ["#2B3444", "#5E6877"], s: ["#4A4034", "#A08050"], p: ["#1F3A4C", "#3E6F8E"], w: ["#ffb300", "#ffb300"], e: ["#2F4338", "#5B7F6B"], g: ["none", "#8C97A7"], n: ["#0F1217", "#5E6877"], m: ["#4B2E45", "#B07AA1"] };
+const PAINT = { a: ["#2B3444", "#5E6877"], s: ["#4A4034", "#A08050"], p: ["#1F3A4C", "#3E6F8E"], w: ["#ffb300", "#ffb300"], e: ["#2F4338", "#5B7F6B"], g: ["none", "#8C97A7"], n: ["#0F1217", "#5E6877"], m: ["#4B2E45", "#B07AA1"], u: ["#3A2F55", "#A78BDA"], d: ["#C9D1D9", "#C9D1D9"] };
 export const FigurePicture = ({ s }) => {
   const b = boxOfPts(s.polys.flatMap(([P]) => P)), w = b[2] - b[0], h = b[3] - b[1], m = Math.max(w, h) * 0.03;
   return (
