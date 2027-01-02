@@ -163,7 +163,7 @@ function webOf(loop, y0, y1, step) {
   return { loop: chain(...R, ...L, R[0]), L: long(R) + long(L) };
 }
 // Places for n round things of the radius r: inside the plate, clear of everything else, as far from one another as they go
-function places(n, r, inPlate, avoid, circles, box) {
+export function places(n, r, inPlate, avoid, circles, box) {
   const C = [];
   for (let x = box[0]; x <= box[2]; x += 2)
     for (let y = box[1]; y <= box[3]; y += 2) {

@@ -10,6 +10,7 @@ Numara üç haneden oluşur, örneğin 0.17.4:
 
 | Sürüm | Tarih (2026) | Getirdiği |
 | --- | --- | --- |
+| 0.97 | 2 Ocak 2027 | Adımlı kalıplarda çok bükümlü parçalar (şapka, Z, basamak): uçtan tabana doğru, aşağı ve yukarı, her kademe ayrı istasyonda. Yeni Çekmeli Adımlı Kalıp: silindirik kap şeritte köprülerle bağlı kalarak kademe kademe çekilir, delinir ve ayrılır; vuruşta bir ya da iki kap |
 | 0.93 | 2 Ocak 2027 | İşlem Planı: derin delik, matkabın en kısa kaldığı uçtan tek seferde delinir; oradan da çapının sekiz katını geçiyorsa işlem uyarıyla kalır. Plan bitince işlenmeden kalan her yer nedeniyle panele yazılır. Duvar finişi yalnız duvarın durduğu yükseklikte gezer ve kabanın boşalttığı yere hızlı iner; derin parçalarda süre belirgin kısalır |
 | 0.92 | 2 Ocak 2027 | Fusion dosyaları (F3D) açılır; SketchUp ve Fusion'da gizlenmiş gruplar getirilmez; Creo, Inventor ve Parasolid'den daha çok parça eksiksiz kapalı katı olarak gelir; içinde montaj olan Parasolid dosyası montaj olarak açılır ve büyük kalıplar çok daha kısa sürede gelir |
 | 0.91 | 2 Ocak 2027 | Dosyadan diş ve tolerans: dış diş parçanın dış çapından ve yanındaki çıkış kanalından (DIN 76) tanınır, kanal dibi diş sayılmaz, hatve kesin değilse adaylar sorulur. Omuz dibi kanalı (DIN 509) adıyla bulunur. Dosyada tolerans yoksa program bunu söyler; resimdeki tolerans ve dişler "Resimdeki Ölçüler" penceresinden tek tek yazılır |

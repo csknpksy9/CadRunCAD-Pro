@@ -21,9 +21,21 @@ def reach(face, o, d):
     return min(R) if f.innerWires() else 0, max(R)
 
 
+def bores(L, o, d, ro):
+    """The round holes along the axis: [{d, x, y from the axis, rim: whether it goes through the flange}]; of a stepped one the smallest."""
+    u = (cq.Vector(0, 0, 1) if abs(d.z) < 0.9 else cq.Vector(1, 0, 0)).cross(d).normalized()
+    v = d.cross(u)
+    out = {}
+    for c in L:
+        q = cq.Vector(c.Axis().Location()) - o
+        x, y = round(q.dot(u), 3) + 0.0, round(q.dot(v), 3) + 0.0
+        out[x, y] = min(out.get((x, y), 1e9), 2 * c.Radius())
+    return [{"d": round(w, 4), "x": x, "y": y, "rim": (x * x + y * y) ** 0.5 > ro} for (x, y), w in sorted(out.items())]
+
+
 def read(st, p):
     """The sizes of a cup: {d: inside diameter, h: inside depth, from the bottom to the rim or to the open side of the flange, S: thickness, r: radius inside the bottom,
-    dfl: diameter of the flange or 0, rf: radius between wall and flange or 0, holes}"""
+    dfl: diameter of the flange or 0, rf: radius between wall and flange or 0, holes, bores: see above}"""
     solids = [k for k, b in st.bodies.items() if b.cq().Solids()]
     bid = p.get("body") or (solids[0] if len(solids) == 1 else None)
     if bid not in st.bodies:
@@ -42,7 +54,7 @@ def read(st, p):
     other = min(near, key=lambda r: abs(r - main))
     ri, ro = sorted((main, other))
     t = ro - ri
-    flats, beads, holes = [], [], 0
+    flats, beads, holes, found = [], [], 0, []
     for f, a in F:
         kind = a.GetType()
         if kind == GeomAbs_Plane:
@@ -60,8 +72,10 @@ def read(st, p):
             if same_axis(c.Axis(), o, d):
                 if min(abs(c.Radius() - r) for r in (ri, ro)) > 1e-3 and c.Radius() < ri:
                     holes += 1
+                    found.append(c)
             elif cq.Vector(c.Axis().Direction().X(), c.Axis().Direction().Y(), c.Axis().Direction().Z()).cross(d).Length < 1e-6:
                 holes += 1
+                found.append(c)
             else:
                 raise ValueError("Kabın yan duvarında delik ya da çıkıntı var; bunlar çekmeden sonra yapılır, önce kapatın")
         else:
@@ -82,4 +96,4 @@ def read(st, p):
         raise ValueError("Kabın ağzı ya da flanşı düz değil")
     r = next((m for c, m in beads if abs(c + m - ri) < 1e-3), 0)
     rf = next((m for c, m in beads if abs(c - m - ro) < 1e-3), 0) if flanged else 0
-    return {"d": round(2 * ri, 4), "h": round(max(depth), 4), "S": round(t, 4), "r": round(r, 4), "dfl": round(dfl, 4) if flanged else 0, "rf": round(rf, 4), "holes": holes}
+    return {"d": round(2 * ri, 4), "h": round(max(depth), 4), "S": round(t, 4), "r": round(r, 4), "dfl": round(dfl, 4) if flanged else 0, "rf": round(rf, 4), "holes": holes, "bores": bores(found, o, d, ro)}

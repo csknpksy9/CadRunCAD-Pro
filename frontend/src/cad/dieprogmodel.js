@@ -32,7 +32,7 @@ const f3 = (v) => String(+v.toFixed(3)).replace(".", ",");
 const neat = (v) => +v.toFixed(4);
 const xy = (L) => L.map((p) => [p.x, p.y]);
 const spot = (p) => ({ x: neat(p[0]), y: neat(p[1]) });
-const wider = (L, by) => L.map((loop) => cornered(loop, by + 0.05)); // roundings smaller than that would vanish
+export const wider = (L, by) => L.map((loop) => cornered(loop, by + 0.05)); // roundings smaller than that would vanish
 const SMALL = { 5: [8.5, 5], 6: [10, 6], 8: [13, 8] };
 
 // The blocks behind the bending punches, which take their side thrust
@@ -318,6 +318,34 @@ function addStrip({ o, q, S, step, es, gn, Nb, Nc, dx, dy, X, at, z, last }) {
   );
 }
 
+// The screw that carries a sprung plate: [shoulder, thread, head, height of the head], sL: how long its shoulder is
+export const shoulderScrew = ([sd, st, sh, sk], sL) => ({
+  key: "shoulder",
+  name: `Dayamalı cıvata Ø${sd}×${f3(sL)}, M${st}`,
+  mat: STEEL,
+  text: "Çelik 12.9",
+  std: "ISO 7379",
+  build: (m) => {
+    const b = m.add("body", "extrude", "Dayama boyu", {
+      sketch: m.sketch("sk", "Gövde taslağı", YZ, [circle("c", [0, 0], sd / 2)]),
+      op: "new",
+      h: sL,
+    });
+    m.add("head", "extrude", "Cıvata başı", {
+      sketch: m.sketch("hsk", "Baş taslağı", YZ, [circle("c", [0, 0], sh / 2)]),
+      op: "add",
+      h: sk,
+      flip: 1,
+      target: b,
+    });
+    m.add("thread", "extrude", "Diş", {
+      sketch: m.sketch("tsk", "Diş taslağı", { std: "YZ", d: sL }, [circle("c", [0, 0], st / 2)]),
+      op: "add",
+      h: PITCH[st],
+      target: b,
+    });
+  },
+});
 // The stripper, which is also the pad of the bend, with its springs and shoulder screws
 function addStripper({
   q,
@@ -402,36 +430,7 @@ function addStripper({
     ...xy(spots).map(([x, y]) => upwards([x, y, z.strip + ts])),
   );
   const sL = neat(z.top + lift + T - z.strip - ts);
-  q.add(
-    {
-      key: "shoulder",
-      name: `Dayamalı cıvata Ø${sd}×${f3(sL)}, M${st}`,
-      mat: STEEL,
-      text: "Çelik 12.9",
-      std: "ISO 7379",
-      build: (m) => {
-        const b = m.add("body", "extrude", "Dayama boyu", {
-          sketch: m.sketch("sk", "Gövde taslağı", YZ, [circle("c", [0, 0], sd / 2)]),
-          op: "new",
-          h: sL,
-        });
-        m.add("head", "extrude", "Cıvata başı", {
-          sketch: m.sketch("hsk", "Baş taslağı", YZ, [circle("c", [0, 0], sh / 2)]),
-          op: "add",
-          h: sk,
-          flip: 1,
-          target: b,
-        });
-        m.add("thread", "extrude", "Diş", {
-          sketch: m.sketch("tsk", "Diş taslağı", { std: "YZ", d: sL }, [circle("c", [0, 0], st / 2)]),
-          op: "add",
-          h: PITCH[st],
-          target: b,
-        });
-      },
-    },
-    ...xy(spots).map(([x, y]) => downwards([x, y, z.strip + ts + sL])),
-  );
+  q.add(shoulderScrew(pad.screw, sL), ...xy(spots).map(([x, y]) => downwards([x, y, z.strip + ts + sL])));
   return { sd, sh, pocket };
 }
 
