@@ -9307,7 +9307,7 @@
   "{0} işlemde parça hâlâ fazla esniyor, en çok {1} ({2}). Parçayı punta ya da sabit yatakla destekleyin, daha uzun tutun veya bu yeri başka bağlamada işleyin": "the part still bends too far in {0} operations, at most {1} ({2}). Support it with a tailstock or a steady rest, hold it over a longer length, or machine this place in another clamping",
   "{0} işlemde takım bağlamaya çarpıyor. Bağlama Şekli ile yüksekliği azaltın ya da başka bağlama seçin": "In {0} operations the tool hits the work holding. Lower it with Holding Method or choose another one",
   "{0} işlemde takımın bağlamaya çarpması denetlenmez (5 eksen, döner eksen, tornada canlı takım); simülasyonda gözle bakın": "In {0} operations it is not checked whether the tool hits the work holding (5 axis, rotary axis, driven tools on a lathe); watch the simulation",
-  "{0} işleminde {1} parçaya {2} değiyor ve bunu önleyecek boyda bir takım çapına göre fazla ince kalıyor. Bu yeri başka yönden ya da ikinci bağlamada işleyin": "in {0} the {1} touches the part by {2}, and a tool long enough to avoid this would be too thin for its length. Machine this place from another direction or in the second clamping",
+  "{0} işleminde {1} parçaya {2} değiyor ve bunu önleyecek boyda bir takım çapına göre fazla ince kalıyor. İşlem kapatıldı; bu yeri başka yönden ya da ikinci bağlamada işleyin": "in {0} its {1} touches the part by {2}, and a tool long enough to avoid that would be too slender. The operation was switched off; machine this place from another direction or in the second clamping",
   "{0} kN (kilit takozlarından)": "{0} kN (from the locking wedges)",
   "{0} kN ({1} adet)": "{0} kN ({1} pcs)",
   "{0} kN / {1} m/dk": "{0} kN / {1} m/min",

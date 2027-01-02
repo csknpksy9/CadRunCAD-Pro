@@ -393,7 +393,10 @@ export function plan(rows, setup, cam, o = {}) {
   if (o.noY && holes.some((h) => h.bore || threadOf(h, feats))) notes.push("Bu yöndeki silindirik havşalar ve dişler Y ekseni ister; seçili tezgahta Y olmadığı için plana eklenmedi");
   else {
     const flat = (h) => h.bore.depth - (level({ refs: h.bore.floors || [] }).shift || 0), name = (h) => `Silindirik havşa Ø${mm(h.bore.d)}`, sunk = holes.filter((h) => h.bore), small = (h) => h.bore.d < 6 && (h.bore.d - h.d <= 0.5 || flat(h) <= 5 * h.bore.d);
-    round(sunk.filter((h) => !small(h)).map((h) => ({ refs: h.bore.refs, d: h.bore.d, dep: flat(h), note: level({ refs: h.bore.floors || [] }).note, full: 1, name: name(h) })));
+    // deep inside of the part the end mill that winds its way down would be a needle: a counterbore of full size goes straight down behind the drill
+    const sunkBy = (h) => { const f = h.fit?.drill, w = Math.max(f?.ds || 0, h.d, h.fit?.spot?.d || 0); return !small(h) && f && w >= h.bore.d - 1e-6 && f.out > SPECIAL * 0.7 * h.bore.d ? { d: R2(h.bore.d, 2), l: Math.ceil(Math.max(flat(h) + 2, h.bore.d)), out: Math.ceil(f.out), hd: f.hd, hl: f.hl } : null; };
+    for (const [, L] of groupBy(sunk.filter(sunkBy), (h) => `${R2(h.bore.d, 2)}|${R2(flat(h), 2)}`)) add("drill", crib.add({ k: "cbore", z: 3, mat: "carb", made: 1, auto: 1, ...allOf(L.map(sunkBy)) }), { cycle: "drill", refs: L.flatMap((q) => q.bore.refs), depth: R2(flat(L[0]), 3), note: level({ refs: L[0].bore.floors || [] }).note, name: name(L[0]) });
+    round(sunk.filter((h) => !small(h) && !sunkBy(h)).map((h) => ({ refs: h.bore.refs, d: h.bore.d, dep: flat(h), note: level({ refs: h.bore.floors || [] }).note, full: 1, name: name(h) })));
     // small ones are not milled round with a needle: a cutter of their own size goes straight down, or a drill where the hole below is hardly smaller
     for (const [, L] of groupBy(sunk.filter(small), (h) => `${R2(h.bore.d, 2)}|${R2(flat(h), 2)}|${h.bore.d - h.d <= 0.5 ? R2(h.d, 2) : ""}`)) {
       const h = L[0], d = R2(h.bore.d, 2), dep = flat(h), near = h.bore.d - h.d <= 0.5, tip = near ? h.d / 2 / Math.tan((59 * Math.PI) / 180) : 0;
