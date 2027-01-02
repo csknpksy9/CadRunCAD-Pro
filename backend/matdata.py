@@ -200,29 +200,53 @@ def solidworks(data):
 CARD = re.compile(rb"(?=\xe6(.{8}).{66,82}?\xe6(.{8}).{50,66}?\xe6(.{8}))", re.S)
 
 
-def catia(data):
-    """The material of a CATPart that carries exactly one"""
+def catia(data, known=()):
+    """The material of a CATPart that carries exactly one. `known`: the materials cadmpeg finds in it [{ name, density in kg/mm³ }];
+    some files keep the name apart from the card"""
     names = [m for m in re.finditer(rb"\x15SAMIsotropicMaterial", data)]
+    if not names and len(known) == 1 and known[0].get("name") and 1e-8 < (known[0].get("density") or 0) < 2.5e-5:  # one without a card
+        return {"name": known[0]["name"], "rho": float(f"{known[0]['density'] * 1e6:.6g}")}
     if len(names) != 1:
         return None
     words, i = [], names[0].end()
     while len(words) < 3 and i < len(data) and data[i]:
         words.append(data[i + 1:i + data[i] if data[i] > 0 else i].decode("utf-8", "replace"))
         i += data[i]
-    if not words or not re.fullmatch(r".+\.\d+", words[0]):
+    if words and re.fullmatch(r".+\.\d+", words[0]):
+        out = {"name": words[0].rsplit(".", 1)[0]}
+        if len(words) > 1 and " " in words[1]:
+            out["about"] = words[1]
+    elif len(known) == 1 and known[0].get("name"):
+        out = {"name": known[0]["name"]}
+        if 1e-8 < (known[0].get("density") or 0) < 2.5e-5:
+            out["rho"] = float(f"{known[0]['density'] * 1e6:.6g}")
+    else:
         return None
-    out = {"name": words[0].rsplit(".", 1)[0]}
-    if len(words) > 1 and " " in words[1]:
-        out["about"] = words[1]
     found = set()
     start = max(0, names[0].start() - 20000)
     for m in CARD.finditer(data, start, names[0].start()):
         E, nu, rho = (struct.unpack("<d", x)[0] for x in m.groups())
         if 1e5 < E < 2e12 and 0 < nu < 0.5 and 10 < rho < 25000:
             found.add((float(f"{E / 1e6:.6g}"), float(f"{nu:.6g}"), float(f"{rho / 1000:.6g}")))
-    if len(found) == 1:
+    if len(found) == 1 and abs(next(iter(found))[2] - out.get("rho", next(iter(found))[2])) < 1e-3:
         out["E"], out["nu"], out["rho"] = found.pop()
     return out
+
+
+NX_NAME = re.compile(rb"\x03(.)\x00\x00\x00([^\x00]{1,80})\x00.{4,60}?physicalmateriallibrary\.xml\x00", re.S)
+NX_CARD = re.compile(rb"(?=(.{8})\xff{4}(.{8})..\x00\x00(.{8})..\x00\x00)", re.S)
+
+
+def nx(data):
+    """The material that an old NX file carries out of its library, exactly one: a part has it, or the finite element model made of it
+    (.fem). Its Poisson's ratio, modulus (kPa) and density (kg/mm³) stand behind one another"""
+    names = {m.group(2).decode("utf-8", "replace") for m in NX_NAME.finditer(data) if m.group(1)[0] == len(m.group(2)) + 1}
+    found = set()
+    for m in NX_CARD.finditer(data) if len(names) == 1 else ():
+        nu, E, rho = (struct.unpack("<d", x)[0] for x in m.groups())
+        if 0 < nu < 0.5 and 1e5 < E < 1e9 and 1e-7 < rho < 2.5e-5:
+            found.add((float(f"{E / 1e3:.6g}"), float(f"{nu:.6g}"), float(f"{rho * 1e6:.6g}")))
+    return dict(zip(("name", "E", "nu", "rho"), (names.pop(), *found.pop()))) if len(found) == 1 else None
 
 
 # ---------- any file: fields with a telling name ----------

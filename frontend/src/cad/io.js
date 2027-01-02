@@ -9,10 +9,11 @@ import { payload } from "./solid";
 import { inWords } from "./madeby";
 import { sceneExtras, stepExtras } from "./stepfile";
 import { uid } from "./geom";
-import { IMPORT_ACCEPT, plainName, extOf, isNative, isPicture, kindOf, mayHoldParts, refusal } from "./formats";
+import { IMPORT_ACCEPT, plainName, extOf, isCompanion, isNative, isPicture, kindOf, mayHoldParts, refusal } from "./formats";
 import { loadMesh } from "./meshfiles";
 import { countOf, merged } from "./partinfo";
 import { withFileMaterials } from "./matfile";
+import { missingParts } from "./guessparts";
 import { getState, setState, log, setFeatures, resetDoc, newDoc, commit, runtime, newTab, saved, untouched } from "./store";
 
 import { NEW_NAME } from "./partname";
@@ -336,9 +337,14 @@ export async function readSheets(files) {
 // A file of solids: { parts, components, notes }, and `one` where it holds a single part that stands in its own place
 export async function readSolid(file, beside = []) {
   const fd = new FormData(); fd.append("file", file); beside.forEach((f) => fd.append("beside", f));
-  const got = (await axios.post(`${API}/cad/assembly`, fd)).data, [c, more] = got.components, F = got.parts[c.params.part].features;
+  const got = (await axios.post(`${API}/cad/assembly`, fd)).data, [c, more] = got.components;
+  if (!c) { // no part came along: only where standard ones can be drawn from their names is there something to open
+    if (!missingParts(got).some((q) => q.got)) throw new Error(`Dosya okunamadı: ${got.notes.join(". ")}`);
+    return { ...got, one: null };
+  }
+  const F = got.parts[c.params.part].features;
   const home = c.params.m.every((v, i) => Math.abs(v - (i % 5 ? 0 : 1)) < 1e-12);
-  return { ...got, one: !more && home && F.length === 1 && F[0].type === "imported" ? F[0].params : null, own: got.parts[c.params.part] };
+  return { ...got, one: !more && !got.gaps && home && F.length === 1 && F[0].type === "imported" ? F[0].params : null, own: got.parts[c.params.part] };
 }
 
 // Sizes, tolerances and face colours of a file that came in as one body go with it
@@ -365,11 +371,11 @@ export async function importFile(file, open = false, beside = []) {
   try {
     if (kind === "brep") {
       log(`${file.name} okunuyor...`);
-      const parts = isNative(file.name) ? beside.filter((f) => isNative(f.name)) : [];
+      const parts = isNative(file.name) ? beside.filter((f) => isNative(f.name) || isCompanion(f.name)) : [];
       const got = await readSolid(file, parts);
       if (open) { ownTab(); if (untouched()) setState((s) => ({ doc: { ...s.doc, name: got.name || base, startAs: undefined }, dirty: false })); }
       if (got.one) { runtime.askStandards = true; addFeature("imported", got.one, got.name || base); bringOwn(got.own); }
-      else { const { addAssembly } = await import("./commandsAsm"); addAssembly(got, got.name || base); }
+      else { const { addAssembly } = await import("./commandsAsm"); addAssembly(got, got.name || base); (await import("./commandsGuess")).offerMissing(); }
       if (got.notes.length) log(got.notes.join(", "), "warn");
       fit3d();
       return got.used;
@@ -442,7 +448,7 @@ export async function dropped(data) {
       for (const e of some) {
         if (e.name.startsWith(".")) continue;
         if (e.isDirectory) await walk(e);
-        else if (["brep", "mesh", "drawing", "slddrw", "own", "image"].includes(kindOf(e.name)) && !/\.json$/i.test(e.name)) out.push(await file(e));
+        else if (["brep", "mesh", "drawing", "slddrw", "own", "image"].includes(kindOf(e.name) || (isCompanion(e.name) && "brep")) && !/\.json$/i.test(e.name)) out.push(await file(e));
       }
     }
   };
@@ -458,9 +464,12 @@ export async function openFiles(files, open) {
     const inside = await unpack([z]).catch(() => []);
     if (inside.some((f) => kindOf(f.name) === "brep")) {
       inside.forEach((f) => packed.add(f));
-      files = [...files.filter((f) => f !== z), ...inside.filter((f) => kindOf(f.name))];
+      files = [...files.filter((f) => f !== z), ...inside.filter((f) => kindOf(f.name) || isCompanion(f.name))];
     }
   }
+  // what NX calculated about a part says which material it has
+  const models = files.some((f) => extOf(f.name) === "prt") ? files.filter((f) => isCompanion(f.name)) : [];
+  files = files.filter((f) => !models.includes(f));
   const pics = files.filter((f) => isPicture(f.name));
   let rest = files.filter((f) => !isPicture(f.name));
   if (!rest.length) { if (files.length > 1) log("Resimler tek tek eklenir; ilki yerleştiriliyor", "warn"); return importFile(files[0], false); }
@@ -484,7 +493,7 @@ export async function openFiles(files, open) {
   let lost = false;
   for (const main of mains) {
     if (taken.has(main.name)) continue; // it stands inside one that is open by now
-    const used = await read(main, native.filter((f) => f !== main && !done.includes(f)));
+    const used = await read(main, [...native.filter((f) => f !== main && !done.includes(f)), ...models]);
     done.push(main);
     if (used) used.forEach((n) => taken.add(n));
     else lost = lost || extOf(main.name) !== "prt";
@@ -501,7 +510,7 @@ export async function openFiles(files, open) {
     // what else the assemblies did not take in is opened on its own, but not the loose parts of one that could not be read
     rest = rest.filter((f) => !idle.includes(f) && !taken.has(f.name) && !(lost && isNative(f.name)));
   }
-  for (const f of rest) await read(f, pics);
+  for (const f of rest) await read(f, [...pics, ...models]);
   if (many && fails.length) setState({ opening: { name: "", error: fails.join("\n") } });
 }
 

@@ -1,5 +1,5 @@
 // The CAM side of the right panel: machine, setups with their operations, and the values of what is chosen.
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { turnText } from "@/cad/camleft";
 import { useStore, getState, setState } from "@/cad/store";
 import { run } from "@/cad/engine";
@@ -13,6 +13,7 @@ import { limitOf, mm } from "@/cad/flex";
 import { bendAgain, checkOf, forceOf } from "@/cad/commandsFix";
 import { FINE, added, byHand, byPass, stepped, total } from "@/cad/passes";
 import { uid } from "@/cad/geom";
+import { TOUCH } from "@/cad/touch";
 import { OP_COLORS } from "./camScene";
 import { Icon } from "./Icon";
 import { ThreadPick } from "./ThreadPick";
@@ -21,21 +22,34 @@ import { NumIn, Row, inCls } from "./PanelBits";
 
 const Head = ({ children }) => <div className="border-b border-[#2B3240] bg-[#151820] px-3 py-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[#6B7585]">{children}</div>;
 const toNum = (v) => { const t = String(v).trim().replace(",", "."); return t === "" ? undefined : Number.isFinite(+t) ? +t : null; };
-// A number that may be left to the program: empty shows what will be used
-const Num = ({ id, value, auto, none, def, onChange }) => (
-  <input data-testid={id} key={`${value}|${auto}`} defaultValue={value ?? (def !== undefined && auto === undefined && none === undefined ? def : "")} placeholder={auto !== undefined ? `${String(auto).replace(".", ",")} (otomatik)` : none}
-    onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} onBlur={(e) => { const v = toNum(e.target.value); if (v === null) { e.target.value = value ?? ""; return; } if (v !== value && !(v === def && value === undefined)) onChange(v); }}
-    className="h-[22px] w-full rounded border border-[#2F3746] bg-[#0F1217] px-1.5 font-mono text-[11px] text-[#E6EDF3] outline-none placeholder:text-[#5E8FC4] focus:border-[#00E5FF]" />
-);
+// A number that may be left to the program: empty shows what will be used. What is being typed stays as it is while the paths or the
+// bending are worked out again; Enter or leaving the box takes it over, Esc drops it
+const Num = ({ id, value, auto, none, def, onChange, box }) => {
+  const [text, setText] = useState(null), had = value ?? (def !== undefined && auto === undefined && none === undefined ? def : ""), from = String(value ?? auto ?? had).replace(".", ","), off = useRef(false), own = useRef(null), el = box || own, fresh = useRef(false), pick = useRef(false);
+  useLayoutEffect(() => { if (pick.current && text !== null) { pick.current = false; el.current?.select(); } }); // all of it is marked, so that the first digit replaces it
+  useEffect(() => { if (text !== null) { pick.current = true; setText(from); } }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
+  const done = () => {
+    const v = off.current || text === null || text === from ? value : toNum(text);
+    off.current = false; setText(null);
+    if (v !== null && v !== value && !(v === def && value === undefined)) onChange(v);
+  };
+  return (
+    <input ref={el} data-testid={id} type="text" inputMode="decimal" autoComplete="off" value={text ?? String(had).replace(".", ",")} placeholder={auto !== undefined ? `${String(auto).replace(".", ",")} (otomatik)` : none}
+      onFocus={() => { fresh.current = pick.current = true; setText(from); }} onMouseUp={(e) => { if (fresh.current) e.preventDefault(); fresh.current = false; }} onChange={(e) => setText(e.target.value)} onBlur={done}
+      onKeyDown={(e) => { if (e.key === "Escape") off.current = true; if (e.key === "Enter" || e.key === "Escape") { e.stopPropagation(); e.currentTarget.blur(); } }}
+      className="h-[22px] w-full min-w-[3rem] rounded border border-[#2F3746] bg-[#0F1217] px-1.5 font-mono text-[11px] text-[#E6EDF3] outline-none placeholder:text-[#5E8FC4] focus:border-[#00E5FF]" />
+  );
+};
 // The same with a button on each side and the arrow keys: a hundredth of a millimetre more or less, ten of them with Shift
 const btnCls = "flex h-[22px] w-6 shrink-0 items-center justify-center rounded border border-[#2F3746] text-[13px] leading-none text-[#C5CDD9] hover:border-[#00E5FF]";
+const stay = (e) => e.preventDefault(); // the box keeps what is being typed: leaving it here would move the panel under the button
 const Hundredths = ({ id, value, auto, none, def, onChange }) => {
-  const go = (n) => onChange(stepped(value ?? auto ?? def ?? 0, n));
+  const box = useRef(null), go = (n) => { onChange(stepped(toNum(box.current?.value ?? "") ?? value ?? auto ?? def ?? 0, n)); if (!TOUCH) box.current?.focus(); }; // a number typed next belongs in the box, not in the command line
   return (
     <div className="flex items-center gap-1" onKeyDown={(e) => { const n = { ArrowUp: 1, ArrowDown: -1 }[e.key]; if (n) { e.preventDefault(); const t = toNum(e.target.value ?? ""); onChange(stepped(t ?? value ?? auto ?? def ?? 0, n * (e.shiftKey ? 10 : 1))); } }}>
-      <button type="button" data-testid={`${id}-less`} title="0,01 mm azalt" className={btnCls} onClick={() => go(-1)}>−</button>
-      <Num id={id} value={value} auto={auto} none={none} def={def} onChange={onChange} />
-      <button type="button" data-testid={`${id}-more`} title="0,01 mm artır" className={btnCls} onClick={() => go(1)}>+</button>
+      <button type="button" data-testid={`${id}-less`} title="0,01 mm azalt" className={btnCls} onMouseDown={stay} onClick={() => go(-1)}>−</button>
+      <Num id={id} box={box} value={value} auto={auto} none={none} def={def} onChange={onChange} />
+      <button type="button" data-testid={`${id}-more`} title="0,01 mm artır" className={btnCls} onMouseDown={stay} onClick={() => go(1)}>+</button>
     </div>
   );
 };
@@ -105,6 +119,7 @@ const OpProps = ({ cam, setup, op, res }) => {
         {auto.fz !== undefined && <Row k="Dalma mm/dk"><Num id="cam-op-fz" value={op.fz} auto={auto.fz} onChange={(v) => set({ fz: v })} /></Row>}
       </>}
       <Row k="Soğutma"><Sel id="cam-op-cool" value={op.cool || "flood"} options={[["flood", "Sıvı (M8)"], ["mist", "Buğu (M7)"], ["off", "Yok"]]} onChange={(v) => set({ cool: v })} /></Row>
+      {op.say && <p className="px-3 py-1 text-[11px] text-[#FFD27A]" data-testid="cam-op-say">{op.say}</p>}
       {op.note && <p className="px-3 py-1 text-[11px] text-[#9CCBFF]" data-testid="cam-op-note">Tolerans: {op.note}</p>}
       {res?.error && <p className="mx-3 my-1 rounded bg-[#3A1518] px-2 py-1 text-[11px] text-[#FFB4B4]" data-testid="cam-op-error">{res.error}</p>}
       {res?.clash && <p className="mx-3 my-1 rounded bg-[#3A1518] px-2 py-1 text-[11px] text-[#FFB4B4]" data-testid="cam-op-clash">{clashText(res.clash)}</p>}
@@ -130,7 +145,7 @@ const HoldRows = ({ s, res }) => {
     {s.from && <Row k="Önceki bağlama"><span className="text-[11px] text-[#9CCBFF]" data-testid="cam-setup-from">{camOf(getState().doc).setups.find((x) => x.id === s.from)?.name || "silindi"}</span></Row>}
     <Row k="Bağlama şekli"><div className="flex items-center justify-between gap-1 text-[11px]"><span className="truncate text-[#9CCBFF]" data-testid="cam-setup-hold">{h ? `${holdName(h)}${h.h > 0 ? `, ${f2(h.h)} mm` : ""}` : "seçilmedi"}</span><button data-testid="cam-hold-pick" className={link} onClick={() => run("CAMHOLD")}>{h ? "Değiştir" : "Seç"}</button></div></Row>
     {q && <Row k="Sıkma kuvveti"><span className={`text-[11px] ${q.have >= q.N ? "" : "text-[#FFB4B4]"}`} data-testid="cam-hold-force">{`gereken ${f2(q.N / 1000)} kN, eldeki ${f2(q.have / 1000)} kN`}</span></Row>}
-    <div className="flex gap-3 px-3 py-1">{["soft", "nest", "chuck", "pie"].includes(h?.k) && !h.raw && <button data-testid="cam-fixture" className={link} onClick={() => run("CAMFIXTURE")}>Bağlama kalıbını hazırla</button>}<button data-testid="cam-second" className={link} onClick={() => run("CAMSECOND")}>İkinci bağlama öner</button></div>
+    <div className="flex gap-3 px-3 py-1">{["soft", "nest", "frame", "chuck", "pie"].includes(h?.k) && !h.raw && <button data-testid="cam-fixture" className={link} onClick={() => run("CAMFIXTURE")}>Bağlama kalıbını hazırla</button>}<button data-testid="cam-second" className={link} onClick={() => run("CAMSECOND")}>İkinci bağlama öner</button></div>
   </>;
 };
 const SetupProps = ({ cam, s, res }) => {
@@ -224,7 +239,8 @@ export const CamPanel = () => {
     <div data-testid="cam-panel">
       <Head>Tezgah</Head>
       <div className="py-1">
-        <Row k="Tezgah türü"><Sel id="cam-machine" value={cam.mach?.kind || ""} options={[...(cam.mach?.kind ? [] : [["", "Seçilmedi"]]), ...Object.entries(MACHINES).map(([k, m]) => [k, m.l])]} onChange={(kind) => setCam((c) => ({ ...c, mach: { ...c.mach, kind } }))} /></Row>
+        <Row k="Tezgah türü"><Sel id="cam-machine" value={cam.mach?.kind || ""} options={[...(cam.mach?.kind ? [] : [["", "Seçilmedi"]]), ...Object.entries(MACHINES).map(([k, m]) => [k, m.l])]} onChange={(kind) => setCam((c) => ({ ...c, planFor: c.setups.some((q) => q.ops.length) ? c.planFor ?? (c.mach?.kind || "") : undefined, mach: { ...c.mach, kind } }))} /></Row>
+        {cam.planFor !== undefined && cam.planFor !== (cam.mach?.kind || "") && cam.setups.some((q) => q.ops.length) && <div className="mx-3 my-1 rounded border border-[#FF6B6B]/60 bg-[#3A1518] px-2 py-1 text-[11px] text-[#FFB4B4]" data-testid="cam-old-plan">{"Bu plan başka bir tezgah seçiliyken yapıldı; yarık, delik ve kanallar eksik olabilir. İşlem Planı'nı yeniden çalıştırın."}</div>}
         <Row k="Kumanda"><Sel id="cam-post" value={cam.post} options={POSTS} onChange={(post) => setCam((c) => ({ ...c, post }))} /></Row>
         <LeftOut cam={cam} onPick={(post) => setCam((c) => ({ ...c, post }))} />
         <Row k="Malzeme"><Sel id="cam-mat" value={cam.mat} options={[...new Set([...Object.keys(CUT), ...(cam.mat in MATERIALS ? [cam.mat] : [])])].map((m) => [m, m])} onChange={(mat) => setCam((c) => ({ ...c, mat }))} /></Row>

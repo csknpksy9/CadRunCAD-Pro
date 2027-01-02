@@ -92,3 +92,31 @@ def test_a_bar_is_still_thick_while_it_is_roughed():
     assert [r[k]["u"] for k in ("tface", "trough", "tfinish")] == pytest.approx([u(30), u(25), u(21)], rel=0.2)
     second = flex.bending(bar(20, 100), [{"setup": {**setup, "from": "x"}, "ops": ops[1:2]}], TOOLS, {"kind": "turn"}, E, NU)["ops"]
     assert second["trough"]["u"] == pytest.approx(u(20), rel=0.12)  # handed over, so turned already
+
+
+def test_a_bar_with_two_long_small_holes_is_meshed():
+    P = [(0, 0), (24, 0), (24, 60), (18, 60), (18, 150), (0, 150)]
+    part = [sketch("s1", {"std": "XZ"}, [{"id": f"q{i}", "t": "line", "p1": p, "p2": q} for i, (p, q) in enumerate(zip(P, P[1:] + P[:1]))]), F("r", "revolve", sketch="s1", axis={"axis": "Z"}, op="new"),
+            sketch("s2", {"std": "XY"}, circle(0, 0, 4, "a"), circle(12, 0, 2.25, "b")), F("h", "extrude", sketch="s2", h=400, op="cut", end="sym")]
+    ops = [{"id": "a", "k": "tfinish", "tool": "t", "f": 0.1, "vc": 100, "F": 100}]
+    r = flex.bending(part, [{"setup": {**TURN, "flip": 1}, "ops": ops}], TOOLS, {"kind": "turn"}, E, NU)
+    assert 0 < r["ops"]["a"]["u"] < 1
+
+
+def test_a_cut_made_before_the_windows_meets_a_firmer_part():
+    """A sleeve whose front end stands on a few posts once the windows are cut: roughing and what is finished at once come before that"""
+    part = bar(50, 90, 40) + [sketch("sa", {"std": "XZ", "d": 30}, rect(-14, 20, 14, 70, "a")), F("a", "extrude", sketch="sa", h=60, op="cut"),
+                              sketch("sb", {"std": "YZ", "d": 30}, rect(-14, 20, 14, 70, "b")), F("b", "extrude", sketch="sb", h=60, op="cut")]
+    op = lambda i, k, t, F_, **x: {"id": i, "k": k, "tool": t, "f": 0.1, "vc": 100, "F": F_, **x}  # noqa: E731
+    legs = [{"setup": TURN, "ops": [op("r", "trough", "t", 400), op("f", "tfinish", "t", 400)]}]
+    for n, (std, flip) in enumerate((("XZ", 0), ("XZ", 1), ("YZ", 0), ("YZ", 1))):
+        legs.append({"setup": {"kind": "mill", "on": "x", "dir": {"std": std}, "flip": flip, "base": {**TURN, "turned": 1}}, "ops": [op(f"m{n}", "contour", "e", 400, refs=[], ap=2, s=5000)]})
+    r = flex.bending(part, legs, TOOLS, {"kind": "mt"}, E, NU)["ops"]
+    assert r["r"]["u"] < 0.7 * r["f"]["u"], r
+
+
+def test_a_direction_finished_at_once_keeps_its_finishing_before_the_others():
+    from cam.post import ordered
+    q = lambda k, plane=None, whole=None: ({"k": k}, None, plane, whole)  # noqa: E731
+    L = [q("trough"), q("tfinish"), q("pocket", "a", 1), q("contour", "a", 1), q("pocket", "b"), q("contour", "b"), q("partoff")]
+    assert [(o["k"], p) for o, _, p, _ in ordered(L, True)] == [("trough", None), ("pocket", "a"), ("contour", "a"), ("pocket", "b"), ("tfinish", None), ("contour", "b"), ("partoff", None)]

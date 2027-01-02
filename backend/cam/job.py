@@ -291,14 +291,14 @@ def one(key, job, op, tool, top, before, cleared=(), after=""):
             if tool is None:
                 raise ValueError("İşlem için bir takım seçin")
             p = (Turn if job.kind == "turn" and op["k"] in Turn.KINDS else Mill)(job, {**op, **({"rest_r": before} if before else {}), "cleared": cleared}, tool).run()
-            return {"moves": p.moves, "notes": p.notes, "cycle": p.cycle, "cleared": p.cleared, **({"probe": p.probe} if p.probe else {}), **measure(p.moves, op, job.kind)}
+            return {"moves": p.moves, "notes": p.notes, "cycle": p.cycle, "cleared": p.cleared, **({"short": p.short} if getattr(p, "short", None) else {}), **({"probe": p.probe} if p.probe else {}), **measure(p.moves, op, job.kind)}
         except ValueError as e:
             return {"error": str(e)}
         except Exception as e:
             logging.exception("cam", extra={"what": op.get("k")})
             return {"error": f"Bu değerlerle takım yolu hesaplanamadı ({type(e).__name__})"}
     skip = ("id", "name", "off", "s", "cool", "note", "skin", "F")  # F: the push, for the bending of the part
-    return keep(_paths, text(key, {k: v for k, v in op.items() if k not in skip or (k == "s" and op["k"] in ("drill",))}, tool, round(top, 6), before, after), make, 1_500_000, lambda r: 500 + len(r.get("moves") or ()))  # a large part has hundreds of operations
+    return keep(_paths, text(key, {k: v for k, v in op.items() if k not in skip or (k == "s" and op["k"] in ("drill",)) or (k == "skin" and op["k"] == "contour")}, tool, round(top, 6), before, after), make, 1_500_000, lambda r: 500 + len(r.get("moves") or ()))  # a large part has hundreds of operations
 
 
 RAPID = 15000.0  # mm/min, for the time only
@@ -366,11 +366,11 @@ def compute(feats, setup, ops, tools, mach=None):
             if op.get("did"):  # only what really went before it: a switched off or failed operation has cleared nothing
                 want = {(q.get("f"), q.get("i", 0)) for q in op.get("refs") or []}
                 op = {**op, "did": [q for q in op["did"] if any(abs(d - float(q["d"])) < 1e-6 and want <= on and (bot is None or q.get("bot") is not None and bot <= float(q["bot"]) + 1e-6) for d, bot, on in went)]}
-            follows = op["k"] in ("parallel", "waterline", "five")
+            follows = op["k"] in ("parallel", "waterline", "five") or op["k"] == "contour" and num(op, "skin") > 0
             r = one(key, job, op, tool, top, before, cleared if follows else (), text(after) if follows else "")
             if r.get("cleared"):
                 cleared = cleared + r["cleared"]
-                after.append([{k: v for k, v in op.items() if k not in ("id", "name", "s", "note")}, tool, top, before])
+                after.append([{k: v for k, v in op.items() if k not in ("id", "name", "s", "note", "f", "fz", "F")}, tool, top, before])
             r = {k: v for k, v in r.items() if k != "cleared"}
             if "error" not in r and tool and (hit := struck(job, op, tool, r["moves"])):
                 r = {**r, "clash": hit}

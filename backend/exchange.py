@@ -109,7 +109,13 @@ def has_faces(shape):
 
 def _label_name(label):
     a = TDataStd_Name()
-    return a.Get().ToExtString().strip() if label.FindAttribute(TDataStd_Name.GetID_s(), a) else ""
+    if not label.FindAttribute(TDataStd_Name.GetID_s(), a):
+        return ""
+    s = a.Get().ToExtString().strip()
+    try:  # many programs write UTF-8 straight into the file, which is read letter by letter
+        return s.encode("latin-1").decode("utf-8")
+    except UnicodeError:
+        return s
 
 
 def _read_xcaf(path, iges):

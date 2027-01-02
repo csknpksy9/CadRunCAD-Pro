@@ -142,3 +142,16 @@ def test_surface_models_are_parted(tmp_path):
     text = path.read_bytes()
     assert b"#1=SHELL_BASED_SURFACE_MODEL('NONE',(#5));" in text and b"#4=SHELL_BASED_SURFACE_MODEL('NONE',(#6));" in text and b"( #1,#4, #2, #8 )" in text
     assert not exchange._one_by_one(str(path))
+
+
+@pytest.mark.parametrize("written,read", [("Örnek tabla", "Örnek tabla"), ("Örnek tabla".encode().decode("latin-1"), "Örnek tabla"), ("Größe", "Größe"), ("Plate 1", "Plate 1")])
+def test_names_written_as_utf8(written, read):
+    """Names some programs write as plain UTF-8 come in letter by letter; right ones stay as they are."""
+    from OCP.TCollection import TCollection_ExtendedString
+    from OCP.TDataStd import TDataStd_Name
+    from OCP.TDF import TDF_Data
+
+    data = TDF_Data()  # held, or the label is gone with it
+    label = data.Root()
+    TDataStd_Name.Set_s(label, TCollection_ExtendedString(written, True))
+    assert exchange._label_name(label) == read
