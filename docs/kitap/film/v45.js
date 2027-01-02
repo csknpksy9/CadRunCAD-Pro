@@ -1,0 +1,13 @@
+const { film } = require('./lib');
+film('v45', async (h) => { const { t, esc, S, say, p } = h; const L = async () => console.log('>>', (await p.textContent('[data-testid=command-line]')).slice(-420));
+  await h.load('govde.cadrun'); await h.id('area-resim'); await S(1200); if (!await p.$('[role=dialog]')) await t('VIEWBASE'); await p.waitForSelector('[data-testid=drawing-create]:not([disabled])'); await S(900);
+  const sel = p.locator('[data-testid=drawing-modal] select'); await sel.nth(1).selectOption({ label: 'A2' }); await sel.nth(3).selectOption({ label: '1:1' }); await S(1500); await h.id('drawing-create'); await S(3000); await h.idle(); await t('ZE'); await S(1000); await h.zoom(4, 498, 450); await h.rec(); await S(600);
+  await say('Yere Göre Tolerans: Ø9 deliğin çizgisine tıkla'); await t('TOLERANCEAUTO'); await S(900); await h.click(416, 500); await S(1500); await L(); await h.shot('45-oneri');
+  await say('1: dört deliğin konumu. Çerçeve ölçünün altına gelir'); await t('1'); await S(1500); await L();
+  await say('Ø30 için 2: eş merkezlilik, yine ölçünün altında'); await t('TOLERANCEAUTO'); await S(700); await h.click(467, 450); await S(1200); await L(); await t('2'); await S(1500); await L(); await h.zoom(5, 430, 470); await h.shot('45-tek-ok', { x: 40, y: 206, width: 1060, height: 460 }); await S(900); await h.zoom(-5, 430, 470);
+  await say('Ölçüden Ayır: çerçeve kendi okuna geçer'); await t('TOLERANCEDETACH'); await h.click(342, 488); await S(1200); await L(); await h.shot('45-ayrik');
+  await say('Toleransları Topla: ayrı çerçeveler ölçülerine döner'); await t('TOLERANCETIDY', ''); await S(1500); await L(); await S(300); await h.zoom(5, 430, 530); await h.shot('45-topla', { x: 40, y: 206, width: 1060, height: 460 }); await S(900); await h.zoom(-5, 430, 530);
+  await say('Tolerans Tablosu: satırlar ISO 2768 sınıfından dolar'); await t('ZE'); await S(500); await t('GENTOL'); await S(1500); await h.box('45-pencere', '[data-testid=gentol-modal]'); await S(900);
+  await say('Son satırın değerini kendine göre değiştir'); const v = p.locator('[data-testid^=gentol-v-]').last(); await v.scrollIntoViewIfNeeded(); await v.fill('⌓ 0,3 A B C'); await S(1500);
+  await say('Çizime yerleştir, Enter: tablo boş yere oturur'); await h.id('gentol-ok'); await S(800); await p.keyboard.press('Enter'); await S(1500); await L(); await h.shot('45-tablo'); await S(900);
+});
