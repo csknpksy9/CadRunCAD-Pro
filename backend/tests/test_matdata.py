@@ -70,3 +70,22 @@ def test_fields_with_a_telling_name():
     assert matdata.told({"Material": "AlMg3", "Density": "2,66 g/cm³"}) == {"name": "AlMg3", "rho": 2.66}
     assert matdata.told({"Malzeme Listesi": "x", "Yoğunluk": "7.8"}) is None
     assert [matdata.density(v) for v in (7.85, 7850, 7.85e-6, 7.85e-9, 7.85e-3, 0)] == [7.85, 7.85, 7.85, 7.85, 7.85, None]
+
+
+def nx_material(name, nu, E, rho):
+    import struct
+    text = name.encode() + b"\0"
+    card = struct.pack("<d", nu) + b"\xff" * 4 + struct.pack("<d", E) + b"\x12\x07\0\0" + struct.pack("<d", rho) + b"\x12\x07\0\0"
+    return b"xx\x03" + bytes([len(text)]) + bytes(3) + text + b"\x01\x02\x03\x04\x05physicalmateriallibrary.xml\0" + bytes(9) + card + bytes(20)
+
+
+def test_nx_library_material():
+    got = matdata.nx(nx_material("Deneme metali", 0.27, 1.45e8, 5.5e-6))
+    assert got == {"name": "Deneme metali", "E": 145000, "nu": 0.27, "rho": 5.5}
+    assert matdata.nx(nx_material("A", 0.27, 1.45e8, 5.5e-6) + nx_material("B", 0.27, 1.45e8, 5.5e-6)) is None  # which of the two it is, is not said
+    assert matdata.nx(b"no material") is None
+
+
+def test_catia_name_apart_from_the_card():
+    assert matdata.catia(b"nothing", [{"name": "Deneme", "density": 3.3e-6}]) == {"name": "Deneme", "rho": 3.3}
+    assert matdata.catia(b"nothing", [{"name": "A", "density": 3e-6}, {"name": "B", "density": 4e-6}]) is None

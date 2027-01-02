@@ -125,3 +125,67 @@ def test_hidden_bodies_stay_away(ext, monkeypatch, tmp_path):
     r = native_cad.read([(f"a.{ext}", (tmp_path / "a.step").read_bytes())])
     flat = exchange.flattened(r)
     assert len(flat) == 1 and "gizlenmiş 1 grup ya da gövde" in r["notes"][0]
+
+
+ROUND = cq.Workplane().circle(17).extrude(23).faces(">Z").edges().fillet(4).val()
+
+
+def half_faced(shape):
+    """The faces of a round body, each cut in two at the plane y = 0"""
+    out = []
+    for s in (1, -1):
+        side = shape.intersect(cq.Workplane().box(200, 100, 200).translate((0, 50 * s, 0)).val())
+        out += [f for f in side.Faces() if abs(f.Center().y) > 1e-6]
+    return out
+
+
+@pytest.mark.parametrize("kind", ["CYLINDER", "TORUS"])
+def test_half_a_wall_round_an_axis_is_put_back(kind):
+    F = half_faced(ROUND)
+    lost = next(f for f in F if f.geomType() == kind)
+    new, told = native_close.filled(cq.Compound.makeCompound([f for f in F if f is not lost]), [], 1)
+    assert told == 1 and native_close.closed(new) and new.Volume() == pytest.approx(ROUND.Volume(), rel=1e-5)
+
+
+def test_the_wall_of_a_hole_between_two_flat_faces():
+    lost = numbers(BLOCK, lambda f: f.geomType() == "CYLINDER")
+    new, told = native_close.filled(without(BLOCK, *lost), [], 1)
+    assert told == 1 and native_close.closed(new) and new.Volume() == pytest.approx(BLOCK.Volume(), abs=1e-3)
+
+
+def test_a_face_put_in_can_leave_a_smaller_hole():
+    from OCP.BRep import BRep_Tool
+    F = half_faced(ROUND)
+    wall = next(f for f in F if f.geomType() == "CYLINDER")
+    floor = [f for f in F if f.Center().z < 1e-6]
+    left = [f for f in F if f is not wall and not any(f is x for x in floor)]
+    new, told = native_close.filled(cq.Compound.makeCompound(left), [BRep_Tool.Surface_s(floor[0].wrapped)], 1)
+    assert told == 1 and native_close.closed(new) and new.Volume() == pytest.approx(ROUND.Volume(), rel=1e-5)
+
+
+def test_a_body_without_room_in_it_is_not_closed():
+    f = cq.Face.makePlane(30, 20)
+    m = BRepBuilderAPI_MakeSolid(native_close.sewn([f, f.translate(cq.Vector(0, 0, 1e-5))]).Shells()[0].wrapped)
+    assert not native_close.closed(cq.Shape.cast(m.Solid()))
+
+
+def test_a_ball_whose_pole_lies_in_the_way():
+    ball = cq.Workplane().sphere(9).val().intersect(cq.Workplane().box(40, 40, 40).translate((23, 0, 0)).cut(cq.Workplane().box(40, 40, 40).translate((23, 24, 0))).val())
+    f = next(f for f in ball.Faces() if f.geomType() == "SPHERE")
+    new = native_close._ball(f)
+    assert new and new.isValid() and new.Area() == pytest.approx(f.Area(), rel=1e-4)
+
+
+def test_edges_drawn_as_lines_and_between_two_planes():
+    plane = lambda i, o, n, r: {"id": i, "geometry": {"kind": "solved", "value": {"kind": "plane", "origin": dict(zip("xyz", o)), "normal": dict(zip("xyz", n)), "u_axis": dict(zip("xyz", r))}}}
+    g = {
+        "surfaces": [plane("s", (0, 0, 0), (0, 0, 1), (1, 0, 0)), plane("t", (0, 0, 0), (0, 1, 0), (1, 0, 0))],
+        "faces": [{"id": "f", "surface": "s"}, {"id": "h", "surface": "t"}], "loops": [{"id": "l", "face": "f"}, {"id": "m", "face": "h"}],
+        "curves": [{"id": "c", "geometry": {"kind": "procedural", "value": {}}}],
+        "points": [{"id": "pa", "position": {"x": 1, "y": 0, "z": 0}}, {"id": "pb", "position": {"x": 14, "y": 0, "z": 0}}],
+        "vertices": [{"id": "a", "point": "pa"}, {"id": "b", "point": "pb"}],
+        "edges": [{"id": "e", "carrier": {"curve": "c"}, "ends": {"start": "a", "end": "b"}}],
+        "coedges": [{"id": "k", "edge": "e", "owner_loop": "l"}, {"id": "n", "edge": "e", "owner_loop": "m"}], "pcurves": [],
+    }
+    assert native_close.with_curves({"geometry": g}) == 1
+    assert g["edges"][0]["carrier"]["curve"] != "c"

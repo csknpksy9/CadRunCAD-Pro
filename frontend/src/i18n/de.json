@@ -12488,5 +12488,7 @@
   "Delikte tolerans harfi büyük yazılır: {0}": "Der Toleranzbuchstabe einer Bohrung wird groß geschrieben: {0}",
   "Dış çapta tolerans harfi küçük yazılır: {0}": "Der Toleranzbuchstabe eines Außendurchmessers wird klein geschrieben: {0}",
   "Fusion, SketchUp, Shapr3D, Alibre, IronCAD, Creo View": "Fusion, SketchUp, Shapr3D, Alibre, IronCAD, Creo View",
-  "{0}: dosyada gizlenmiş {1} grup ya da gövde getirilmedi. Gerekirse kendi programında görünür yapıp yeniden kaydedin": "{0}: {1} in der Datei ausgeblendete Gruppen oder Körper wurden weggelassen. Bei Bedarf im eigenen Programm einblenden und neu speichern"
+  "{0}: dosyada gizlenmiş {1} grup ya da gövde getirilmedi. Gerekirse kendi programında görünür yapıp yeniden kaydedin": "{0}: {1} in der Datei ausgeblendete Gruppen oder Körper wurden weggelassen. Bei Bedarf im eigenen Programm einblenden und neu speichern",
+  "Montajdaki adı değişmiş dosyalar kullanıldı: {0}": "Seit dem Speichern der Baugruppe umbenannte Dateien wurden verwendet: {0}",
+  "Eski NX montajında parçaların yerleri okunamadı, hepsi çizildikleri yerde geldi: {0}. Yerlerini kontrol edin": "In der alten NX-Baugruppe konnten die Positionen der Teile nicht gelesen werden, alle stehen dort, wo sie gezeichnet wurden: {0}. Prüfen Sie ihre Lage"
 }

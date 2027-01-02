@@ -37,6 +37,16 @@ test("an assembly keeps its parts, a second one gets its own", async () => {
   expect(sent[1]).toEqual(["m2.sldasm", "p.sldprt", "q.sldprt", "z.sldprt"]);
 });
 
+test("what NX calculated goes along with the part, and is not opened itself", async () => {
+  await openFiles(F("kol.prt", "kol_fem1.fem"), true);
+  expect(sent).toEqual([["kol.prt", "kol_fem1.fem"]]);
+  expect(open()).toEqual([["kol.prt"]]);
+  sent.length = 0;
+  await openFiles(F("a.sldprt", "b.fem"), true);
+  expect(sent).toEqual([["a.sldprt"]]);
+  expect(getState().opening.error).toMatch("fem");
+});
+
 test("one that cannot be read does not stop the others, and is named", async () => {
   await openFiles(F("a.step", "bozuk.step", "c.step"), true);
   expect(open()).toEqual([["a.step"], ["c.step"]]);
