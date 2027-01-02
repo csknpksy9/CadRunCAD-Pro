@@ -109,7 +109,7 @@ test("a single bend lies on the upper side of the strip, the longer arm stays fl
 });
 test("parts that this die cannot make are refused with the reason", () => {
   expect(waysHere(part(40, 60, 2, [fold(40, 10, 2, 45)]), 1)).toEqual([]);
-  expect(() => run({ part: part(40, 60, 2, [fold(40, 10, 2, 45)]) })).toThrow(/tek 90° büküm/);
+  expect(() => run({ part: part(40, 60, 2, [fold(40, 10, 2, 45)]) })).toThrow(/90° büküm yok/);
   expect(() => run({ part: part(40, 60, 2, []) })).toThrow(/KESMEKALIBI/);
   expect(() => run({ S: 4 })).toThrow(/0,3 ile 3 mm/);
   expect(() => run({ part: part(16, 50, 0, [fold(16, -14, 1), fold(16, 14, 1)], [0, 0, 4]), S: 0.5 })).toThrow(

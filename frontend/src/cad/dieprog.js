@@ -1,6 +1,8 @@
 // Progressive dies that also bend ("Kalıp Araçları > Sac Metal"): the calculation; dieprogmodel.js builds the die from `out`.
 // The bends run along the strip. Holes are pierced first, then the legs are freed by two notches between neighbouring parts; the parts
 // hang together by a web in their flat base. One stroke wipes the legs down beside an island of the die, the last one cuts the web.
+// Legs with several bends (diefold.js) are bent from their end inwards, a station for each level. A bend that goes up is made by a block
+// of the die that stands proud: the stripper pushes the strip down past it, and pins lift the strip over it before the next feed.
 // The strip runs towards +X, its middle is y = 0; the part at station i has its middle at x = i·step.
 import { word } from "@/i18n";
 import { need, num, roundUp, say, sel, upTo } from "./machfields";
@@ -40,7 +42,8 @@ import {
   within,
 } from "./dieshape";
 import { BULGE, RUBBER, RUBBER_MOST, SCREWS, pushOf } from "./diecomp";
-import { laid, leastRadius, mouthOf, openBy, reach, touch, wallGap, waysOf, zone } from "./diebend";
+import { SPRINGS, laid, leastRadius, mouthOf, openBy, reach, touch, wallGap, waysOf, zone } from "./diebend";
+import { chainsOf, heightsOfLeg, noseOf } from "./diefold";
 
 const PI = Math.PI;
 const f2 = (v) => String(+v.toFixed(2)).replace(".", ",");
@@ -66,24 +69,65 @@ export const PROGSAMPLE = {
   ],
   folds: [-22, 22].map((y) => ({ p1: [-22, y], p2: [22, y], angle: 90, r: 2, up: true })),
 };
-export const waysHere = (part, S) =>
-  waysOf(part, S).filter((w) => w.kind === "U" || (w.kind === "L" && Math.abs(part.folds[w.on[0]].angle - 90) <= 0.5));
+export const waysHere = (part, S) => {
+  const W = waysOf(part, S).filter(
+    (w) => w.kind === "U" || (w.kind === "L" && Math.abs(part.folds[w.on[0]].angle - 90) <= 0.5),
+  );
+  const c = chainsOf(part, S);
+  // two bends that face each other are the U already
+  return c?.on && !(c.levels === 1 && W.some((w) => w.kind === "U" && w.on.length === c.on.length))
+    ? [{ id: "M", kind: "M", on: c.on, chain: c, l: `Bütünü: ${c.many} büküm, ${c.levels} istasyonda` }, ...W]
+    : W;
+};
 
 // The part on the strip: bends along X and downwards; a single one lies at y > 0, on the side of the shorter arm
-export function onStrip(part, on) {
+export function onStrip(part, way) {
+  const on = way.on || way;
+  if (way.chain) return chained(part, way.chain);
   const arm = (q) => [-1, 1].map((i) => reach(points(q.loops[0], 4), q.F[0], i)[1]);
   const one = laid(part, on);
   const A = arm(one);
   const q = on.length === 1 && A[0] < A[1] ? laid(part, on, 180) : one;
+  return under(q, (F) => F.map((f) => ({ ...f, k: 0, dn: true, s: F.length === 1 || f.x > 0 ? 1 : -1 })));
+}
+function under(q, sides) {
   const over = turnedOver({ loops: q.loops, folds: [] }).loops.map((L) => ccw(moved(L, -90))); // seen from below, x of the bend becomes y
   const b = boxOfPts(points(over[0], 3));
   const o = [-(b[0] + b[2]) / 2, -(b[1] + b[3]) / 2];
   return {
     loops: over.map((L) => moved(L, 0, o)),
-    F: q.F.map((f) => ({ y: f.x + o[1], r: f.r, L: f.L, s: q.F.length === 1 || f.x > 0 ? 1 : -1 })),
+    F: sides(q.F).map((f) => ({ y: f.x + o[1], r: f.r, L: f.sum || f.L, s: f.s, k: f.k, dn: f.dn })),
     w: b[2] - b[0],
     h: b[3] - b[1],
   };
+}
+// The same with all bends of a chain; k counts them from the base outwards, dn: the metal beyond the bend goes down
+function chained(part, chain) {
+  const of = (i) => part.folds[i];
+  const long = (f) => Math.hypot(f.p2[0] - f.p1[0], f.p2[1] - f.p1[1]);
+  const G = [...chain.G].sort((a, b) => b.on.includes(chain.on[0]) - a.on.includes(chain.on[0]));
+  const folds = G.map((g) => ({ ...of(g.i), sum: g.on.reduce((x, i) => x + long(of(i)), 0) }));
+  const d = chain.mid - G[0].y;
+  const { p1, p2 } = folds[0];
+  const first = of(chain.first);
+  const u = [(first.p2[0] - first.p1[0]) / long(first), (first.p2[1] - first.p1[1]) / long(first)];
+  const go = (p) => [p[0] - u[1] * d, p[1] + u[0] * d];
+  folds.push({ ...folds[0], p1: go(p1), p2: go(p2), base: true }); // the middle of the base goes along
+  const all = { ...part, folds };
+  return under(
+    laid(
+      all,
+      folds.map((_, i) => i),
+    ),
+    (F) => {
+      const mid = F.find((f) => f.base).x;
+      return [-1, 1].flatMap((s) =>
+        F.filter((f) => !f.base && (f.x - mid) * s > 0)
+          .sort((a, b) => (a.x - b.x) * s)
+          .map((f, k) => ({ ...f, s, k, dn: f.up })),
+      );
+    },
+  );
 }
 // The piece that a notch takes out above the height y between the part at 0 and the next one, and what of it is really cut. With `more` the punch
 // is a side cutter too: it takes the strip off, `trim` wide, over the end of the next leg, so that it is as long as a step (and `ex` more)
@@ -150,14 +194,14 @@ function places(n, r, inPlate, avoid, circles, box) {
 }
 
 // Whether a pilot may go into this round hole: it lies in the flat base, clear of the bends
-const forPilot = (q, { S, tall, r, up, dn, face }) =>
+const forPilot = (q, { S, tall, up, dn, face }) =>
   q &&
   q.d >= Math.max(3, S) &&
-  q.c[1] < (up ? face(up) - r - q.d / 2 - 2 : tall / 2 - q.d / 2 - 2) &&
-  q.c[1] > (dn ? face(dn) + r + q.d / 2 + 2 : -tall / 2 + q.d / 2 + 2);
+  q.c[1] < (up ? face(up) - up.r - q.d / 2 - 2 : tall / 2 - q.d / 2 - 2) &&
+  q.c[1] > (dn ? face(dn) + dn.r + q.d / 2 + 2 : -tall / 2 + q.d / 2 + 2);
 
 // The strip: its edges are the straight ends of the part where it has them; and what the notches and the last cut take out
-function stripOf({ v, S, w, tall, outer, holes, r, Z, up, dn }) {
+function stripOf({ v, S, w, tall, outer, holes, up, dn }) {
   const a = v.web > 0 ? v.web : Math.max(6, roundUp(2.5 * S + 2, 0.5));
   need(a >= 2 * S + 1 && a >= 4, `Parçalar arası en az ${f2(Math.max(4, 2 * S + 1))} mm olmalı`);
   const step = +roundUp(w + a, 0.1).toFixed(2);
@@ -167,7 +211,8 @@ function stripOf({ v, S, w, tall, outer, holes, r, Z, up, dn }) {
   const mid = (edge[0] - edge[1]) / 2;
   const B = edge[0] + edge[1];
   // the faces of the legs, inside: there the island of the die ends; the web keeps clear of the bends
-  const face = (f) => f.y - (f.s * Z) / 2 + f.s * r;
+  const face = (f) => f.y - (f.s * zone(PI / 2, f.r, S)) / 2 + f.s * f.r;
+  const r = Math.max(up?.r || 0, dn?.r || 0);
   const keep = Math.max(5.5, r + 1);
   const rimWeb = Math.max(4, 0.12 * tall);
   const y1 = up ? face(up) - keep : tall / 2 - rimWeb;
@@ -178,7 +223,7 @@ function stripOf({ v, S, w, tall, outer, holes, r, Z, up, dn }) {
     !cutter || (probe[0]?.flat && Math.abs(probe[0].a[0] - probe[0].b[0]) >= 4),
     "Yan çakı için kolun ucu düz olmalı; adımı sağlayan olarak dayama pimini seçin",
   );
-  const led = holes.some((q) => forPilot(roundOf(q), { S, tall, r, up, dn, face }));
+  const led = holes.some((q) => forPilot(roundOf(q), { S, tall, up, dn, face }));
   const trim = cutter ? row(TRIM, S)[1] : 0;
   const ex = led ? 0.05 : 0; // with pilots the strip may come a little too far: they draw it back
   const notch = [
@@ -193,7 +238,7 @@ function stripOf({ v, S, w, tall, outer, holes, r, Z, up, dn }) {
 }
 
 // The stations: where the holes, the notches, the stop, the pilots, the bend and the last cut stand
-function stationsOf({ v, S, warn, tall, holes, r, up, dn, step, face, N2 }) {
+function stationsOf({ v, S, warn, tall, holes, up, dn, step, face, N2, levels, apart }) {
   const at = (loop, i) => moved(loop, 0, [i * step, 0]);
   const set = [];
   const H = holes
@@ -215,9 +260,12 @@ function stationsOf({ v, S, warn, tall, holes, r, up, dn, step, face, N2 }) {
   while (gn < 9 && !cutHere(gn)) gn++;
   need(cutHere(gn), "Delik istasyonu ile çentik istasyonu arasında yeterli et kalmıyor");
   const Nb = gn + 3;
-  const Nc = Nb + 1; // the stop stands behind the notches, where the die is still wide; then the bend and the last cut
+  // the stop stands behind the notches, where the die is still wide; then the bends, the outermost ones first, and the last cut
+  const bendAt = (k) => Nb + (levels - 1 - k) * apart;
+  const Nc = bendAt(0) + 1;
   const inner = [up && face(up), dn && face(dn)];
-  const rounds = H.filter((q) => forPilot(q.round, { S, tall, r, up, dn, face }));
+  const rounds = H.filter((q) => forPilot(q.round, { S, tall, up, dn, face }));
+  const places = [gn + 1, ...Array.from({ length: levels }, (_, i) => bendAt(levels - 1 - i)), Nc];
   const pilots = [];
   if (rounds.length) {
     let best = [rounds[0]];
@@ -232,7 +280,7 @@ function stationsOf({ v, S, warn, tall, holes, r, up, dn, step, face, N2 }) {
       }),
     );
     best.forEach((q) =>
-      [gn + 1, Nb, Nc].forEach((i) =>
+      places.forEach((i) =>
         pilots.push({
           c: [q.round.c[0] + i * step, q.round.c[1]],
           d: +(q.round.d - 0.05).toFixed(3),
@@ -244,7 +292,7 @@ function stationsOf({ v, S, warn, tall, holes, r, up, dn, step, face, N2 }) {
     warn.push(
       "Tabanda arama pimi için uygun yuvarlak delik yok; adım yalnız dayamayla sağlanır. Tabana en az 3 mm çaplı bir delik ekleyin",
     );
-  return { at, H, gn, late, Nb, Nc, inner, pilots };
+  return { at, H, gn, late, Nb, Nc, bendAt, inner, pilots };
 }
 
 // The forces of cutting, bending, stripping and holding, in N
@@ -264,12 +312,29 @@ function forcesOf({ S, Rm, F, tau, last, N2, H }) {
   return { Sp, Fn, Fc, Fcut, sumL, Pb, hold, Fs };
 }
 
-// The bend: the legs that hang down, the radii and gaps, and the plates that follow from them
-function bendOf({ v, S, Rm, warn, E, F, tall, outer, r, Z, P0, edge, B, face, inner, pilots, Fcut }) {
+// The bends: the legs that they turn, the radii and gaps, and the plates that follow from them
+function bendOf({ v, S, Rm, warn, E, F, tall, P0, edge, B, face, inner, pilots, Fcut, bendAt }) {
+  const r = Math.max(...F.map((f) => f.r));
+  const end = tall / 2;
+  const sides = [1, -1].map((s) =>
+    F.filter((f) => f.s === s)
+      .sort((a, b) => a.k - b.k)
+      .map((f) => ({ ...f, Y: f.s * f.y })),
+  );
+  const chain = (f) => sides[f.s > 0 ? 0 : 1];
   const legs = F.map((f) => {
     const X = P0.filter((p) => (p[1] - f.y) * f.s > 0).map((p) => p[0]);
-    const flat = tall / 2 - Math.abs(f.y);
-    return { ...f, face: face(f), x0: Math.min(...X), x1: Math.max(...X), H: flat - Z / 2 + r + S };
+    const [lo, hi] = heightsOfLeg(chain(f), S, f.k, end);
+    return {
+      ...f,
+      st: bendAt(f.k),
+      face: face(f),
+      x0: Math.min(...X),
+      x1: Math.max(...X),
+      lo,
+      hi,
+      H: f.dn ? S - lo : hi,
+    };
   });
   const tallest = Math.max(...legs.map((q) => q.H));
   const rm = mouthOf(S);
@@ -278,41 +343,88 @@ function bendOf({ v, S, Rm, warn, E, F, tall, outer, r, Z, P0, edge, B, face, in
   const da = openBy(S, r, rm, Rm, E);
   const least = leastRadius(S, Rm, E);
   need(tallest <= 70, "Kol boyu 70 mm'yi aşıyor; bu kalıp tipi uygun değil");
+  legs.forEach((q) => {
+    q.nose = noseOf(chain(q), S, q.k, { rm, gap: gapW, dive: Db, end });
+    need(
+      !q.nose?.bad,
+      "İki büküm arası bükme zımbasına yetmeyecek kadar kısa; bükülmüş uç zımbaya çarpar. Ara ölçüyü büyütün ya da bükümü ayrı kalıpta yapın",
+    );
+  });
+  // the flat piece of a leg between its bend and the next one, or its end; at the end the shortest place of the outline counts
   const shortest = Math.min(
-    ...F.map(
-      (f) =>
-        reach(
-          points(
-            outer.map((q) => moved([q], -90)[0]),
-            4,
-          ),
-          { ...f, x: f.y, y0: -legs.find((q) => q.s === f.s).x1, y1: -legs.find((q) => q.s === f.s).x0 },
-          f.s,
-        )[0] -
-        Z / 2 +
-        r +
-        S,
-    ),
+    ...legs.map((q) => {
+      const next = chain(q)[q.k + 1];
+      if (next) return next.Y - zone(PI / 2, next.r, S) / 2 - q.s * q.y - zone(PI / 2, q.r, S) / 2 + q.r + S;
+      const turned = P0.map(([x, y]) => [y, -x]);
+      return reach(turned, { ...q, x: q.y, y0: -q.x1, y1: -q.x0 }, q.s)[0] - zone(PI / 2, q.r, S) / 2 + q.r + S;
+    }),
   );
   const T = +(S + Db + 1).toFixed(2);
   const nose = Math.max(0, ...pilots.map((p) => 0.5 * p.d));
-  const ds = B <= 110 && S <= 2 ? 8 : 10;
+  const ds = screwOf(B, S);
   const [capD, capH] = CAPS[ds];
+  const deep = Math.max(S, ...legs.map((q) => S - q.lo));
+  const high = Math.max(S, ...legs.map((q) => q.hi));
+  const slim = Math.max(0, ...legs.map((q) => q.nose?.h || 0));
+  // a bend that goes up: how far the strip is lifted over the block that makes it
+  const rise = legs.some((q) => !q.dn) ? Math.ceil(Db + 2) : 0;
   const h = plateFor(
-    Math.max(22, Math.cbrt(Fcut / 9.80665), tallest - S + 3, Db + 4 + nose + 1, 2.2 * ds + 3),
+    Math.max(22, Math.cbrt(Fcut / 9.80665), deep - S + 3, Db + 4 + nose + 1, 2.2 * ds + 3),
     "Dişi plaka",
     warn,
   );
-  const ts = plateFor(Math.max(18, Db + 4), "Sıyırıcı plaka", warn);
+  const ts = plateFor(
+    Math.max(18, Db + 4, rise ? rise + 6 : 0, slim && slim + rm, high - S - 3),
+    "Sıyırıcı plaka",
+    warn,
+  );
   const island = (inner[0] ?? edge[0]) - (inner[1] ?? -edge[1]);
-  return { legs, rm, gapW, Db, da, least, shortest, T, ds, capD, capH, h, ts, island };
+  return { legs, rm, gapW, Db, da, least, shortest, T, ds, capD, capH, h, ts, island, r, deep, high, slim, rise };
+}
+const screwOf = (B, S) => (B <= 110 && S <= 2 ? 8 : 10);
+const heelOf = (w, ds) => Math.max(w, 2 * EDGE + 5 * ds);
+// How wide the die and the stripper may be from each station on, in steps along the strip: [{ x, die: [lower, upper], pad: [lower, upper] }]
+function lanesOf({ legs, step, gapW }) {
+  const at = [...new Set(legs.map((q) => q.st))].sort((a, b) => a - b);
+  const now = { die: [-Infinity, Infinity], pad: [-Infinity, Infinity] };
+  return at.map((st) => {
+    for (const q of legs.filter((f) => f.st === st)) {
+      const i = q.s > 0 ? 1 : 0;
+      now.die = now.die.map((c, k) => (k === i ? q.face + (q.dn ? 0 : q.s * gapW) : c));
+      now.pad = now.pad.map((c, k) => (k === i ? q.face + (q.dn ? q.s * gapW : 0) : c));
+    }
+    return { x: (st - 0.5) * step, die: now.die, pad: now.pad };
+  });
+}
+// A thing that the strip passes under or over at a side: the tool that turns the leg, and how strong it is
+function toolsOf({ legs, mid, B, gapW, step, h, Db, Pb, sumL }) {
+  return legs.map((q) => {
+    const y = q.s * (q.face - mid) + gapW; // less than 0 where the base lies off the middle
+    const t0 = roundUp(Math.max(20, B / 2 + 2 - y), 0.5);
+    const L = q.x1 - q.x0 + 2;
+    const F = (Pb * q.L) / sumL;
+    let t = t0;
+    const bend = (x) => (F * (h + Db)) / ((L * x * x) / 6);
+    if (!q.dn) while (bend(t) > 150) t += 5;
+    return {
+      s: q.s,
+      k: q.k,
+      st: q.st,
+      dn: q.dn,
+      in: q.face + q.s * gapW,
+      y,
+      t,
+      nose: q.nose,
+      stress: Math.max(q.dn ? 0 : bend(t), q.nose ? (F * q.nose.h) / ((L * q.nose.t ** 2) / 6) : 0),
+      x0: q.st * step + q.x0 - 1,
+      x1: q.st * step + q.x1 + 1,
+    };
+  });
 }
 
 // The size of the plates and the rubber springs of the stripper: the cheapest pair that finds its place
 function springsOf({
   v,
-  up,
-  dn,
   step,
   mid,
   B,
@@ -329,17 +441,17 @@ function springsOf({
   block,
   Nb,
   Nc,
-  inner,
   pilots,
   Fn,
   Fc,
   Fcut,
   sumL,
   Pb,
-  hold,
-  Fs,
+  need2,
   legs,
   gapW,
+  lanes,
+  wall,
   T,
   ds,
   capD,
@@ -348,20 +460,8 @@ function springsOf({
   const stopGap = gn + 1;
   const xn0 = (Nb - 0.5) * step;
   const xr0 = Nc * step + boxOfPts(points(last.loop))[2] + Math.max(10, v.mw);
-  const wall = legs.map((q) => {
-    const y = Math.abs(q.face - mid) + gapW;
-    const end = B / 2;
-    return {
-      s: q.s,
-      in: q.face + q.s * gapW,
-      y,
-      t: roundUp(Math.max(20, end + 2 - y), 0.5),
-      x0: Nb * step + q.x0 - 1,
-      x1: Nb * step + q.x1 + 1,
-    };
-  });
   const Yw = Math.max(...wall.map((q) => q.y + q.t));
-  const press0 = v.eks * (Fcut + Pb + Math.max(Fs, hold));
+  const press0 = v.eks * (Fcut + Pb + need2);
   const press1 = PRESSES.find((p) => p * 1000 >= press0);
   need(press1, "Gereken kuvvet listedeki en büyük presi aşıyor");
   const shank = SHANKS[press1 <= 100 ? 1 : press1 <= 250 ? 2 : press1 <= 800 ? 3 : 4];
@@ -369,7 +469,7 @@ function springsOf({
     ...H.map((q) => [q.F, [q.c[0] + q.st * step, q.c[1]]]),
     ...N2.map((q, i) => [Fn[i], [q.L.c[0] + (gn + i * late) * step, i ? -q.L.c[1] : q.L.c[1]]]),
     [Fc, [(Nc + 0.5) * step, (y0 + y1) / 2]],
-    ...legs.map((q) => [Pb * (q.L / sumL), [Nb * step, q.face + q.s * gapW]]),
+    ...legs.map((q) => [Pb * (q.L / sumL), [q.st * step, q.face + q.s * gapW]]),
   ];
   const sumF = C.reduce((s, q) => s + q[0], 0);
   const cop = [0, 1].map((i) => C.reduce((s, [f, p]) => s + f * p[i], 0) / sumF);
@@ -388,7 +488,6 @@ function springsOf({
   ];
   let pad = null;
   const mx = (xl0 + xr0) / 2;
-  const need2 = Math.max(Fs, hold);
   for (const [D, rodD, L] of RUBBER) {
     const screw = SCREWS.filter((q) => q[0] < rodD).at(-1);
     if (!screw) continue;
@@ -419,13 +518,12 @@ function springsOf({
         [mx - xs + 2.4 * ds, mid + ys],
         [mx + xs - 2.4 * ds, mid - ys],
       ];
-      const narrow = [dn ? inner[1] - gapW + 0.5 : -Infinity, up ? inner[0] + gapW - 0.5 : Infinity];
       const inPlate = ([x, y], q) =>
         x - q >= box[0] + 4 &&
         x + q <= box[2] - 4 &&
         y - q >= box[1] + 4 &&
         y + q <= box[3] - 4 &&
-        (x + q < xn0 - 2 || (y - q >= narrow[0] + 2 && y + q <= narrow[1] - 2));
+        lanes.every((l) => x + q < l.x - 2 || (y - q >= l.pad[0] + 2.5 && y + q <= l.pad[1] - 2.5));
       const rr = (D * BULGE) / 2 + 0.5;
       const spots = places(
         n,
@@ -457,7 +555,6 @@ function springsOf({
         Y,
         bolts,
         pinsU,
-        narrow,
         guides: guidesAt(mx - X),
       };
     }
@@ -466,7 +563,7 @@ function springsOf({
     pad,
     "Sıyırıcı için gereken lastik yaylar kalıba sığmıyor; parçalar arasını büyütün ya da bükmeyi ayrı kalıpta yapın",
   );
-  return { xl0, stopGap, xn0, wall, shank, cop, pad, mx, need2 };
+  return { xl0, stopGap, xn0, shank, cop, pad, mx };
 }
 
 // The press, the stop and the heights of the closed die
@@ -494,6 +591,7 @@ function heightsOf({
   shank,
   pad,
   block,
+  rise,
 }) {
   const total = Fcut + Pb + pad.F;
   const need1 = v.eks * total;
@@ -512,12 +610,80 @@ function heightsOf({
   const l = a1 + Op + ts + S + 1;
   const tb = Fcut > 250e3 ? 10 : 8;
   const lift = 6;
-  const t1 = plateFor(Math.max(28, 1.25 * h * 0.8, capH + 14), "Alt taban", warn);
+  const spring = rise && lifterOf(rise);
+  const t1 = plateFor(Math.max(28, 1.25 * h * 0.8, capH + 14, spring ? spring.room : 0), "Alt taban", warn);
   const t2 = plateFor(Math.max(22, shank[5] - shank[3] + 1, capH + 9, lift + T + pad.screw[3] + 2), "Üst taban", warn);
   const shut = +(t1 + h + S + ts + Op + a1 + tb + t2).toFixed(2);
   const post = postFor(4 * pad.X * pad.Y);
   const land = row(LAND, S)[1];
-  return { total, need1, press, stop, hd, a1, ps, Op, l, tb, lift, t1, t2, shut, post, land };
+  return { total, need1, press, stop, hd, a1, ps, Op, l, tb, lift, t1, t2, shut, post, land, spring };
+}
+// The pins that lift the strip: a head under the die, a spring below it in the shoe, a plug under the spring
+const LIFTER = { d: 8, D: 12, head: 4, plug: 8 };
+function lifterOf(rise) {
+  const [D, rod, L] = SPRINGS[1];
+  const [L0, rate] = L.find((q) => (rise + 2) / q[0] <= 0.4) || L.at(-1);
+  need((rise + 2) / L0 <= 0.4, "Bandı kaldıran yayların yolu yetmiyor; sac bu kalıp tipi için çok kalın");
+  const len = L0 - rise - 2;
+  return {
+    ...LIFTER,
+    spring: D,
+    rod,
+    L0,
+    rate,
+    len,
+    room: Math.ceil(rise + LIFTER.head + len + LIFTER.plug),
+    F0: 2 * rate,
+    F: (rise + 2) * rate,
+  };
+}
+// Where they stand: under metal that is there at every station from theirs on, clear of every opening and of what the strip loses later
+function liftersOf({
+  rise,
+  step,
+  edge,
+  lanes,
+  legs,
+  H,
+  N2,
+  last,
+  at,
+  gn,
+  late,
+  Nc,
+  pilots,
+  stop,
+  block,
+  pad,
+  xl0,
+  xr,
+}) {
+  if (!rise) return [];
+  const r = 7;
+  const gone = [
+    ...H.flatMap((q) => Array.from({ length: Nc - q.st + 1 }, (_, i) => points(at(q.loop, q.st + i), 12))),
+    ...N2.flatMap((q, i) =>
+      Array.from({ length: Nc - gn - i * late + 1 }, (_, g) => points(at(q.loop, gn + i * late + g), 8)),
+    ),
+    points(at(last.loop, Nc)),
+    ...(block ? [block.P] : []),
+  ];
+  const flat = legs.map((q) => ({ x: (q.st - 0.5) * step, s: q.s, y: q.face - q.s * (q.r + 1) }));
+  const inPlate = ([x, y], q) =>
+    y + q <= edge[0] - 1 &&
+    y - q >= -edge[1] + 1 &&
+    lanes.every((l) => x + q < l.x - 2 || (y - q >= l.die[0] + 2.5 && y + q <= l.die[1] - 2.5)) &&
+    flat.every((l) => x + q < l.x - 1 || (l.s > 0 ? y + 4 <= l.y : y - 4 >= l.y));
+  const circles = [
+    ...pilots.map((p) => [...p.c, p.d / 2 + 4]),
+    ...(stop ? [[stop.x, stop.y, stop.r + 3]] : []),
+    ...pad.guides.map((p) => [...p, 6]),
+  ];
+  for (const n of [6, 5, 4, 3, 2]) {
+    const P = places(n, r, inPlate, gone, circles, [xl0, -edge[1], xr, edge[0]]);
+    if (P) return P;
+  }
+  return need(false, "Bandı kaldıran pimlere yer kalmıyor; tabanı ya da parçalar arasını büyütün");
 }
 
 export const PROGDIES = {
@@ -526,7 +692,7 @@ export const PROGDIES = {
     group: "kalip",
     icon: "Workflow",
     // Source: S. Ataşimşek, Sac Kalıpları (1977), 1., 2. ve 7. bölüm; istasyon düzeni bu programın kuralıdır
-    note: "Delme, çentik açma, bükme ve ayırma tek kalıpta, her vuruşta bir parça. Bükümler bant boyunca yatar ve aşağı yapılır; parçalar ayırma istasyonuna kadar tabanlarındaki köprüyle birbirine bağlı kalır.",
+    note: "Delme, çentik açma, bükme ve ayırma tek kalıpta, her vuruşta bir parça. Bükümler bant boyunca yatar; birden çok büküm uçtan tabana doğru, her kademe ayrı istasyonda, aşağı ya da yukarı yapılır. Parçalar ayırma istasyonuna kadar tabanlarındaki köprüyle birbirine bağlı kalır.",
     inputs: [
       { k: "part", l: "Bükümlü parça", t: "part", d: PROGSAMPLE },
       sel("way", "Bu kalıpta yapılacak büküm", "auto", (v) => [
@@ -570,8 +736,9 @@ export const PROGDIES = {
       need(v.mw >= 2, "Dişide en az et 2 mm'den küçük olamaz");
       need(v.tol <= S / 2, "Kalınlık toleransı sac kalınlığının yarısından küçük olmalı");
       const ways = waysHere(part, S);
-      need(ways.length, "Bu kalıp tek 90° büküm ya da karşılıklı iki 90° büküm içindir");
+      need(ways.length, "Bu kalıp bant boyunca yatan 90° bükümler içindir; parçada 90° büküm yok");
       const size = (w) =>
+        (w.chain ? 1e9 : 0) +
         w.on.length * 1e6 +
         w.on.reduce(
           (s, i) =>
@@ -579,14 +746,13 @@ export const PROGDIES = {
           0,
         );
       const way = ways.find((w) => w.id === v.way) || ways.reduce((m, w) => (size(w) > size(m) ? w : m));
-      const { loops, F, w, h: tall } = onStrip(part, way.on);
+      const { loops, F, w, h: tall } = onStrip(part, way);
       const [outer, ...holes] = loops;
       const tau = 0.8 * Rm;
-      const r = F[0].r;
-      const Z = zone(PI / 2, r, S);
       const P0 = points(outer, 4);
-      const up = F.find((f) => f.s > 0);
-      const dn = F.find((f) => f.s < 0);
+      const up = F.find((f) => f.s > 0 && !f.k); // the bends next to the base
+      const dn = F.find((f) => f.s < 0 && !f.k);
+      const levels = Math.max(...F.map((f) => f.k)) + 1;
       const { a, step, probe, side, edge, mid, B, face, y1, y0, last, N2, trim, ex } = stripOf({
         v,
         S,
@@ -594,23 +760,25 @@ export const PROGDIES = {
         tall,
         outer,
         holes,
-        r,
-        Z,
         up,
         dn,
       });
-      const { at, H, gn, late, Nb, Nc, inner, pilots } = stationsOf({
+      // behind a bend that goes down stands a heel block, which needs its own length before the next bend
+      const heeled = F.some((f) => f.dn && f.k > 0);
+      const apart = heeled ? Math.ceil((heelOf(w + 2, screwOf(B, S)) + 3) / step) : 1;
+      const { at, H, gn, late, Nb, Nc, bendAt, inner, pilots } = stationsOf({
         v,
         S,
         warn,
         tall,
         holes,
-        r,
         up,
         dn,
         step,
         face,
         N2,
+        levels,
+        apart,
       });
       // the block that the shoulder of the strip meets, a step behind the shoulder that the side cutter leaves
       const block = trim
@@ -630,29 +798,32 @@ export const PROGDIES = {
         );
       }
       const { Sp, Fn, Fc, Fcut, sumL, Pb, hold, Fs } = forcesOf({ S, Rm, F, tau, last, N2, H });
-      const { legs, rm, gapW, Db, da, least, shortest, T, ds, capD, capH, h, ts, island } = bendOf({
+      const { legs, rm, gapW, Db, da, least, shortest, T, ds, capD, capH, h, ts, island, r, deep, high, rise } = bendOf(
+        {
+          v,
+          S,
+          Rm,
+          warn,
+          E,
+          F,
+          tall,
+          P0,
+          edge,
+          B,
+          face,
+          inner,
+          pilots,
+          Fcut,
+          bendAt,
+        },
+      );
+      const lanes = lanesOf({ legs, step, gapW });
+      const wall = toolsOf({ legs, mid, B, gapW, step, h, Db, Pb, sumL });
+      // the stripper itself makes the bends that go up
+      const Pu = legs.reduce((q, f) => q + (f.dn ? 0 : (Pb * f.L) / sumL), 0);
+      const need2 = Math.max(Fs, hold + 1.2 * Pu + (rise ? 6 * lifterOf(rise).F : 0));
+      const { xl0, stopGap, xn0, shank, cop, pad, mx } = springsOf({
         v,
-        S,
-        Rm,
-        warn,
-        E,
-        F,
-        tall,
-        outer,
-        r,
-        Z,
-        P0,
-        edge,
-        B,
-        face,
-        inner,
-        pilots,
-        Fcut,
-      });
-      const { xl0, stopGap, xn0, wall, shank, cop, pad, mx, need2 } = springsOf({
-        v,
-        up,
-        dn,
         step,
         mid,
         B,
@@ -669,22 +840,22 @@ export const PROGDIES = {
         block,
         Nb,
         Nc,
-        inner,
         pilots,
         Fn,
         Fc,
         Fcut,
         sumL,
         Pb,
-        hold,
-        Fs,
+        need2,
         legs,
         gapW,
+        lanes,
+        wall,
         T,
         ds,
         capD,
       });
-      const { total, need1, press, stop, hd, a1, ps, Op, l, tb, lift, t1, t2, shut, post, land } = heightsOf({
+      const { total, need1, press, stop, hd, a1, ps, Op, l, tb, lift, t1, t2, shut, post, land, spring } = heightsOf({
         v,
         S,
         warn,
@@ -708,14 +879,21 @@ export const PROGDIES = {
         shank,
         pad,
         block,
+        rise,
       });
-      // the block behind each bending punch takes its side thrust
-      const heelH = h + S + rm + 5;
+      const lifters = liftersOf({
+        ...{ rise, step, edge, lanes, legs, H, N2, last, at, gn, late, Nc, pilots, stop, block, pad, xl0 },
+        xr: mx + pad.X,
+      });
+      need(shut - t1 - 6 > T + rise + high, "Kollar bu kalıp tipi için çok uzun");
+      // the block behind each bending punch takes its side thrust; it meets the punch above the slim nose
+      const slim = Math.max(0, ...wall.map((q) => (q.dn && q.nose?.h) || 0));
+      const heelH = h + S + rm + 5 + slim;
       const thrust = (Pb / F.length) * (heelH - 5);
-      const heelL = Math.max(...wall.map((q) => q.x1 - q.x0), 2 * EDGE + 5 * ds);
-      const bendAt = (t) => thrust / ((heelL * t * t) / 6);
+      const heelL = heelOf(Math.max(...wall.map((q) => q.x1 - q.x0)), ds);
+      const heelAt = (t) => thrust / ((heelL * t * t) / 6);
       let th = Math.max(25, 2 * ds + 10);
-      while (bendAt(th) > 150) th += 5;
+      while (heelAt(th) > 150) th += 5;
       const lf = l - a1;
       const buckle = H.map((q) => {
         const d = q.round ? q.round.d + v.es : null;
@@ -728,12 +906,12 @@ export const PROGDIES = {
       const options = ways.map((q) => {
         const o = { key: q.id, l: q.l, on: q === way, set: { way: q.id } };
         try {
-          const n = onStrip(part, q.on);
+          const n = onStrip(part, q);
           const [out0, ...in0] = n.loops;
           const st = stripOf({
-            ...{ v, S, w: n.w, tall: n.h, outer: out0, holes: in0, r: n.F[0].r, Z: zone(PI / 2, n.F[0].r, S) },
-            up: n.F.find((f) => f.s > 0),
-            dn: n.F.find((f) => f.s < 0),
+            ...{ v, S, w: n.w, tall: n.h, outer: out0, holes: in0 },
+            up: n.F.find((f) => f.s > 0 && !f.k),
+            dn: n.F.find((f) => f.s < 0 && !f.k),
           });
           const net = inside(out0).A - in0.reduce((x, L) => x + inside(L).A, 0);
           const whole0 = st.B + st.trim;
@@ -776,12 +954,15 @@ export const PROGDIES = {
           `Büküm çizgisi bandın hadde yönüne paralel; iç yarıçap ${f2(r)} mm çatlamaya yakın olabilir (hadde yönüne dik bükümde en az ${f2(least)}). Bandı enine hadde yönlü kestirin ya da yarıçapı büyütün`,
         );
       if (small) warn.push(`Sac kalınlığından küçük ${small} delik var; zımba kırılabilir`);
+      const bendList = [...new Set(legs.map((q) => q.st + 1))].sort((p, q) => p - q).join("., ");
       const near = H.filter((q) => {
         const b = boxOfPts(points(q.loop, 10));
         return F.some((f) => f.y > b[1] - r - 2 * S && f.y < b[3] + r + 2 * S);
       }).length;
       if (near) warn.push(`${near} delik büküme çok yakın (${f2(r + 2 * S)} mm içinde); bükülünce şekli bozulur`);
       const others = part.folds.length - way.on.length;
+      if (!way.chain && chainsOf(part, S)?.why)
+        warn.push(`Parçanın bütünü bu kalıpta bükülemez: ${chainsOf(part, S).why}`);
       if (others) warn.push(`Parçada başka ${others} büküm var; onlar bu kalıptan sonra ayrı kalıpta yapılmalı`);
       if (Math.abs(cop[0] - mx) > pad.X / 3)
         warn.push("Basınç merkezi kalıp ortasından uzak; bağlama sapı basınç merkezine kondu");
@@ -807,7 +988,7 @@ export const PROGDIES = {
       now.push([shown(at(last.loop, Nc)), "p"]);
       const xe = (Nc + 0.5) * step + a / 2;
       const blocks = wall.map((q) => {
-        const f = legs.find((x) => x.s === q.s);
+        const f = legs.find((x) => x.s === q.s && x.k === q.k);
         const y = [f.y, f.s > 0 ? edge[0] : -edge[1]];
         return [
           [
@@ -816,12 +997,12 @@ export const PROGDIES = {
             [q.x1, y[1]],
             [q.x0, y[1]],
           ],
-          "s",
+          q.dn ? "s" : "g",
         ];
       });
       const gone = legs.map((f) => {
         const y = [f.face + f.s * S, f.s > 0 ? edge[0] + OVER : -edge[1] - OVER];
-        const x = [(Nb + 0.5) * step - a / 2, xe];
+        const x = [(f.st + 0.5) * step - a / 2, xe];
         return [
           [
             [x[0], y[0]],
@@ -832,9 +1013,11 @@ export const PROGDIES = {
           "n",
         ];
       });
-      const dots = [...(stop ? [[stop.x, stop.y, stop.r, "w"]] : []), ...pilots.map((p) => [...p.c, p.d / 2, "e"])].map(
-        ([x, y, q, k]) => [points(circleLoop([x, y], 2 * q), 15), k],
-      );
+      const dots = [
+        ...(stop ? [[stop.x, stop.y, stop.r, "w"]] : []),
+        ...pilots.map((p) => [...p.c, p.d / 2, "e"]),
+        ...lifters.map((p) => [...p, spring.d / 2, "d"]),
+      ].map(([x, y, q, k]) => [points(circleLoop([x, y], 2 * q), 15), k]);
       return {
         warn,
         options,
@@ -866,7 +1049,13 @@ export const PROGDIES = {
           ],
           key: [
             ["p", "Bu vuruşta kesilen"],
-            ["s", "Bu vuruşta aşağı bükülen kol"],
+            ...(legs.some((q) => q.dn) ? [["s", "Bu vuruşta aşağı bükülen kol"]] : []),
+            ...(rise
+              ? [
+                  ["g", "Bu vuruşta yukarı bükülen kol"],
+                  ["d", "Bandı kaldıran pim"],
+                ]
+              : []),
             ["w", block ? "Yan çakı dayaması" : "Dayama pimi"],
             ...(pilots.length ? [["e", "Arama pimi"]] : []),
             ["a", "Bant"],
@@ -908,7 +1097,14 @@ export const PROGDIES = {
           Nb,
           Nc,
           inner,
+          lanes,
           wall,
+          levels,
+          rise,
+          high,
+          slim,
+          lifters,
+          spring,
           gapW,
           rm,
           Db,
@@ -949,7 +1145,7 @@ export const PROGDIES = {
           hd,
         },
         rows: [
-          ["Kalıp", way.on.length > 1 ? "U parça" : "L parça", word(way.l).split(": ")[1]],
+          ["Kalıp", way.chain ? "Çok bükümlü" : way.on.length > 1 ? "U parça" : "L parça", word(way.l).split(": ")[1]],
           [
             "Bant genişliği",
             wide,
@@ -974,8 +1170,8 @@ export const PROGDIES = {
             "İstasyon sayısı",
             Nc + 1,
             late
-              ? `çentik ${gn + 1}. ve ${gn + 2}., bükme ${Nb + 1}., ayırma ${Nc + 1}. istasyonda`
-              : `çentik ${gn + 1}., bükme ${Nb + 1}., ayırma ${Nc + 1}. istasyonda`,
+              ? `çentik ${gn + 1}. ve ${gn + 2}., bükme ${bendList}., ayırma ${Nc + 1}. istasyonda`
+              : `çentik ${gn + 1}., bükme ${bendList}., ayırma ${Nc + 1}. istasyonda`,
           ],
           ["Köprü genişliği", y1 - y0, `mm (en az ${f2(Math.max(6, 3 * S))})`, pass(y1 - y0 >= Math.max(6, 3 * S))],
           ["Kesme kuvveti", Fcut / 1000, "kN"],
@@ -993,12 +1189,34 @@ export const PROGDIES = {
           ["Bükmede sac boşluğu", gapW, `mm (sac ${f2(S)})`],
           ["Bükme adasının yan açısı", deg(da), "° (içeri, geri yaylanma için)"],
           ["Parçadaki iç yarıçap", r, `mm (en az ${f2(least)})`, pass(r >= least - 1e-6)],
+          ...(rise
+            ? [
+                ["Bandın kalkışı", rise, "mm (beslemeden önce yukarı büküm bloğunun üstünden geçer)"],
+                [
+                  "Bandı kaldıran pimler",
+                  `${lifters.length} × Ø${spring.d}`,
+                  `yay Ø${f2(spring.spring)}×${spring.L0}, kapalıyken ${say(lifters.length * spring.F)} N`,
+                ],
+              ]
+            : []),
+          ...(wall.some((q) => q.nose || !q.dn)
+            ? [
+                [
+                  "Bükme zımbası ve bloğunda eğilme",
+                  Math.max(...wall.map((q) => q.stress)),
+                  "MPa (en çok 600, sertleştirilmiş çelik)",
+                  pass(Math.max(...wall.map((q) => q.stress)) <= 600),
+                ],
+              ]
+            : []),
           ["En kısa kol, dıştan", shortest, `mm (en az ${f2(r + 2 * S)})`, pass(shortest >= r + 2 * S - 1e-6)],
           ...(H.length ? [["Burkulma emniyeti (en ince zımba)", worst, "en az 1,78", pass(worst >= 1.78)]] : []),
-          ["Arka dayamada eğilme", bendAt(th), "MPa (en çok 150)", pass(bendAt(th) <= 150)],
+          ...(wall.some((q) => q.dn)
+            ? [["Arka dayamada eğilme", heelAt(th), "MPa (en çok 150)", pass(heelAt(th) <= 150)]]
+            : []),
           ["Kalıp plakaları", `${f2(2 * pad.X)}×${f2(2 * pad.Y)}`, "mm"],
           ["Kapalı kalıp yüksekliği", shut, "mm (sap hariç)"],
-          ["Pres stroku", T + S + 15, "mm (en az)"],
+          ["Pres stroku", T + S + 15 + (rise ? rise + high : 0), "mm (en az)"],
           ["1 m banttan", Math.floor(1000 / step), "parça"],
         ],
         steps: [
@@ -1011,6 +1229,9 @@ export const PROGDIES = {
           ["Kesme boşluğu", "Sp = c·S·√τ, c = 0,005", `${f2(Sp)} mm`],
           ["Bükme kuvveti", "Pb = 0,22·S·L·σb", `L = ${say(sumL)} mm ; ${say(Pb / 1000)} kN`],
           ["Baskı", "Sıyırma ile 0,3·Pb değerinin büyüğü", `${say(Fs / 1000)} ; ${say(hold / 1000)} kN`],
+          ...(rise
+            ? [["Yukarı büküm", "0,3·Pb + 1,2·yukarı büküm + bandı kaldıran yaylar", `${say(need2 / 1000)} kN`]]
+            : []),
           ["Sıyırıcı yolu", "S + bükme zımbasının dalması + 1", `${f2(T)} mm`],
           ["Bükme zımbasının dalması", "rm + r + 2·S + 2", `${f2(Db)} mm`],
           ["Geri yaylanma", "tan Δα = 0,75·l·σb/((1 − k)·S·E)", `${f2(deg(da))}°`],

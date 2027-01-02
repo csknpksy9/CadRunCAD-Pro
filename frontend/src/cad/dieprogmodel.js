@@ -7,9 +7,22 @@ import { EDGE, PINS } from "./diecalc";
 import { WHOLE, fitting, frame, holding } from "./dieframe";
 import { blockPart } from "./diebendmodel";
 import { PITCH, block, located } from "./diecompmodel";
-import { SHARP, capScrew, downwards, gripsOf, pin, placed, sink, sinkRound, sized, turned, upwards } from "./diemodel";
+import {
+  SHARP,
+  capScrew,
+  headed,
+  downwards,
+  gripsOf,
+  pin,
+  placed,
+  sink,
+  sinkRound,
+  sized,
+  turned,
+  upwards,
+} from "./diemodel";
 import { roundUp } from "./machfields";
-import { boxOfPts, entities, moved, points } from "./dieshape";
+import { boxOfPts, cornered, entities, moved, points } from "./dieshape";
 
 const STEEL = "Çelik";
 const HEAD = 5;
@@ -19,12 +32,14 @@ const f3 = (v) => String(+v.toFixed(3)).replace(".", ",");
 const neat = (v) => +v.toFixed(4);
 const xy = (L) => L.map((p) => [p.x, p.y]);
 const spot = (p) => ({ x: neat(p[0]), y: neat(p[1]) });
+const wider = (L, by) => L.map((loop) => cornered(loop, by + 0.05)); // roundings smaller than that would vanish
 const SMALL = { 5: [8.5, 5], 6: [10, 6], 8: [13, 8] };
 
 // The blocks behind the bending punches, which take their side thrust
-function addHeels({ o, q, ds, tapped, dowel, dx, dy, z, xn }) {
-  const heels = o.wall.map((w) => {
-    const x0 = Math.max(xn + 1, w.x0 + dx - 1);
+function addHeels({ o, q, ds, tapped, dowel, dx, dy, z }) {
+  const own = o.wall.filter((w) => w.dn);
+  const heels = own.map((w) => {
+    const x0 = Math.max((w.st - 0.5) * o.step + dx + 1, w.x0 + dx - 1);
     const x1 = x0 + o.heelL + 1;
     const yb = neat(w.in + w.s * w.t + dy + w.s * 0.02);
     const xm = (x0 + x1) / 2;
@@ -42,7 +57,7 @@ function addHeels({ o, q, ds, tapped, dowel, dx, dy, z, xn }) {
   heels.forEach((g, i) =>
     q.add(
       blockPart({
-        key: i ? "heel2" : "heel",
+        key: i ? `heel${i + 1}` : "heel",
         name: heels.length > 1 ? `Karşı dayama ${i + 1}` : "Karşı dayama",
         text: "C60, 52 HRC",
         hard: "52 HRC",
@@ -70,9 +85,94 @@ function addHeels({ o, q, ds, tapped, dowel, dx, dy, z, xn }) {
   );
   return { heels };
 }
+// The blocks that stand proud of the die: the strip comes down past them and its legs stay up. Screws and pins from below
+function addBlocks({ o, q, ds, tapped, dowel, dx, dy, z }) {
+  const blocks = o.wall
+    .filter((w) => !w.dn)
+    .map((w) => {
+      const half = neat((w.x1 - w.x0) / 2);
+      const xm = neat((w.x0 + w.x1) / 2 + dx);
+      const y = neat(w.in + dy);
+      // along the strip where they find room there, else one behind the other
+      const wide = 2 * half >= 9.5 * ds;
+      const t = Math.max(w.t, wide ? 0 : 7.2 * ds);
+      const line = [1.2 * ds, 2.9 * ds].map((c) => (wide ? half : t / 2) - c);
+      const spots = (c) => [-1, 1].map((i) => (wide ? { x: t / 2, y: neat(i * c) } : { x: neat(t / 2 + i * c), y: 0 }));
+      return { ...w, t, half, xm, y, scr: spots(line[0]), dow: spots(line[1]) };
+    });
+  const H = neat(o.h + o.Db);
+  blocks.forEach((w, i) => {
+    const out = (p) => ({ x: neat(w.xm - w.s * p.y), y: neat(w.y + w.s * p.x) });
+    q.add(
+      blockPart({
+        key: `rise${i + 1}`,
+        name: blocks.length > 1 ? `Yukarı bükme bloğu ${i + 1}` : "Yukarı bükme bloğu",
+        text: `${o.tool[0].split(" ")[0]}, ${o.tool[1]}`,
+        hard: o.tool[1],
+        y: [-w.half, w.half],
+        prof: [
+          [0, 0],
+          [w.t, 0],
+          ...(w.nose
+            ? [
+                [w.t, neat(H - w.nose.h), 1],
+                [w.nose.t, neat(H - w.nose.h)],
+                [w.nose.t, H, 1],
+              ]
+            : [[w.t, H, 1]]),
+          [0, H, o.rm],
+        ],
+        holes: [...tapped(w.scr, 0), ...dowel(w.dow, 0)],
+        rough: [{ v: "front", p: [0, H - o.rm - 4], dir: [-1, 0], a: "Ra 0,2" }],
+        notes: [
+          `Dişi plakanın üstünden ${f3(o.Db)} mm yüksektir; sıyırıcı bandı bastırınca kol bu bloğa dayanıp yukarı bükülür`,
+          `Uç yarıçapı R${f3(o.rm)}, sac değen yüzler parlatılacak`,
+        ],
+      }),
+      w.s > 0 ? place([w.xm, w.y, z.die], [0, 1, 0], [-1, 0, 0]) : place([w.xm, w.y, z.die], [0, -1, 0], [1, 0, 0]),
+    );
+    w.scr = w.scr.map(out);
+    w.dow = w.dow.map(out);
+    w.yb = neat(w.y + w.s * (w.t - o.th));
+  });
+  return blocks;
+}
+// The pins that lift the strip over those blocks, with their springs and plugs in the lower shoe
+function addLifters({ o, q, dx, dy, z }) {
+  if (!o.rise) return [];
+  const { d, D, head, plug, len, spring, rod, L0 } = o.spring;
+  const spots = o.lifters.map((p) => spot([p[0] + dx, p[1] + dy]));
+  const top = z.sheet;
+  const foot = neat(z.die - o.rise - head);
+  const L = neat(top - foot - head);
+  const put = (z0) => spots.map((p) => upwards([p.x, p.y, neat(z0)]));
+  q.add(
+    headed("lifter", `Kaldırma pimi Ø${d}×${f3(L)}`, d, [D, head], L, { text: "1.2842, 58 HRC" }),
+    ...put(foot + head),
+  );
+  q.add(
+    cylPart("liftspring", `Kaldırma yayı Ø${f3(spring)}×${L0}`, neat(spring - 0.5), len, {
+      di: rod,
+      mat: STEEL,
+      text: "Yay çeliği, hafif yük",
+      std: "ISO 10243",
+    }),
+    ...put(foot - len),
+  );
+  const low = neat(foot - len);
+  q.add(
+    cylPart("liftplug", `Ayar tapası M16×${f3(Math.min(plug, low))}`, 14, neat(Math.min(plug, low)), {
+      mat: STEEL,
+      text: "Çelik 45H",
+      std: "ISO 4026",
+    }),
+    ...put(low - Math.min(plug, low)),
+  );
+  return spots;
+}
 
 // The strip, flat up to the bend and bent from there on, and the finished part
-function addStrip({ o, q, S, r, step, es, gn, Nb, Nc, dx, dy, X, at, z, last }) {
+function addStrip({ o, q, S, step, es, gn, Nb, Nc, dx, dy, X, at, z, last }) {
   const flat0 = -X - 15;
   const half = neat((Nb - 0.5) * step + dx);
   const end = neat((Nc + 0.5) * step + dx);
@@ -101,22 +201,34 @@ function addStrip({ o, q, S, r, step, es, gn, Nb, Nc, dx, dy, X, at, z, last }) 
       more?.after?.(m, ref);
     },
   });
-  const bend = (m, ref, x, y, w) =>
-    m.add("bend", "smbend", "Bükümler", {
-      sketch: m.sketch(
-        "bsk",
-        "Büküm çizgileri",
-        XY(S),
-        o.F.map((f, i) => line(`b${i}`, [neat(x - w), neat(f.y + dy)], [neat(x + w), neat(f.y + dy)])),
-      ),
-      face: { f: `${ref("body")}/end` },
-      fix: [neat(x), neat(y), S],
-      angle: 90,
-      flip: 1,
-      r,
-      k: 0.44,
-      pos: "mid",
-    });
+  // the bends from level k on, the outermost ones first
+  const bend = (m, ref, x, y, w, k) => {
+    const G = new Map();
+    [...o.F]
+      .sort((a, b) => b.k - a.k)
+      .filter((f) => f.k >= k)
+      .forEach((f) => {
+        const g = `${f.k}|${f.dn}|${f.r}`;
+        G.set(g, [...(G.get(g) || []), f]);
+      });
+    [...G.values()].forEach((L, n) =>
+      m.add(n ? `bend${n}` : "bend", "smbend", "Bükümler", {
+        sketch: m.sketch(
+          n ? `bsk${n}` : "bsk",
+          "Büküm çizgileri",
+          XY(S),
+          L.map((f, i) => line(`b${i}`, [neat(x - w), neat(f.y + dy)], [neat(x + w), neat(f.y + dy)])),
+        ),
+        face: { f: `${ref("body")}/end`, p: [neat(x), neat(y), S] }, // once a leg is bent, its own faces have the same name
+        fix: [neat(x), neat(y), S],
+        angle: 90,
+        ...(L[0].dn ? { flip: 1 } : {}),
+        r: L[0].r,
+        k: 0.44,
+        pos: "mid",
+      }),
+    );
+  };
   const pierced = (from, to) =>
     o.punches.flatMap((p) =>
       Array.from({ length: to - from + 1 }, (_, i) => from + i)
@@ -131,6 +243,8 @@ function addStrip({ o, q, S, r, step, es, gn, Nb, Nc, dx, dy, X, at, z, last }) 
     );
   const web = neat((o.y0 + o.y1) / 2 + dy);
   const b0 = boxOfPts(points(at(o.loops[0], gn + 1 + late), 4));
+  const bent = [...new Set(o.wall.map((w) => w.st))].sort((a, b) => a - b); // the stations that bend
+  const stages = bent.map((i) => i + 1).join(", ");
   const planned = {
     views: [{ ...TOP, id: "front", at: undefined, hidden: false }],
     dims: [
@@ -147,8 +261,8 @@ function addStrip({ o, q, S, r, step, es, gn, Nb, Nc, dx, dy, X, at, z, last }) 
       `Besleme yönü: soldan sağa, adım ${f3(step)} mm`,
       `Parçalar arası ${f3(step - o.w)} mm, malzemeden yararlanma %${f3(Math.round(o.use * 1000) / 10)}`,
       late
-        ? `İstasyonlar: ${gn ? "delme" : "delme ve"} ${gn ? `1-${gn}, ` : ""}arka çentik ${gn + 1}, ön çentik ve dayama ${gn + 2}, boş ${gn + 3}, bükme ${Nb + 1}, ayırma ${Nc + 1}`
-        : `İstasyonlar: ${gn ? "delme" : "delme ve"} ${gn ? `1-${gn}, ` : ""}çentik ${gn + 1}, dayama ${gn + 2}, boş ${gn + 3}, bükme ${Nb + 1}, ayırma ${Nc + 1}`,
+        ? `İstasyonlar: ${gn ? "delme" : "delme ve"} ${gn ? `1-${gn}, ` : ""}arka çentik ${gn + 1}, ön çentik ve dayama ${gn + 2}, boş ${gn + 3}, bükme ${stages}, ayırma ${Nc + 1}`
+        : `İstasyonlar: ${gn ? "delme" : "delme ve"} ${gn ? `1-${gn}, ` : ""}çentik ${gn + 1}, dayama ${gn + 2}, boş ${gn + 3}, bükme ${stages}, ayırma ${Nc + 1}`,
       "Hadde yönü bant boyuncadır",
     ],
   };
@@ -159,12 +273,23 @@ function addStrip({ o, q, S, r, step, es, gn, Nb, Nc, dx, dy, X, at, z, last }) 
     }),
     place([0, 0, z.sheet]),
   );
-  q.add(
-    sheet("stripb", "Bant, bükülmüş bölüm", half, end, pierced(Nb, Nc), [...notched(Nb - 1, Nc), last], {
-      after: (m, ref) => bend(m, ref, (Nb + 0.5) * step + dx, web, 1.4 * step),
-    }),
-    place([0, 0, z.sheet]),
-  );
+  bent.forEach((st, i) => {
+    const to = bent[i + 1];
+    const upTo = to ? to - 1 : Nc;
+    const mid = (st + upTo) / 2;
+    q.add(
+      sheet(
+        i ? `stripb${i + 1}` : "stripb",
+        bent.length > 1 ? `Bant, ${i + 1}. bükümden sonra` : "Bant, bükülmüş bölüm",
+        neat((st - 0.5) * step + dx),
+        to ? neat((to - 0.5) * step + dx) : end,
+        pierced(st, upTo),
+        [...notched(st - 1, to || Nc), ...(to ? [] : [last])],
+        { after: (m, ref) => bend(m, ref, mid * step + dx, web, ((upTo - st + 1) / 2 + 0.4) * step, o.levels - 1 - i) },
+      ),
+      place([0, 0, z.sheet]),
+    );
+  });
   const Np = Nc + 1.3;
   const own = moved(o.loops[0], 0, [0, dy]);
   const right = boxOfPts(points(own, 4))[2];
@@ -186,7 +311,7 @@ function addStrip({ o, q, S, r, step, es, gn, Nb, Nc, dx, dy, X, at, z, last }) 
           op: "new",
           h: S,
         });
-        bend(m, ref, right - 1, web, 2 * right);
+        bend(m, ref, right - 1, web, 2 * right, 0);
       },
     },
     place([Np * step + dx, 0, z.sheet]),
@@ -201,8 +326,6 @@ function addStripper({
   es,
   pad,
   lift,
-  dy,
-  Y,
   slack,
   cutTol,
   z,
@@ -215,14 +338,13 @@ function addStripper({
   cuts,
   all,
   spots,
-  up,
-  dn,
+  steps,
   shape,
   neck,
   guides,
+  curves,
 }) {
   const [sd, st, sh, sk] = pad.screw;
-  const inner = [up ? neat(up.in + dy - 0.3) : Y, dn ? neat(dn.in + dy + 0.3) : -Y];
   const Dw = +(pad.D * Math.sqrt(1 + ((1 - pad.rod ** 2 / pad.D ** 2) * (pad.L0 - pad.len)) / pad.len)).toFixed(2);
   const pocket = roundUp(Dw + 1, 0.5);
   const passes = [
@@ -237,11 +359,11 @@ function addStripper({
       mat: STEEL,
       t: ts,
       tolT: "±0,02",
-      P: shape(inner[0], inner[1]),
+      P: shape(steps),
       loc: "±0,02",
       pos: "0,03",
       cutX: points(last)[0][0],
-      dims: [...neck(inner[0], inner[1], "±0,1"), ...all(slack, es / 2 + slack, cutTol, "±0,02")],
+      dims: [...neck(steps, "±0,1"), ...all(slack, es / 2 + slack, cutTol, "±0,02")],
       holes: [
         ...spots.map((p) => ({ ...p, d: neat(st * 0.85), text: `M${st}` })),
         ...passes,
@@ -253,6 +375,7 @@ function addStripper({
         "Bükme sırasında bandı ada üstünde tutar; alt yüz taşlanacak",
       ],
       extra: (m, b) => {
+        curves(m, b);
         sink(m, b, "win", "Zımba geçişleri", cuts, 0, ts, slack);
         if (block) sink(m, b, "stopwin", "Yan çakı dayaması geçişi", [block.loop], 0, ts, 1);
         sink(
@@ -497,19 +620,21 @@ function addPunches({
     );
   }
   // bending punches: seen along the strip, the rounded corner towards the island
-  const bends = o.wall.map((w) => {
-    const x0 = w.x0 + dx;
-    const x1 = w.x1 + dx;
-    const y = w.in + dy;
-    const Lb = neat(z.back - z.sheet + Db);
-    const xm = (x0 + x1) / 2;
-    const half = (x1 - x0) / 2;
-    const P = box4(x0, Math.min(y, y + w.s * w.t), x1, Math.max(y, y + w.s * w.t));
-    const tie = [8, 6].find((d) => gripsOf(P, d, [], clear).length) || 0;
-    const G = tie ? gripsOf(P, tie, [], clear) : [];
-    ties.push(...G.map((c) => ({ x: c[0], y: c[1], tie, deep: 2 * tie })));
-    return { ...w, y, Lb, xm, half, P, tie, G };
-  });
+  const bends = o.wall
+    .filter((w) => w.dn)
+    .map((w) => {
+      const x0 = w.x0 + dx;
+      const x1 = w.x1 + dx;
+      const y = w.in + dy;
+      const Lb = neat(z.back - z.sheet + Db);
+      const xm = (x0 + x1) / 2;
+      const half = (x1 - x0) / 2;
+      const P = box4(x0, Math.min(y, y + w.s * w.t), x1, Math.max(y, y + w.s * w.t));
+      const tie = [8, 6].find((d) => gripsOf(P, d, [], clear).length) || 0;
+      const G = tie ? gripsOf(P, tie, [], clear) : [];
+      ties.push(...G.map((c) => ({ x: c[0], y: c[1], tie, deep: 2 * tie })));
+      return { ...w, y, Lb, xm, half, P, tie, G };
+    });
   bends.forEach((w, i) =>
     q.add(
       blockPart({
@@ -520,7 +645,13 @@ function addPunches({
         y: [-neat(w.half), neat(w.half)],
         prof: [
           [0, 0, rm],
-          [w.t, 0, 1],
+          ...(w.nose && w.nose.t < w.t
+            ? [
+                [w.nose.t, 0, 1],
+                [w.nose.t, w.nose.h],
+                [w.t, w.nose.h, 1],
+              ]
+            : [[w.t, 0, 1]]),
           [w.t, w.Lb],
           [0, w.Lb],
         ],
@@ -588,6 +719,7 @@ function addUpper({
   headOf,
   ties,
   bends,
+  lifters,
 }) {
   const shoulder = spots.map((p) => ({ ...p, d: sd + 0.5 }));
   const tieHoles = ties.map((p) => ({ x: neat(p.x), y: neat(p.y), d: p.tie + 1, tie: p.tie, deep: p.deep }));
@@ -676,7 +808,7 @@ function addUpper({
   const lower = [...under, ...heels.flatMap((g) => g.scr)];
   const rest = [...lowPins, ...heels.flatMap((g) => g.dow)];
   const drops = (m, b) => {
-    sink(m, b, "drop", "Düşürme boşluğu", cuts, 0, t1, Sp + rel + 0.5);
+    sink(m, b, "drop", "Düşürme boşluğu", wider(cuts, Sp + rel + 0.5), 0, t1, Sp + rel + 0.5);
     sink(
       m,
       b,
@@ -703,7 +835,11 @@ function addUpper({
     xm: cop[0],
     ym: cop[1],
     base: {
-      holes: [...slugs, ...pilots.map((p) => ({ x: p.c[0], y: p.c[1], d: Math.ceil(p.hole + 1) }))],
+      holes: [
+        ...slugs,
+        ...pilots.map((p) => ({ x: p.c[0], y: p.c[1], d: Math.ceil(p.hole + 1) })),
+        ...lifters.map((p) => ({ ...p, d: 14, text: "M16" })),
+      ],
       extra: drops,
       notes: ["Düşürme boşlukları dişi plakadakinden büyük"],
     },
@@ -764,9 +900,7 @@ function addUpper({
     "notch1",
     "notch2",
     "cutoff",
-    "bend1",
-    "bend2",
-    ...q.parts.map((p) => p.key).filter((k) => /^(pierce|pilot|form|tie\d)/.test(k)),
+    ...q.parts.map((p) => p.key).filter((k) => /^(pierce|pilot|form|bend\d|lift|tie\d)/.test(k)),
   ];
   return { dims, whole };
 }
@@ -833,7 +967,7 @@ export function dieProg(o) {
   const low = h - land;
   const stop = o.stop && { ...o.stop, x: o.stop.x + dx, y: o.stop.y + dy };
   // the hard block behind the side cutter: a screw and two pins hold it on the die
-  const block = o.block && blockOf(o.block, dx, dy, S);
+  const block = o.block && blockOf(o.block, dx, dy, S, o.rise);
   const cuts = [...notches, last];
   const all = (off, holeOff, tol, loc) => [
     ...cuts.flatMap((L) => placed(points(L, 6), corner, off, tol, loc)),
@@ -845,74 +979,105 @@ export function dieProg(o) {
   const cop = here(o.cop).map(neat);
   // ---------- die: wide up to the bend, then an island between the legs ----------
   const xn = neat(o.xn + dx);
-  const up = o.wall.find((w) => w.s > 0);
-  const dn = o.wall.find((w) => w.s < 0);
-  const yi = [up ? neat(o.inner[0] + dy - 0.02) : Y, dn ? neat(o.inner[1] + dy + 0.02) : -Y];
-  const shape = (hi, lo) => [
-    [-X, -Y],
-    ...(lo > -Y
-      ? [
-          [xn, -Y],
-          [xn, lo],
-        ]
-      : []),
-    [X, lo],
-    [X, hi],
-    ...(hi < Y
-      ? [
-          [xn, hi],
-          [xn, Y],
-        ]
-      : []),
-    [-X, Y],
-  ];
+  // the edges of the die and of the stripper from the first bend on: [{ x, lo, hi }]
+  const steps = (key, off) =>
+    o.lanes.map((l) => ({
+      x: neat(l.x + dx),
+      lo: l[key][0] > -1e9 ? neat(l[key][0] + dy + off) : -Y,
+      hi: l[key][1] < 1e9 ? neat(l[key][1] + dy - off) : Y,
+    }));
+  const dieSteps = steps("die", 0.02);
+  const padSteps = steps("pad", 0.05).map((l, i) => {
+    // beside a punch a little more air than beside a leg that stands up
+    const air = (s) => (o.wall.some((w) => w.s === s && w.dn && (w.st - 0.5) * step <= o.lanes[i].x + 1e-6) ? 0.25 : 0);
+    return { ...l, lo: l.lo > -Y ? neat(l.lo + air(-1)) : l.lo, hi: l.hi < Y ? neat(l.hi - air(1)) : l.hi };
+  });
+  const { lo: endLo, hi: endHi } = dieSteps.at(-1);
+  const shape = (L) => {
+    const side = (k) =>
+      L.flatMap((l, i) => {
+        const was = i ? L[i - 1][k] : k === "lo" ? -Y : Y;
+        return was === l[k]
+          ? []
+          : [
+              [l.x, was],
+              [l.x, l[k]],
+            ];
+      });
+    return [[-X, -Y], ...side("lo"), [X, L.at(-1).lo], [X, L.at(-1).hi], ...side("hi").reverse(), [-X, Y]];
+  };
   const xs = X - EDGE;
   const ys = Y - EDGE;
   const xw = xn - EDGE;
-  const isle = box4(xn + 4, yi[1], X, yi[0]);
-  const island = gripsOf(isle, ds, [...pilots.map((p) => ({ c: p.c, r: p.d / 2 + ds + 3 })), ...ringed(last, ds)], {
-    c: [0, 0],
-    r: 0,
-  });
+  const liftSpots = o.lifters.map((p) => spot(here(p)));
+  const isle = box4(neat(dieSteps.at(-1).x + 4), endLo, X, endHi);
+  const island = gripsOf(
+    isle,
+    ds,
+    [
+      ...pilots.map((p) => ({ c: p.c, r: p.d / 2 + ds + 3 })),
+      ...liftSpots.map((p) => ({ c: p, r: 7 + ds })),
+      ...ringed(last, ds),
+    ],
+    {
+      c: [0, 0],
+      r: 0,
+    },
+  );
   // where the plate gets narrow, measured from the corner like everything else
-  const neck = (hi, lo, tol) => [
-    { v: "front", k: "h", a: corner, b: [xn, -Y], side: -1 },
-    ...(lo > -Y ? [{ v: "front", k: "v", a: corner, b: [X, lo], side: 1, tol }] : []),
-    ...(hi < Y ? [{ v: "front", k: "v", a: lo > -Y ? [X, lo] : corner, b: [X, hi], side: 1, tol }] : []),
-  ];
+  const neck = (L, tol) =>
+    L.flatMap((l, i) => {
+      const was = L[i - 1] || { lo: -Y, hi: Y };
+      const end = L[i + 1]?.x ?? X;
+      const dim = (y) => ({ v: "front", k: "v", a: corner, b: [end, y], side: 1, tol });
+      return [
+        { v: "front", k: "h", a: corner, b: [l.x, -Y], side: -1 },
+        ...(l.lo !== was.lo ? [dim(l.lo)] : []),
+        ...(l.hi !== was.hi ? [dim(l.hi)] : []),
+      ];
+    });
   const base = [-xs, xw].flatMap((x) => [-1, 1].map((i) => ({ x: neat(x), y: i * ys })));
-  const more = [...(up ? [] : [{ x: xs, y: ys }]), ...(dn ? [] : [{ x: xs, y: -ys }]), ...island.map(spot)];
+  const more = [
+    ...(endHi < Y ? [] : [{ x: xs, y: ys }]),
+    ...(endLo > -Y ? [] : [{ x: xs, y: -ys }]),
+    ...island.map(spot),
+  ];
   const under = [...base, ...more];
   const lowPins = [
     { x: neat(-xs + 2.4 * ds), y: ys },
     { x: neat(xw - 2.4 * ds), y: -ys },
   ];
   const guides = pad.guides.map((p) => spot(here(p)));
-  const guideL = PINS.find((x) => x >= S + 4 + 11);
+  const guideL = PINS.find((x) => x >= S + 4 + o.rise + 11);
   const slugs = round.map((p) => ({ x: p.c[0], y: p.c[1], d: Math.ceil(p.d + 2 * Sp + 2 * rel + 1) }));
-  const profile = (m, b) => {
-    // the edge that the leg is bent over
-    [
-      [up, yi[0], 1],
-      [dn, yi[1], -1],
-    ].forEach(
-      ([w, y, s], i) =>
-        w &&
+  // the rounded edges that the legs are bent over: those of the die for legs that go down, those of the stripper for legs that go up
+  const rounding = (dn, L, z0) => (m, b) =>
+    o.wall
+      .filter((w) => w.dn === dn)
+      .forEach((w, i) => {
+        const r = o.F.find((f) => f.s === w.s && f.k === w.k).r;
+        const n = o.lanes.findIndex((l) => Math.abs(l.x - (w.st - 0.5) * step) < 1e-6);
+        const y = L[n][w.s > 0 ? "hi" : "lo"];
+        // as far as the edge goes on at this place
+        let e = n;
+        while (e + 1 < L.length && L[e + 1][w.s > 0 ? "hi" : "lo"] === y) e += 1;
+        const x1 = L[e + 1]?.x ?? X;
+        const d = dn ? 1 : -1;
+        const c = [neat(y - w.s * r), neat(z0 - d * r)];
+        const a0 = { "1,1": 0, "-1,1": Math.PI / 2, "-1,-1": Math.PI, "1,-1": 1.5 * Math.PI }[`${w.s},${d}`];
         m.add(`edge${i}`, "extrude", "Bükme yarıçapı", {
-          sketch: m.sketch(`edge${i}sk`, "Yarıçap taslağı", { std: "YZ", d: xn }, [
-            line("a", [neat(y - s * r), h], [y, h]),
-            line("b", [y, h], [y, neat(h - r)]),
-            s > 0
-              ? arc("c", [neat(y - r), neat(h - r)], r, 0, Math.PI / 2)
-              : arc("c", [neat(y + r), neat(h - r)], r, Math.PI / 2, Math.PI),
+          sketch: m.sketch(`edge${i}sk`, "Yarıçap taslağı", { std: "YZ", d: L[n].x }, [
+            line("a", [c[0], z0], [y, z0]),
+            line("b", [y, z0], [y, c[1]]),
+            arc("c", c, r, a0, a0 + Math.PI / 2),
           ]),
           op: "cut",
-          h: neat(X - xn),
+          h: neat(x1 - L[n].x),
           flip: 1,
           target: b,
-        }),
-    );
-  };
+        });
+      });
+  const profile = rounding(true, dieSteps, h);
   q.add(
     SHARP(
       platePart({
@@ -921,11 +1086,11 @@ export function dieProg(o) {
         text: steel,
         t: h,
         tolT: "±0,05",
-        P: shape(yi[0], yi[1]),
+        P: shape(dieSteps),
         ...fine,
         cutX: points(last)[0][0],
         dims: [
-          ...neck(yi[0], yi[1], "±0,01"),
+          ...neck(dieSteps, "±0,01"),
           ...located(
             under.map((p) => ({ c: [p.x, p.y] })),
             corner,
@@ -949,6 +1114,7 @@ export function dieProg(o) {
           ...(stop ? [{ x: stop.x, y: stop.y, d: 2 * stop.r, fit: "H7" }] : []),
           ...(block ? block.pins.map((p) => ({ ...p, d: 4, fit: "H7" })) : []),
           ...guides.map((p) => ({ ...p, d: 6, fit: "H7" })),
+          ...liftSpots.map((p) => ({ ...p, d: o.spring.d, fit: "H7" })),
         ],
         notes: [
           `Kesme ağızları zımbadan her yanda ${f3(Sp)} mm büyük; ağız yüksekliği ${land} mm, altı çepeçevre ${f3(rel)} mm geniş`,
@@ -973,7 +1139,7 @@ export function dieProg(o) {
           );
           if (block) sinkRound(m, b, "stoptap", "Yan çakı dayamasının dişi", [{ ...block.scr, d: 4.2 }], h - 14, 14);
           sink(m, b, "cut", "Çentik ve ayırma ağızları", cuts, low, land, Sp);
-          sink(m, b, "relief", "Boşaltma", cuts, 0, low, Sp + rel);
+          sink(m, b, "relief", "Boşaltma", wider(cuts, Sp + rel), 0, low, Sp + rel);
           sink(
             m,
             b,
@@ -1009,13 +1175,13 @@ export function dieProg(o) {
     place([0, 0, z.die]),
   );
   if (stop) {
-    const stopL = +(S + 3 + Math.min(h - 3, 14)).toFixed(1);
+    const stopL = +(S + 3 + o.rise + Math.min(h - 3, 14)).toFixed(1);
     q.add(
       cylPart("stop", `Dayama pimi Ø${f3(2 * stop.r)}×${f3(stopL)}`, neat(2 * stop.r), stopL, {
         mat: STEEL,
         text: "1.2842, 58 HRC",
       }),
-      downwards([stop.x, stop.y, z.strip + 3]),
+      downwards([stop.x, stop.y, z.strip + 3 + o.rise]),
     );
   }
   if (block) {
@@ -1047,13 +1213,25 @@ export function dieProg(o) {
       }),
       place([block.x, block.y, z.sheet]),
     );
-    q.add(capScrew("stopscr", 5, 16, SMALL[5]), downwards([block.scr.x, block.scr.y, neat(z.sheet + block.t - 6)]));
-    q.add(pin("stoppin", 4, 20), ...block.pins.map((p) => downwards([p.x, p.y, neat(z.sheet + block.t - 1)])));
+    q.add(
+      capScrew("stopscr", 5, fitting(block.t + 6, 0), SMALL[5]),
+      downwards([block.scr.x, block.scr.y, neat(z.sheet + block.t - 6)]),
+    );
+    q.add(
+      pin(
+        "stoppin",
+        4,
+        PINS.find((x) => x >= block.t + 9),
+      ),
+      ...block.pins.map((p) => downwards([p.x, p.y, neat(z.sheet + block.t - 1)])),
+    );
   }
-  q.add(pin("guide", 6, guideL), ...xy(guides).map(([x, y]) => downwards([x, y, z.strip + 4])));
-  const { heels } = addHeels({ o, q, ds, tapped, dowel, dx, dy, z, xn });
+  q.add(pin("guide", 6, guideL), ...xy(guides).map(([x, y]) => downwards([x, y, z.strip + 4 + o.rise])));
+  const { heels } = addHeels({ o, q, ds, tapped, dowel, dx, dy, z });
+  const blocks = addBlocks({ o, q, ds, tapped, dowel, dx, dy, z });
+  addLifters({ o, q, dx, dy, z });
 
-  addStrip({ o, q, S, r, step, es, gn, Nb, Nc, dx, dy, X, at, z, last });
+  addStrip({ o, q, S, step, es, gn, Nb, Nc, dx, dy, X, at, z, last });
 
   const { sd, sh, pocket } = addStripper({
     q,
@@ -1062,8 +1240,6 @@ export function dieProg(o) {
     es,
     pad,
     lift,
-    dy,
-    Y,
     slack,
     cutTol,
     z,
@@ -1076,11 +1252,11 @@ export function dieProg(o) {
     cuts,
     all,
     spots,
-    up,
-    dn,
+    steps: padSteps,
     shape,
     neck,
     guides,
+    curves: rounding(false, padSteps, 0),
   });
 
   const { headOf, ties, bends } = addPunches({
@@ -1141,13 +1317,14 @@ export function dieProg(o) {
     under,
     lowPins,
     slugs,
-    heels,
+    heels: [...heels, ...blocks],
     sd,
     sh,
     pocket,
     headOf,
     ties,
     bends,
+    lifters: liftSpots,
   });
   q.asm = asmSpec(q, {
     whole,
@@ -1156,6 +1333,11 @@ export function dieProg(o) {
     notes: [
       "Kalıp kapalı konumda gösterildi",
       "Besleme yönü soldan sağa",
+      ...(o.rise
+        ? [
+            `Kalıp açılınca pimler bandı ${o.rise} mm kaldırır; bant bu yükseklikte, yukarı bükme bloklarının üstünden sürülür`,
+          ]
+        : []),
       `Kesme boşluğu bir yanda ${f3(Sp)} mm, bükmede sac boşluğu ${f3(gapW)} mm`,
       `Açıkken sıyırıcı ${f3(T)} mm aşağıdadır; önce arama pimi, sonra sıyırıcı, sonra bükme zımbası, en son kesen zımbalar banda ulaşır`,
       "Biten parça adanın sağ ucundan düşer",
@@ -1172,14 +1354,14 @@ export function dieProg(o) {
   return q;
 }
 // Where the block of the side cutter stands on the die, and what holds it
-function blockOf(b, dx, dy, S) {
+function blockOf(b, dx, dy, S, rise) {
   const [x, y] = [neat(b.x + dx + 0.01), neat(b.y0 + dy)];
   const mid = neat(b.y1 - 6 + dy);
   const X = neat((b.x + b.x1) / 2 + dx);
   return {
     x,
     y,
-    t: Math.ceil(S) + 10,
+    t: Math.ceil(S) + 10 + rise,
     scr: { x: X, y: neat(mid - 1) },
     pins: [-1, 1].map((i) => ({ x: neat(X + i * 10), y: mid })),
     loop: box4(neat(x + 0.5), y, neat(b.x1 + dx), neat(b.y1 + dy)).map((p, k, L) => ({
