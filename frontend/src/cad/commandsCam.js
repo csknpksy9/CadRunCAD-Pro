@@ -178,7 +178,7 @@ export const leftText = (c) => `${leftOut(c).join(", ")}: frezeleme Mazatrol bir
 const facesNow = () => getState().bodies.flatMap((b) => b.faces || []);
 // The faces that the clampings before a further one leave to it, without those that its jaws cover
 let keptLeft = null;
-async function leftTo(s, fresh) {
+export async function leftTo(s, fresh) {
   const c = cam(), main = c.setups.find((q) => q.id === s.on) || s;
   if (!main.from) return null;
   if (!fresh && keptLeft?.id === main.id) return keptLeft.set;

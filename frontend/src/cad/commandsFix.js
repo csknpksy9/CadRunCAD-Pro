@@ -6,12 +6,12 @@ import { API } from "./io";
 import { word } from "@/i18n";
 import { camOf, dropSetup, featureText, fitsMachine, mapOp, mapSetup, newOp, newSetup, opName, OPS, otherMaterial } from "./cam";
 import { holding as above, newTool, sentTool, TOOL_KINDS, toolName } from "./camtools";
-import { fromBehind, here, keepMade, makePlan, needsDriven, planAgain, sameDoc, selCam, step, current, sent, setCam, setupHere, setupNow, shapes, why } from "./commandsCam";
+import { fromBehind, here, keepMade, leftTo, makePlan, needsDriven, planAgain, sameDoc, selCam, step, current, sent, setCam, setupHere, setupNow, shapes, why } from "./commandsCam";
 import { DEEP, longer, stouter, unreached } from "./toolfit";
 import { given, putAside, putBack } from "./passes";
 import { asked, early, kN, lighter, limitOf, MAY, mm, parted } from "./flex";
 import { standingAfter } from "./turnleft";
-import { chain, followers, groupsOf, nearChuck, turnText, unfinished } from "./camleft";
+import { chain, followers, groupsOf, nearChuck, onlyLeft, turnText, unfinished } from "./camleft";
 import { GRIPS, f2, hardest, holdName, holding, isJaw, orderOf, pickOf } from "./fixture";
 import { listOf, openCalc } from "./commandsMach";
 import { partName } from "./partname";
@@ -238,7 +238,12 @@ export async function inspect(sid) {
   step("Yarım kalan yer aranıyor");
   await current();
   if (at !== here()) return;
-  const ids = new Set([s, ...followers(cam(), s.id)].map((q) => q.id)), sets = cam().setups.filter((q) => ids.has(q.id) || ids.has(q.on)), L = unfinished(sets, getState().camFound, getState().camRes);
+  const ids = new Set([s, ...followers(cam(), s.id)].map((q) => q.id)), sets = cam().setups.filter((q) => ids.has(q.id) || ids.has(q.on));
+  // what an earlier clamping has made is not missing in the one that sees it again
+  const found = { ...getState().camFound };
+  for (const t of sets) { const kept = await leftTo(t); if (kept && found[t.id]) found[t.id] = onlyLeft(cam(), t, [...found[t.id]], kept); }
+  if (at !== here()) return;
+  const L = unfinished(sets, found, getState().camRes);
   // a hole is drilled from the end where its drill stays shortest; where even that is long, it is said and not split
   const deep = new Map(sets.flatMap((t) => (getState().camFound[t.id] || []).filter((r) => r.k === "hole" && r.refs?.length && (r.fit?.depth || r.depth) > DEEP * r.d).map((r) => [`${t.id}|${key(r.refs[0])}`, r])));
   for (const t of sets) for (const o of t.ops) {
