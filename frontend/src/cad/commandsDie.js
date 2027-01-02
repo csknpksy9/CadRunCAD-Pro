@@ -28,7 +28,8 @@ const opened = (kind, id, v, extra) => {
   if (kind === HEM && !v.part.folds?.some(isHem)) return log(`${v.part.name}: parçada üst üste katlanan (180°) kenar yok. Kenar, Sac Levha sekmesindeki Kıvırma ile katlanır`, "err");
   if (kind === CURL && !v.part.folds?.some((f, i) => isCurl(v.part, i, v.S))) return log(`${v.part.name}: parçada yuvarlatılmış kenar yok. Kenar, Sac Levha sekmesindeki Kıvırma ile, türü Yuvarlak seçilerek yapılır`, "err");
   if (kind === PROG && !waysHere(v.part, v.S).length) return log(`${v.part.name}: tek 90° büküm ya da karşılıklı iki 90° büküm bulunamadı. ${v.part.folds?.length ? "BUKMEKALIBI" : "KESMEKALIBI"} komutunu kullanın`, "err");
-  openCalc(kind, id, { v: [HEM, CURL, PROG].includes(kind) ? { ...v, way: "auto" } : kind === BEND ? { ...v, way: (extra?.one && waysOf(v.part, v.S).find((w) => w.kind === "L")?.id) || "auto" } : { ...v, ...extra } }); log(`${v.part.name}: ${v.part.loops.length - 1} delik${v.part.bends ? `, ${v.part.bends} büküm (açınımı alındı)` : ""} okundu`, "result");
+  openCalc(kind, id, { v: [HEM, CURL, PROG].includes(kind) ? { ...v, way: "auto" } : kind === BEND ? { ...v, way: (extra?.one && waysOf(v.part, v.S).find((w) => w.kind === "L")?.id) || "auto" } : { ...v, ...extra } }); log(`${v.part.name}: ${v.part.loops.length - 1} delik${v.part.bends ? `, ${v.part.bends} büküm (açınımı alındı)` : ""}${v.part.stamps ? `, ${v.part.stamps.length} kabartma` : ""} okundu`, "result");
+  if (kind !== PROG && (v.part.stamps || v.part.strange)) log("Parçada kabartma var; bu kalıp kabartma yapmaz. Bükümlü parçada BUKMELIADIMLIKALIP onu da basar", "warn");
   return undefined;
 };
 // What the body is called and made of
@@ -68,7 +69,7 @@ export async function readPowder(body) {
 // The values that a part of the model brings along
 export async function readPart(where, body, k = 0.44) {
   const d = doc(), { data: q } = await axios.post(`${API}/cad/flat`, { features: payload(d), params: { ...where, k, sheet: 1 } }), { name, mat } = naming(d, body);
-  return { part: { name, bends: q.bends.filter((b) => !b.cross).length, ...sheetOf(q.curves, q.bends.filter((b) => !b.cross)) }, S: +q.t.toFixed(3), ...mat };
+  return { part: { name, bends: q.bends.filter((b) => !b.cross).length, ...sheetOf(q.curves, q.bends.filter((b) => !b.cross), q.stamps) }, S: +q.t.toFixed(3), ...mat };
 }
 export function readLines(d, ids) {
   const own = new Set(ids), { curves } = sketchData(d.entities.filter((e) => own.has(e.id)));

@@ -7,6 +7,7 @@ import { EDGE, PINS } from "./diecalc";
 import { WHOLE, fitting, frame, holding } from "./dieframe";
 import { blockPart } from "./diebendmodel";
 import { PITCH, block, located } from "./diecompmodel";
+import { addShapes, atStation, hollows, pressedIn, throughDie, throughPlate } from "./dieformmodel";
 import { addCamPunches, addCams, underHead } from "./diecammodel";
 import {
   SHARP,
@@ -242,12 +243,24 @@ function addStrip({ o, q, S, step, es, gn, Nb, Nc, dx, dy, X, at, z, last }) {
         .filter((g) => g >= gn + i * late)
         .map((g) => at(L, g)),
     );
+  // what is pressed in, from station `from` to `to`
+  const pressed = (m, ref, from, to, p) => {
+    const i0 = Math.max(from, o.kf);
+    const spots = Array.from({ length: Math.max(0, to - i0 + 1) }, (_, i) => (L) => atStation(o, L, i0 + i, dx, dy));
+    if (o.shapes.length) pressedIn({ o, S }, m, ref, spots, p);
+  };
   const web = neat((o.y0 + o.y1) / 2 + dy);
   const b0 = boxOfPts(points(at(o.loops[0], gn + 1 + late), 4));
   const bent = [...new Set([...o.wall, ...o.slides].map((w) => w.st))].sort((a, b) => a - b); // the stations that bend
   // what is bent from the i-th of them on: the ends first, but those that a slide turns in come last
   const madeBy = (i) => (o.slides.length ? (f) => i > 0 || !f.k : (f) => f.k >= o.levels - 1 - i);
   const stages = bent.map((i) => i + 1).join(", ");
+  const pierced1 = o.kf ?? gn; // the stations before this one only pierce
+  const first = [
+    o.kf === null && !gn ? "delme ve " : "",
+    pierced1 ? `delme 1-${pierced1}, ` : "",
+    o.kf === null ? "" : `kabartma ${o.kf + 1}, `,
+  ].join("");
   const planned = {
     views: [{ ...TOP, id: "front", at: undefined, hidden: false }],
     dims: [
@@ -264,8 +277,8 @@ function addStrip({ o, q, S, step, es, gn, Nb, Nc, dx, dy, X, at, z, last }) {
       `Besleme yönü: soldan sağa, adım ${f3(step)} mm`,
       `Parçalar arası ${f3(step - o.w)} mm, malzemeden yararlanma %${f3(Math.round(o.use * 1000) / 10)}`,
       late
-        ? `İstasyonlar: ${gn ? "delme" : "delme ve"} ${gn ? `1-${gn}, ` : ""}arka çentik ${gn + 1}, ön çentik ve dayama ${gn + 2}, boş ${gn + 3}, bükme ${stages}, ayırma ${Nc + 1}`
-        : `İstasyonlar: ${gn ? "delme" : "delme ve"} ${gn ? `1-${gn}, ` : ""}çentik ${gn + 1}, dayama ${gn + 2}, boş ${gn + 3}, bükme ${stages}, ayırma ${Nc + 1}`,
+        ? `İstasyonlar: ${first}arka çentik ${gn + 1}, ön çentik ve dayama ${gn + 2}, boş ${gn + 3}, bükme ${stages}, ayırma ${Nc + 1}`
+        : `İstasyonlar: ${first}çentik ${gn + 1}, dayama ${gn + 2}, boş ${gn + 3}, bükme ${stages}, ayırma ${Nc + 1}`,
       "Hadde yönü bant boyuncadır",
     ],
   };
@@ -273,6 +286,7 @@ function addStrip({ o, q, S, step, es, gn, Nb, Nc, dx, dy, X, at, z, last }) {
     sheet("strip", "Bant, düz bölüm", flat0, half, pierced(0, Nb - 1), notched(gn, Nb - 1), {
       spec: planned,
       trim: o.trim,
+      after: (m, ref) => pressed(m, ref, 0, Nb - 1, [flat0 + 1, web, S]),
     }),
     place([0, 0, z.sheet]),
   );
@@ -288,7 +302,12 @@ function addStrip({ o, q, S, step, es, gn, Nb, Nc, dx, dy, X, at, z, last }) {
         to ? neat((to - 0.5) * step + dx) : end,
         pierced(st, upTo),
         [...notched(st - 1, to || Nc), ...(to ? [] : [last])],
-        { after: (m, ref) => bend(m, ref, mid * step + dx, web, ((upTo - st + 1) / 2 + 0.4) * step, madeBy(i)) },
+        {
+          after: (m, ref) => {
+            pressed(m, ref, st, upTo, [neat(mid * step + dx), web, S]);
+            bend(m, ref, mid * step + dx, web, ((upTo - st + 1) / 2 + 0.4) * step, madeBy(i));
+          },
+        },
       ),
       place([0, 0, z.sheet]),
     );
@@ -314,6 +333,7 @@ function addStrip({ o, q, S, step, es, gn, Nb, Nc, dx, dy, X, at, z, last }) {
           op: "new",
           h: S,
         });
+        if (o.shapes.length) pressedIn({ o, S }, m, ref, [(L) => moved(L, 0, [0, dy])], [right - 1, web, S]);
         bend(m, ref, right - 1, web, 2 * right, () => true);
       },
     },
@@ -374,6 +394,7 @@ function addStripper({
   neck,
   guides,
   curves,
+  press,
 }) {
   const [sd, st, sh, sk] = pad.screw;
   const Dw = +(pad.D * Math.sqrt(1 + ((1 - pad.rod ** 2 / pad.D ** 2) * (pad.L0 - pad.len)) / pad.len)).toFixed(2);
@@ -407,6 +428,7 @@ function addStripper({
       ],
       extra: (m, b) => {
         curves(m, b);
+        press(m, b);
         sink(m, b, "win", "Zımba geçişleri", cuts, 0, ts, slack);
         if (block) sink(m, b, "stopwin", "Yan çakı dayaması geçişi", [block.loop], 0, ts, 1);
         sink(
@@ -677,6 +699,7 @@ function addPunches({
         : place([w.xm, w.y, z.sheet - Db], [0, -1, 0], [1, 0, 0]),
     ),
   );
+  addShapes({ o, q, dx, dy, z, steel, hard, clear, ties });
   const more = addCamPunches({ o, q, dx, dy, z, steel, hard, clear, ties });
   return { headOf, ties, bends: [...bends, ...more] };
 }
@@ -755,6 +778,7 @@ function addUpper({
       ],
       extra: (m, b) => {
         sink(m, b, "seat", "Zımba yuvaları", cuts, 0, a1, 0);
+        throughPlate({ o, dx: -o.mx, dy: -o.mid }, a1, 0)(m, b);
         sink(
           m,
           b,
@@ -903,7 +927,7 @@ function addUpper({
     "notch1",
     "notch2",
     "cutoff",
-    ...q.parts.map((p) => p.key).filter((k) => /^(pierce|pilot|form|bend\d|lift|tie\d|camspring)/.test(k)),
+    ...q.parts.map((p) => p.key).filter((k) => /^(pierce|pilot|form|bend\d|lift|tie\d|camspring|emboss)/.test(k)),
   ];
   return { dims, whole };
 }
@@ -1142,6 +1166,8 @@ export function dieProg(o) {
         extra: (m, b) => {
           profile(m, b);
           underHead({ o, dx, dy, X })(m, b);
+          hollows({ o, dx, dy }, true, h, -1)(m, b);
+          throughDie({ o, dx, dy })(m, b);
           sinkRound(
             m,
             b,
@@ -1272,6 +1298,10 @@ export function dieProg(o) {
     neck,
     guides,
     curves: rounding(false, padSteps, 0),
+    press: (m, b) => {
+      hollows({ o, dx, dy }, false, 0, 1)(m, b);
+      throughPlate({ o, dx, dy }, ts, slack)(m, b);
+    },
   });
 
   const { headOf, ties, bends } = addPunches({
@@ -1353,11 +1383,7 @@ export function dieProg(o) {
     notes: [
       "Kalıp kapalı konumda gösterildi",
       "Besleme yönü soldan sağa",
-      ...(o.rise
-        ? [
-            `Kalıp açılınca pimler bandı ${o.rise} mm kaldırır; bant bu yükseklikte, yukarı bükme bloklarının üstünden sürülür`,
-          ]
-        : []),
+      ...(o.rise ? [`Kalıp açılınca pimler bandı ${o.rise} mm kaldırır; bant bu yükseklikte sürülür`] : []),
       ...(o.slides.length
         ? [
             "Kamalar kızakları kalıp kapanırken içeri iter; açılınca yaylar geri iter, bant ancak kızaklar geri durunca sürülür",
