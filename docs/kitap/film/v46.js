@@ -8,5 +8,4 @@ film('v46', async (h) => { const { t, S, say, p } = h; const T = async () => con
   await say('Paso ekle: 8, sonra 3 ve 1 mm'); for (const v of ['3', '1']) { await h.id('cam-op-aps-add'); await S(600); const f = p.locator('input[data-testid^=cam-op-aps-]').last(); await f.fill(v); await f.press('Enter'); await calm(); await T(); }
   await p.locator('[data-testid=cam-op-aps-add]').scrollIntoViewIfNeeded(); await S(900); await T(); await h.shot('46-liste'); await h.box('46-kutu', '[data-testid=cam-op-props]');
   await say('Takım yolu yeni derinliklere göre kendiliğinden yenilendi'); await S(1800); console.log(await h.log(6));
-  await t('CAMPOST'); await S(3000); const g = await p.evaluate(() => [...document.querySelectorAll('textarea,pre,code')].map((e) => e.value || e.innerText).join('\n')); require('fs').writeFileSync('/tmp/g46.txt', g);
 });
