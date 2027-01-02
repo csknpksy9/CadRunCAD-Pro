@@ -12491,6 +12491,8 @@
   "Fusion, SketchUp, Shapr3D, Alibre, IronCAD, Creo View": "Fusion, SketchUp, Shapr3D, Alibre, IronCAD, Creo View",
   "{0}: dosyada gizlenmiş {1} grup ya da gövde getirilmedi. Gerekirse kendi programında görünür yapıp yeniden kaydedin": "{0}: {1} in der Datei ausgeblendete Gruppen oder Körper wurden weggelassen. Bei Bedarf im eigenen Programm einblenden und neu speichern",
   "Ø{0} delik çapının {1} katı derin: önce kısa matkapla kılavuz delik açın, sonra uzun matkap ya da namlu matkabı kullanın": "Die Bohrung Ø{0} ist {1}-mal so tief wie ihr Durchmesser: Zuerst mit einem kurzen Bohrer pilotieren, dann einen langen Bohrer oder Tieflochbohrer verwenden",
+  "Montajdaki adı değişmiş dosyalar kullanıldı: {0}": "Seit dem Speichern der Baugruppe umbenannte Dateien wurden verwendet: {0}",
+  "Eski NX montajında parçaların yerleri okunamadı, hepsi çizildikleri yerde geldi: {0}. Yerlerini kontrol edin": "In der alten NX-Baugruppe konnten die Positionen der Teile nicht gelesen werden, alle stehen dort, wo sie gezeichnet wurden: {0}. Prüfen Sie ihre Lage",
   "Bükümler tabandan dışa doğru birbirini izlemiyor": "Die Biegungen folgen vom Boden nach außen nicht aufeinander",
   "Bir kolun ucu içe, tabanın altına dönüyor; bu büküm kamlı (yandan itmeli) kalıp ister": "Das Ende eines Schenkels dreht nach innen unter den Boden; diese Biegung braucht ein Werkzeug mit Schieber (von der Seite)",
   "Bütünü: {0} büküm, {1} istasyonda": "Ganzes Teil: {0} Biegungen in {1} Stationen",

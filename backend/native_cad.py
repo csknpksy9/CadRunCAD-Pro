@@ -9,12 +9,14 @@ import logging
 import os
 import re
 import shutil
+import struct
 import subprocess
 import tempfile
 import zlib
 from pathlib import Path
 
 import cadquery as cq
+import numpy as np
 from OCP.ShapeFix import ShapeFix_Shape
 
 import catproduct
@@ -153,6 +155,32 @@ def _kernel(folder, name, data):
     return None
 
 
+def _stored(data):
+    """The bodies of an older NX part beyond the first, which cadmpeg does not read, each as a Parasolid file. Such a part keeps
+    every body as data of its own, without a store of all ("partition") that cadmpeg would read whole."""
+    if data[:8] != matdata.OLE:
+        return []
+    out, end = [], 0
+    for m in re.finditer(rb"x[\x01\x5e\x9c\xda]", data):
+        if m.start() < end:
+            continue
+        o = zlib.decompressobj()
+        try:
+            if o.decompress(data[m.start():m.start() + 1000], 4)[:4] != b"PS\0\0":
+                continue
+            o = zlib.decompressobj()
+            x = o.decompress(data[m.start():], exchange.UNPACKED)
+        except zlib.error:
+            continue
+        if b"(partition)" in x[:80]:
+            return []
+        schema = re.search(rb"SCH_\w+", x[:200])
+        if schema and b"(deltas)" not in x[:80]:
+            out.append(XB.replace(b"%s", schema[0]) + x)
+            end = len(data) - len(o.unused_data)
+    return out[1:]
+
+
 def _year(data):
     v = matdata.saved_with(data)
     return f" SolidWorks {v} ile kaydedilmiş." if v else ""
@@ -175,6 +203,15 @@ def _drop_bodies(g, bodies):
     ends = [{v for e in g.get("edges") or [] if (e["id"] in edges) is out for v in (e.get("ends") or {}).values()} for out in (True, False)]
     g["edges"] = [e for e in g.get("edges") or [] if e["id"] not in edges]
     g["vertices"] = [v for v in g.get("vertices") or [] if v["id"] not in ends[0] - ends[1]]
+
+
+def _undrawn(whole):
+    """The surfaces of a SolidWorks part that it has no picture of: what a solid was built from and the person has hidden since"""
+    drawn = {(t.get("of") or {}).get("body") for t in ((whole or {}).get("model") or {}).get("tessellations") or []}
+    bodies = ((whole or {}).get("geometry") or {}).get("bodies") or []
+    if not any(b["id"] in drawn and b["kind"] == "solid" for b in bodies):
+        return []
+    return [b["id"] for b in bodies if b["kind"] == "sheet" and b["id"] not in drawn]
 
 
 def _without_hidden(path):
@@ -204,7 +241,7 @@ def _without_hidden(path):
     _drop_bodies(seen["geometry"], {b for d in idle for b in d.get("bodies") or []} | unseen_bodies)
     out = path + ".seen.cadir.json"
     with open(out, "w", encoding="utf-8") as fh:
-        json.dump(seen, fh)
+        fh.write(json.dumps(seen))  # much faster than dump
     return out, unseen + len(unseen_bodies), whole
 
 
@@ -226,12 +263,12 @@ def _bare_edges(rep):
 def _step(path, name):
     """→ (STEP bytes, whether something of the shape was left out, what cadmpeg reports)"""
     out, rep = _converted(path, name)
-    if ext_of(name) in KERNEL and _bare_edges(rep):
+    if ext_of(name) in (*KERNEL, "prt", "asm", "sldprt") and _bare_edges(rep):
         try:
             whole = _dump(path)
             if native_close.with_curves(whole):
                 with open(path + ".curves.cadir.json", "w", encoding="utf-8") as fh:
-                    json.dump(whole, fh)
+                    fh.write(json.dumps(whole))  # much faster than dump
                 again, said = _converted(path + ".curves.cadir.json", name)
                 if len(native_mend.omitted(said)) < len(native_mend.omitted(rep)):
                     out, rep = again, said
@@ -248,7 +285,7 @@ class Reader:
     def __init__(self, folder, files):
         self.folder = folder
         self.files = {base(n).lower(): (base(n), d) for n, d in files}
-        self.given = set(self.files)
+        self.given, self.models = set(self.files), []
         for name, data in list(self.files.values()):
             if data[8:].find(matdata.BLOCK, 0, 64) >= 0 or data[:8] == matdata.OLE and ext_of(name) == "sldasm":
                 for n, d in inside(data):
@@ -256,6 +293,10 @@ class Reader:
         self.asm = exchange.Assembly("")
         self.trees, self.parts, self.used, self.said, self.guessed = {}, {}, set(), {}, {}
         self.missing, self.unread, self.partial, self.open, self.second, self.configs, self.hidden = set(), set(), set(), set(), set(), {}, {}
+        self.renamed, self.unplaced, self.stored = {}, set(), {}
+        for k in [k for k in self.files if ext_of(k) == "fem"]:  # NX's model of finite elements: of use for its material alone
+            self.models.append(self.files.pop(k)[1])
+            self.given.discard(k)
 
     # ---------- part files ----------
     def part(self, key):
@@ -266,7 +307,7 @@ class Reader:
         self.used.add(key)
         self.parts[key] = None
         self.asm.fmt = ext_of(name).upper()
-        path = _store(self.folder, name, data)
+        path = self.stored.pop(key, None) or _store(self.folder, name, data)
         says, drawn = self.said.pop(key, None), None
         try:
             source, hidden, says = _without_hidden(path) if ext_of(name) in ("skp", "f3d") else (path, 0, says)
@@ -277,9 +318,28 @@ class Reader:
                 got = exchange.import_assembly(step, "stp")
             except ValueError:  # read, but without a single surface
                 raise ValueError(f"{name}: içindeki geometri okunamadı. Kendi programında STEP olarak kaydedip onu açın")
+            if ext_of(name) == "sldprt" and step.count(b"_SHELL(") > 1:
+                says = _dump(path)
+                gone = _undrawn(says)
+                if gone:
+                    self.hidden[name] = len(gone)
+                    _drop_bodies(says["geometry"], gone)
+                    with open(path + ".shown.cadir.json", "w", encoding="utf-8") as fh:
+                        fh.write(json.dumps(says))  # much faster than dump
+                    step, lost, rep = _step(path + ".shown.cadir.json", name)
+                    got = exchange.import_assembly(step, "stp")
             if ext_of(name) in MODELS and _arranged(got):
                 return self._arrangement(key, name, got, lost)
             bodies = exchange.flattened(got)
+            for x in _stored(data) if ext_of(name) == "prt" else ():
+                try:
+                    step, some, _ = _step(_store(self.folder, "a.x_b", x), name)
+                    new = [b for b in exchange.flattened(exchange.import_assembly(step, "stp")) if cq.Shape.importBrep(io.BytesIO(b["brep"].encode())).Solids()]
+                except ValueError:
+                    lost = True
+                    continue
+                bodies += new  # its sheets are the profiles that the solids were cut with
+                lost = lost or bool(new and some)
         except ValueError as e:
             if ext_of(name) not in ("catpart", "sldprt"):
                 raise
@@ -306,9 +366,9 @@ class Reader:
             drawn = _displayed(data, says)
         if drawn is not None:
             shapes, whole, lost = [(None, x.wrapped) for x in native_mend.pieces(drawn)], True, False
-        elif ext_of(name) in ("prt", "catpart") and (not whole or native_mend.omitted(rep)):
+        elif ext_of(name) in ("prt", "asm", "catpart", "sldprt") and (not whole or native_mend.omitted(rep)):
             try:
-                better = _mended((says or {}).get("geometry"), [cq.Shape.importBrep(io.BytesIO(b["brep"].encode())) for b in bodies], rep)
+                better = _mended((says or {}).get("geometry"), [cq.Shape.importBrep(io.BytesIO(b["brep"].encode())) for b in bodies], rep, ext_of(name) == "sldprt")
             except Exception:  # what the file says may not fit together; then the part stays as it was
                 logging.getLogger(__name__).exception("mending %s", ext_of(name))
                 better = None
@@ -317,7 +377,7 @@ class Reader:
                 if guessed:
                     self.guessed[name] = guessed
                 shapes, whole, lost = [(None, x.wrapped) for x in native_mend.pieces(shape)], native_close.closed(shape), lost and not all_there
-        if ext_of(name) == "prt" and not whole and shapes:
+        if ext_of(name) in ("prt", "asm") and not whole and shapes:
             try:
                 more = native_close.filled(cq.Compound.makeCompound([cq.Shape.cast(x) for _, x in shapes]), *native_close.left_out(says))
             except Exception:
@@ -361,6 +421,10 @@ class Reader:
         try:
             # what SolidWorks itself says of its sizes stands above what cadmpeg makes of them
             info = embedded.native(ext_of(name), data, {**says, "model": {**(says.get("model") or {}), "pmi": []}} if own and says else says, embedded.known(pmi))
+            if ext_of(name) == "prt" and not info.get("mat"):
+                stuff = [m for d in self.models if stem(name).encode() in d and (m := matdata.nx(d))]
+                if len(stuff) == 1:
+                    info["mat"] = stuff[0]
             if rest:
                 info["tols"] = [{"k": k, "t": t} for k, t in rest] + info.get("tols", [])
         except Exception:  # what stands beside the shape may be of any form; the shape counts
@@ -422,13 +486,20 @@ class Reader:
                 with open(out, encoding="utf-8") as fh:
                     whole = json.load(fh)
                 model = whole.get("model") or {}
-                if ext_of(name) == "prt":  # an NX file may be a part or an assembly; reading a part's shape needs the rest of this
-                    self.said[key] = whole
-                os.remove(out)
+                if ext_of(name) == "prt" or any(d.get("bodies") for d in (model.get("product_definitions") or [])):  # an NX file may be a part or an assembly; reading the shape in it needs the rest of this
+                    self.said[key], self.stored[key] = whole, path  # with what was read of it beside it
+                else:
+                    os.remove(out)
                 defs, occs = ({x["id"]: x for x in model.get(k) or []} for k in ("product_definitions", "occurrences"))
                 root = next((d for d in defs.values() if d["storage"]["kind"] == "file" and d.get("occurrences")), None)
                 if occs and root:
                     self.trees[key] = {"root": root, "defs": defs, "occs": occs}
+                elif ext_of(name) == "prt" and not (whole.get("geometry") or {}).get("faces") and (found := _nx_placed(data))[0]:
+                    if not found[1]:
+                        self.unplaced.add(name)
+                    self.trees[key] = _catia(found[0])
+                    for o in self.trees[key]["occs"].values():
+                        o["name"] = stem(o["name"])
         return self.trees[key]
 
     def file_of(self, definition, occ):
@@ -452,6 +523,12 @@ class Reader:
                 near = [k for k in near if doc["object"].lower() in k]
             if len(near) == 1:
                 return self.files[near[0]][0], near[0]
+        # a file that was given a longer name only after the assembly was saved: "mainbody" is now "DC mainbody"
+        for n in names:
+            near = [k for k in self.files if ext_of(k) == ext_of(n) and plain(k).endswith("_" + plain(n))]
+            if len(near) == 1:
+                self.renamed[n] = self.files[near[0]][0]
+                return self.renamed[n], near[0]
         return names[0] if names else "?", None
 
     def named(self, key):
@@ -462,7 +539,13 @@ class Reader:
     def components(self, key, busy=()):
         t = self.tree(key)
         self.used.add(key)
-        return self._inside(t, t["root"], (*busy, key), {})
+        out = self._inside(t, t["root"], (*busy, key), {})
+        if t["root"].get("bodies"):  # shapes made in the assembly itself, such as the halves of a mould cut from its blank
+            try:
+                out.append(self.asm.component(self.part(key), exchange.IDENTITY))
+            except ValueError:
+                pass
+        return out
 
     def _inside(self, t, definition, busy, seen):
         out = []
@@ -514,6 +597,10 @@ class Reader:
             out.append("Creo dosyalarının okunması henüz eksik: gelen yüzeyler ölçüsünde ve yerindedir, eksikler olabilir. Tamamı için Creo'da STEP olarak kaydedip onu açın")
         if self.missing:
             out.append(f"{len(self.missing)} parçanın dosyası verilmedi: {some(self.missing)}. Montajla parça dosyalarını birlikte seçin ya da hepsini bir ZIP'e koyun")
+        if self.renamed:
+            out.append("Montajdaki adı değişmiş dosyalar kullanıldı: " + some(f"{n} = {f}" for n, f in self.renamed.items()))
+        if self.unplaced:
+            out.append(f"Eski NX montajında parçaların yerleri okunamadı, hepsi çizildikleri yerde geldi: {some(self.unplaced)}. Yerlerini kontrol edin")
         if self.unread:
             out.append(f"{len(self.unread)} parça okunamadı: {some(self.unread)}")
         if self.partial:
@@ -530,6 +617,30 @@ class Reader:
         if several:
             out.append(f"Birden çok konfigürasyonla kullanılan parçalar tek biçimle geldi: {some(several)}")
         return out
+
+
+def _nx_placed(data):
+    """→ ([(file, name, placement)], whether the places are read) of an assembly of an old NX, which cadmpeg gives no structure of. One
+    record of each component has its 4x4 matrix in mm, the handle of its part, and the numbers of the components after and before it;
+    the names of the parts follow in the order of their handles"""
+    if data[:8] != matdata.OLE:
+        return [], False
+    name = lambda way: [m.group(2).decode("utf-8", "replace") for m in re.finditer(rb"(.)\x00\x00\x002%s([^\x00]{1,200}?\.prt) %s" % way, data, re.S | re.I) if m.group(1)[0] == len(m.group(2)) + 5]
+    files, order, rows = sorted(set(name((b"CM", b"C")))), [], []
+    for n in name((b"RM", b"O")):
+        if n in files and n not in order:
+            order.append(n)
+    for m in re.finditer(rb"(?=\x44\x00(.{128})\x01\x00\x00\x00(.{4}).{8}\x03)", data, re.S):
+        v = struct.unpack("<16d", m.group(1))
+        if v[12:] != (0, 0, 0, 1) or not all(abs(x) < 1e7 for x in v):
+            continue
+        turn = np.reshape(v[:12], (3, 4))[:, :3]
+        if np.abs(turn @ turn.T - np.eye(3)).max() < 1e-6:
+            rows.append((struct.unpack("<I", m.group(2))[0], list(v[:12])))
+    handles = sorted({h for h, _ in rows})
+    if files and len(order) == len(files) == len(handles):
+        return [(order[handles.index(h)], order[handles.index(h)], v) for h, v in rows], True
+    return [(n, n, exchange.IDENTITY) for n in files], False
 
 
 def _catia(placed, links=()):
@@ -556,11 +667,12 @@ def matrix(t):
 def _dump(path):
     """All that cadmpeg reads of a file, in its own format"""
     out = path + ".cadir.json"
-    if _run("dump", path, "-o", out).returncode or not os.path.exists(out):
+    if not os.path.exists(out) and (_run("dump", path, "-o", out).returncode or not os.path.exists(out)):
         return None
     with open(out, encoding="utf-8") as fh:
         whole = json.load(fh)
-    os.remove(out)
+    if ext_of(path) not in ("sldprt", "prt"):  # of these it is asked for more than once, and takes its time
+        os.remove(out)
     return whole
 
 
@@ -591,12 +703,12 @@ def _moved(pmi, old, new, shape):
     return out
 
 
-def _mended(geometry, before, rep):
+def _mended(geometry, before, rep, fine=False):
     """The part with the surfaces that did not get into the STEP file → (shape, whether all of it is there, how many
     surfaces were worked out from the ones around them), or None where that brings nothing"""
     if not geometry:
         return None
-    shape, missing, guessed = native_mend.mend(cq.Compound.makeCompound(before), geometry, rep)
+    shape, missing, guessed = native_mend.mend(cq.Compound.makeCompound(before), geometry, rep, fine)
     left = sum(n for why, n in missing.items() if not why.startswith("written"))
     if left >= len(native_mend.omitted(rep)) and not native_close.closed(shape):
         return None
@@ -629,7 +741,7 @@ def checked(brep):
 
 def read(files):
     """files: [(name, bytes)], the one to open first → { parts, components, notes, used }.
-    Of several files the assembly that no other one contains is opened; `used` names the files that went into it."""
+    Where the first is part of another assembly among them, that one is opened; `used` names the files that went into it."""
     first = plain(base(files[0][0])).lower()
     saves = {}
     for n, _ in files:
@@ -639,7 +751,7 @@ def read(files):
         r = Reader(folder, files)
         tops = [k for k in r.files if k in r.given and ext_of(k) in MAY_HOLD_PARTS and r.tree(k)]
         inner = {n for k in tops for n in r.named(k)}
-        top = next((k for k in tops if k not in inner), None)
+        top = first if first in tops and first not in inner else next((k for k in tops if k not in inner), None)
         if top is None:
             if ext_of(first) in ASSEMBLIES:
                 try:  # some assemblies carry their shapes themselves

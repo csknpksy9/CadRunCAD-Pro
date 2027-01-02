@@ -197,3 +197,16 @@ print("there")
 """
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=Path(__file__).parent.parent)
     assert r.stdout.strip() == "there", r.stderr[-300:]
+
+
+def test_a_body_between_two_shells():
+    a, b = cq.Workplane().box(60, 50, 40).val(), cq.Workplane().box(20, 15, 10).val()
+    new = native_mend.hollow([b, a])
+    assert new.isValid() and len(new.Shells()) == 2 and new.Volume() == pytest.approx(a.Volume() - b.Volume())
+    assert native_mend.hollow([a, b.translate(cq.Vector(200, 0, 0))]) is None
+
+
+def test_points_given_twice_do_not_stop_a_curve():
+    import numpy as np
+    c = native_mend._through([np.array(p, float) for p in [(0, 0, 0), (1, 1, 0), (1, 1, 0), (2, 0, 1)]])
+    assert c.EndPoint().Z() == pytest.approx(1)
