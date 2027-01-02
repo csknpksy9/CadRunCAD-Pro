@@ -126,7 +126,7 @@ function stripOf({ S, D, n, edge }) {
   return { ws, wr, wb, wc, we, wm, Ro, p, rows, half, B: 2 * half, dp, yp };
 }
 // Lightest spring that gives the way `t` and goes into a hole for the diameter `most`
-const springFor = (t, most, why) => {
+export const springFor = (t, most, why) => {
   const all = SPRINGS.filter((q) => q[0] <= most).flatMap(([D, rod, L]) => L.map(([L0, R]) => ({ D, rod, L0, R })));
   const fit = all.filter((q) => t + 2 <= 0.4 * q.L0);
   need(fit.length, why);
@@ -137,7 +137,7 @@ export const PIN = { d: 16, grip: 3, head: 19, hh: 4, cap: 4, stop: 8 }; // the 
 export const PLUG = { d: 20.4, h: 8, text: "M22×1,5" };
 
 // The sprung plate: its springs stand in two rows beside the strip
-function platesOf({ warn, need0, need1, T, x0, x1, half, ds, capD, shank, cop }) {
+export function platesOf({ warn, need0, need1, T, x0, x1, half, ds, capD, shank, cop }) {
   let pad = null;
   const mx = (x0 + x1) / 2;
   const X = roundUp((x1 - x0) / 2, 2.5);

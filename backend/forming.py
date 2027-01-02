@@ -56,15 +56,17 @@ def at_height(s, z, skip=()):
     return out
 
 
-def pressed(wire, t, h, lean, r, wall=None, hole=False):
-    """The sheet pushed up inside an outline: (the shape with a rim of flat sheet, that rim's outline). The sheet lies at -t..0."""
+def pressed(wire, t, h, lean, r, wall=None, hole=False, top=None):
+    """The sheet pushed up inside an outline: (the shape with a rim of flat sheet, that rim's outline). The sheet lies at -t..0.
+    r: inner radius at the rim, and at the top too unless that has one of its own"""
+    far = r if top is None else top
     a = math.radians(lean)
     side = t if wall is None else wall
     c = side / math.cos(a) - t * math.tan(a)
     if h <= 0:
         raise ValueError("Yükseklik sıfırdan büyük olmalı")
-    if not hole and h < (2 * r + t) * (1 - math.sin(a)) - 1e-9:
-        raise ValueError(f"Bu yarıçapla yükseklik en az {(2 * r + t) * (1 - math.sin(a)):.4g} mm olmalı")
+    if not hole and h < (r + far + t) * (1 - math.sin(a)) - 1e-9:
+        raise ValueError(f"Bu yarıçapla yükseklik en az {(r + far + t) * (1 - math.sin(a)):.4g} mm olmalı")
     if hole and h <= r:
         raise ValueError("Yükseklik kavis yarıçapından büyük olmalı")
     base = wire.moved(cq.Location(cq.Vector(0, 0, 0)))
@@ -74,10 +76,12 @@ def pressed(wire, t, h, lean, r, wall=None, hole=False):
     inner = raised(base, -t, h + t + 1 if hole else h, 0 if hole else lean)
     s = plug.fuse(outer).cut(inner).clean()
     s = s.Solids()[0]
-    if r > 1e-6:
+    if max(r, far) > 1e-6:
         skip = [rim, rim.moved(cq.Location(UP * -t))]
-        steps = [(0, r), (-t, r + (0 if hole else t))] + ([] if hole else [(h, r + t), (h - t, r)])
+        steps = [(0, r), (-t, r + (0 if hole else t))] + ([] if hole else [(h, far + t), (h - t, far)])
         for z, q in steps:
+            if q < 1e-6:
+                continue
             E = at_height(s, z, skip)
             try:
                 n = s.fillet(q, E)
@@ -116,7 +120,7 @@ def tool(st, p, t):
         L = features.loops(sk) if sk else []
         if len(L) != 1 or L[0][1]:
             raise ValueError("Biçim taslağında tek bir kapalı şekil olmalı")
-        s, rim = pressed(L[0][0], t, h, lean, r)
+        s, rim = pressed(L[0][0], t, h, lean, r, top=features.num(p, "rt", r))
         cut = None
     else:
         L, W = features.positive(p, "l", 40, "Boy"), features.positive(p, "w", 12, "En")
