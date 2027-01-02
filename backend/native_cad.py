@@ -633,7 +633,7 @@ def _nx_placed(data):
         v = struct.unpack("<16d", m.group(1))
         if v[12:] != (0, 0, 0, 1) or not all(abs(x) < 1e7 for x in v):
             continue
-        turn = np.array([v[0:3], v[4:7], v[8:11]])
+        turn = np.reshape(v[:12], (3, 4))[:, :3]
         if np.abs(turn @ turn.T - np.eye(3)).max() < 1e-6:
             rows.append((struct.unpack("<I", m.group(2))[0], list(v[:12])))
     handles = sorted({h for h, _ in rows})
