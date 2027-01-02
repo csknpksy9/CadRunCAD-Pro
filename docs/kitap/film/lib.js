@@ -57,6 +57,7 @@ exports.film = async (name, body, o = {}) => {
     turn: (dx, dy) => h.drag(250, 560, 250 + dx, 560 + dy),
     zoom: async (k, x = 560, y = 430) => { await go(x, y); for (let i = 0; i < Math.abs(k); i++) { await p.mouse.wheel(0, k > 0 ? -120 : 120); await S(140); } await S(400); },
     iso: async (k = 3) => { await h.cmd('ISO', 'ZE'); await S(800); if (k) await h.zoom(k, 570, 440); },
+    plan: async () => { await h.cmd('CAMPLAN'); await S(1500); let q = 0, t0 = Date.now(); while (q < 10 && Date.now() - t0 < 300000) { q = await p.$('[data-testid=cam-busy],[data-testid=cam-step-stop]') ? 0 : q + 1; await S(500); } await h.idle(); },
     text: () => p.evaluate(() => document.body.innerText),
     hold: async (ms) => S(ms),
   };

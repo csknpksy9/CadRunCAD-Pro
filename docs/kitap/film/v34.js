@@ -2,7 +2,7 @@ const { film } = require('./lib');
 film('v34', async (h) => { const { t, S, esc, say, p } = h;
   await h.load('govde2.cadrun'); await h.id('area-cam'); await t('CAMMACHINE'); await S(600); await h.on('[data-testid=cammachine-modal] >> text=3 eksen freze'); await h.on('[data-testid=cammachine-modal] >> text=Tamam'); await h.iso(3); await h.rec();
   await say('Bu gövdenin altında da bir yuva var: tek bağlamada bitmez'); await h.turn(0, -300); await S(900); await h.iso(3);
-  await say('Seçimi kendin yapmak için ikinci bağlama kutusunu kapat'); await t('CAMSETUP', ''); await h.idle(); await h.id('cam-auto-second'); await S(900); await h.shot('34-kutu'); await say('Birinci bağlama ve işlem planı'); await t('CAMPLAN'); await S(800); await h.idle(); console.log(await h.log(3));
+  await say('Seçimi kendin yapmak için ikinci bağlama kutusunu kapat'); await t('CAMSETUP', ''); await h.idle(); await h.id('cam-auto-second'); await S(900); await h.shot('34-kutu'); await say('Birinci bağlama ve işlem planı'); await h.plan(); await S(800); await h.idle(); console.log(await h.log(3));
   await say('CAMSECOND: hangi yüzeylere ulaşılamıyor, parça nasıl tutulur?'); await t('CAMSECOND'); await p.waitForSelector('[data-testid=camsecond-modal]', { timeout: 100000 }); await S(1500); await h.box('34-secenek', '[data-testid=camsecond-modal]'); await S(1200);
   const soft = p.locator('[data-testid=hold-soft]:not([disabled])'); console.log('soft', await soft.count());
   if (await soft.count()) { await say('Biçimli yumuşak çene seç, kalan işlemler planlansın'); await h.id('hold-soft'); await S(900); const b = p.locator('[data-testid=camsecond-build]'); if (await b.count() && await b.isChecked()) await h.id('camsecond-build'); }

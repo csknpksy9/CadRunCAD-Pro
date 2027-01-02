@@ -1,0 +1,10 @@
+const { film } = require('./lib');
+film('v49', async (h) => { const { t, S, say, p } = h; const M = async () => console.log('M', (await p.innerText('[data-testid=machine-modal]')).replace(/\n+/g, ' | ').slice(0, 2600)); const put = async (i, v) => { const f = p.locator('[data-testid=machine-modal] input').nth(i); await f.click(); await f.fill(v); await f.press('Tab'); await S(1000); };
+  await h.load('kap.cadrun'); await h.iso(3); await h.id('ribbon-tab-kalip'); await h.rec(); await say('Çekmeli Adımlı Kalıp: kap bant üstünde çekilir'); await t('DIEPULL'); await p.waitForSelector('[data-testid=machine-modal]'); await S(1500); await h.box('49-derin', '[data-testid=machine-modal]');
+  const n = await p.locator('[data-testid=machine-modal] input').evaluateAll((L) => L.map((e) => e.value)); console.log(n.join('|'));
+  const a = n.indexOf('60'), b = n.indexOf('34'), c = n.indexOf('6');
+  await say('Bu kap bant için çok derin: kırmızı yazı nedenini söyler'); await S(900);
+  await say('Daha küçük kap dene: iç çap 30, derinlik 15, taban yarıçapı 4'); await put(a, '30'); await put(b, '15'); await put(c, '4'); await S(1200); await M(); await h.box('49-hesap', '[data-testid=machine-modal]');
+  await say('3B montajı kur'); await h.id('mach-build'); await S(1500); await h.idle(); await h.wait(async () => !await p.$('[data-testid=machine-modal]'), 200000); await S(1500); await h.idle(); await h.iso(3); await S(900); await h.shot('49-kalip'); console.log(await h.log(4));
+  await say('Ortadan kesit: kademeler yan yana görünür'); await t('SECTION3D', 'Y'); await S(1800); await h.shot('49-kesit'); await S(700);
+});
