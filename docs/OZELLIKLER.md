@@ -318,6 +318,8 @@ Parçanın bantta duruşu kesme, kombine kesme ve hassas kesme kalıplarında se
 - Adım, bant genişliği, köprü ve malzeme verimi; kesme, bükme ve sıyırma kuvveti, basınç merkezi, pres seçimi
 - Bükme adası, bükme zımbaları ve arkalarındaki karşı dayamalar, bandı da tutan yaylı sıyırıcı, arama pimleri; bandın istasyonlardaki hali 3B montajda görünür
 - Birden çok bükümde parça uçtan tabana doğru bükülür, her kademe ayrı istasyondadır. Yukarı bükümleri dişi plakadan yüksekte duran bloklar yapar; yaylı pimler bandı beslemeden önce bu blokların üstüne kaldırır. Bükülmüş ucun zımbaya çarpmaması için zımbanın ucu inceltilir, kalan kesitteki gerilme denetlenir
+- Ucu içe, tabanın altına dönen kollar (C biçimi) kam kızağıyla bükülür: önce zımba kolu indirir, sonraki istasyonda kama kızağı içeri iter, dıştaki destek kolu tutar, yaylar kızağı geri alır
+- Tabandaki kabartma ve nervürler modelden okunur, başka programdan gelen parçada da. Aşağı bakanı zımba, yukarı bakanı dişi plakadaki lokma basar; kuvvet ve sacın uzaması denetlenir, bant beslemeden önce kabartmaların üstüne kaldırılır
 - 0,3 ile 3 mm arası sac, 90° bükümler, en çok 70 mm kol
 
 **Çekmeli Adımlı Kalıp** (`CEKMELIADIMLIKALIP`) düz tabanlı silindirik kabı banttan koparmadan çeker. Kap modelden okunur, taban ve flanş delikleri de:
@@ -330,7 +332,14 @@ Parçanın bantta duruşu kesme, kombine kesme ve hassas kesme kalıplarında se
 - 0,3 ile 2 mm arası sac. Derinlik sınırını bandı kaldıran ve baskı plakasını iten yaylar koyar (kabaca 35 mm); kalın sacda geniş kapların yayları sığmaz, program bunu söyler
 - Kesik, halka, köprü ve taşıyıcı genişlikleri yaygın değerlerdir; açınım çapı ilk bant denemesinden sonra düzeltilmelidir
 
-Sınırlar: bükmeli adımlı kalıp yalnızca bant boyunca yatan bükümleri yapar ve vuruşta bir parça verir; ucu içe, tabanın altına dönen kollar kamlı kalıp ister ve burada yapılmaz. Nervür, kabartma ve kare kap yoktur. Sonuç ön tasarımdır; imalattan önce bir kalıpçı denetlemelidir.
+**Kare Kap Adımlı Kalıbı** (`KAREKAPKALIBI`) flanşlı kare ve dikdörtgen kabı aynı yolla, tek çekmede yapar. Kap modelden okunur, delikleri de:
+
+- Açınımın kenarları sacın açılmış boyundan, köşeleri kabın alanından bulunur; kap bantta en az malzeme isteyen yönde durur
+- Çekme derinliğini köşe yarıçapı sınırlar (yarıçapın 4 ile 8 katı, en çok kap eninin 0,8 katı); sınır aşılırsa program söyler
+- Küçük yarıçaplar önce büyük çekilir, sonraki istasyonda ölçüsüne basılır
+- Köşeli çekme halkası, zımba ve iticiler; taban ve flanş delikleri; flanş ölçüsünde ayırma
+
+Sınırlar: bükmeli adımlı kalıp yalnızca bant boyunca yatan bükümleri yapar ve vuruşta bir parça verir. İçe dönen uç yalnız tabandan sonraki ikinci büküm olabilir, karşılıklı iki uç arasında kalıba en az 6 mm kalmalıdır. Kabartma yalnız tabanda yapılır, içe dönen uçlu parçada yapılmaz; panjur, köprü ve boyunlu delik yoktur. Kare kap flanşlı olmalı ve tek çekmede çıkmalıdır; köşelerinin açınımı deneme çekmesi ister. Sonuç ön tasarımdır; imalattan önce bir kalıpçı denetlemelidir.
 
 ## Plastik kalıpları
 
