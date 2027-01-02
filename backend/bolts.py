@@ -106,6 +106,7 @@ def find(case):
             b.pitch = SIZES.get(round(b.d), (0.15 * b.d, 0))[0]
             b.across = b.d - 0.9382 * b.pitch  # diameter of the stress area
             b.area = math.pi / 4 * b.across ** 2
+            b.body = b.d if it.get("shank") else b.across  # what gives: a smooth shank, or the thread all along
             b.yields = YIELD.get(str(it.get("cls") or "8.8"), 640)
             how = it.get("how") or "part"
             if how == "force":
@@ -178,9 +179,9 @@ class Bolts:
             # the shank, somewhat longer than what it clamps, for the give of head, nut and thread (VDI 2230)
             L, e = b.head - b.tail, num_of(b.item, "E", 210000.0)
             k_ = L / (L + 0.5 * b.d + (0.5 if b.thread else 0.9) * b.d)
-            inertia = math.pi / 64 * b.across ** 4 * k_
+            area, inertia = math.pi / 4 * b.body ** 2 * k_, math.pi / 64 * b.body ** 4 * k_
             from beams import bar
-            K = bar(e, e / 2.6, b.area * k_, inertia, inertia, 2 * inertia, 0.9 * b.area * k_, 0.9 * b.area * k_, L)
+            K = bar(e, e / 2.6, area, inertia, inertia, 2 * inertia, 0.9 * area, 0.9 * area, L)
             b.pull = K[0, 0]
             K[np.ix_([0, 6], [0, 6])] = 0
             x = -b.out  # from the head on

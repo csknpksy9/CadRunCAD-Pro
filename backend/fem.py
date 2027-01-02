@@ -104,17 +104,17 @@ def slopes_sign(X, T):
 def straighten(X, T):
     """Curved elements that turned inside out get straight edges. → how many"""
     bad = np.flatnonzero((np.linalg.det(np.einsum("eai,qak->eqik", X[T], np.concatenate([SLOPES, tet_slopes(np.eye(4))]))) <= 0).any(1))
-    for _ in range(3):
+    for _ in range(50):  # a straight edge can turn a curved neighbour over, which is then made straight as well
         if not len(bad):
             break
         for k, (i, j) in enumerate(MIDS):
             X[T[bad, 4 + k]] = (X[T[bad, i]] + X[T[bad, j]]) / 2
-        n = len(bad)
+        last = bad
         # neighbours share the edges that were moved
         near = np.flatnonzero(np.isin(T[:, 4:], T[bad, 4:]).any(1))
         d = np.linalg.det(np.einsum("eai,qak->eqik", X[T[near]], np.concatenate([SLOPES, tet_slopes(np.eye(4))])))
         bad = near[(d <= 0).any(1)]
-        if len(bad) >= n and n < 5:
+        if np.isin(bad, last).all():  # all straight already
             break
     return len(bad)
 
@@ -396,6 +396,7 @@ class System:
         self.B = B
         self.ml = pyamg.smoothed_aggregation_solver(A1, B=B, strength=("symmetric", {"theta": 0.0}), max_coarse=100)
         self.M1 = self.ml.aspreconditioner(cycle="V")
+        self.lu = None
         self.D = get_block_diag(self.A, k, inv_flag=True) if k > 1 else None
 
     def spread(self):
@@ -430,14 +431,36 @@ class System:
         size = np.linalg.norm(f)
         if not size:
             return np.zeros_like(f)
-        N, seen = self.n * self.k, [0]
-
-        def each(_):
-            seen[0] += 1
+        # Conjugate gradients. Flat elements keep the residual high long after the answer has settled, so movements also count as
+        # found when the last steps added next to nothing to the energy, which tells how far the answer still is
+        # Source: Hestenes and Stiefel 1952; Strakos and Tichy 2002
+        b = f.ravel()
+        if self.lu is not None:
+            return self.lu.solve(b).reshape(f.shape)
+        direct = self.k == 1 and self.n <= 120000  # temperatures: one unknown per node, so elimination is at hand when needed
+        most = min(most, 300) if direct else most
+        x = np.zeros_like(b) if x0 is None else x0.ravel().copy()
+        r = b - self.A @ x if x0 is not None else b.copy()
+        p, rz, gains, energy, settled = None, 1.0, [], 0.0, self.k > 1 and tol < 1e-6
+        for i in range(most):
+            if np.linalg.norm(r) <= tol * size or (settled and i > 20 and sum(gains[-10:]) < 1e-12 * energy):
+                break
+            z = self.precondition(r)
+            rz, last = float(r @ z), rz
+            p = z if p is None else z + rz / last * p
+            q = self.A @ p
+            step = rz / float(p @ q)
+            x += step * p
+            r -= step * q
+            gains.append(step * rz)
+            energy += gains[-1]
             if tell:
-                tell(seen[0])
-        x, info = sla.cg(self.A, f.ravel(), x0=None if x0 is None else x0.ravel(), rtol=tol, maxiter=most, M=sla.LinearOperator((N, N), self.precondition, dtype=float), callback=each)
-        if info and np.linalg.norm(self.A @ x - f.ravel()) > 1e-5 * size:
+                tell(i + 1)
+        if direct and not np.linalg.norm(r) <= tol * size:
+            self.lu = sla.splu(self.A.tocsc(), permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0, options={"SymmetricMode": True})
+            x = self.lu.solve(b)
+            r = b - self.A @ x
+        if not np.linalg.norm(r) <= tol * size and not (settled and sum(gains[-10:]) < 1e-8 * energy) and not np.linalg.norm(self.A @ x - b) <= 1e-5 * size:
             raise Unsolved("Denklemler çözülemedi. Model tam tutulmamış veya ağda çok bozuk elemanlar olabilir")
         return x.reshape(f.shape)
 

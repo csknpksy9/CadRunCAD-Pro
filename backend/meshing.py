@@ -330,6 +330,8 @@ def build(model, mesh, tell=lambda m: None, sizes=None):
                 except Exception as e:
                     fail = str(e)
             if fail is not None:
+                if model.clash:
+                    raise ValueError(f"Ağ örülemedi: {len(model.clash)} yerde gövdeler iç içe geçiyor. Modellenmiş cıvata ve somunları analizin dışında bırakıp yerlerine SIMBOLT ile cıvata bağlantısı koyun; öbürlerini GIRISIM ile bulun")
                 raise ValueError(f"Ağ örülemedi ({fail.strip().splitlines()[-1][:120]}). Geometri Denetimi ile modeli denetleyin veya eleman boyunu küçültün")
             if gmsh.model.mesh.getElementsByType(4)[0].size > MOST:
                 raise ValueError("Ağ çok büyük oldu. Eleman boyunu büyütün veya küçük delik ve kavisleri SADELESTIR ile kaldırın")
@@ -478,6 +480,8 @@ def match(gmsh, model):
     if len(tags) != n or len(gmsh.model.getEntities(3)) != model.solids.Extent():
         raise ValueError("Modelin yüzleri ağ aracına aktarılamadı. Geometri Denetimi ile modeli denetleyin")
     here = [cq.Shape.cast(model.faces.FindKey(i)) for i in range(1, n + 1)]
+    if any(f.Area() < 0 for f in here):  # the mesher never ends on a face that is bounded the wrong way round
+        raise ValueError("Bir yüzün sınırı ters; dosyadan böyle okunmuş olabilir. Yüzü Geometri Denetimi ile bulun, gövdeyi onarın veya analizin dışında bırakın")
     A = np.array([[*f.Center().toTuple(), math.sqrt(f.Area())] for f in here])
     B = np.array([[*gmsh.model.occ.getCenterOfMass(2, t), math.sqrt(gmsh.model.occ.getMass(2, t))] for t in tags])
     tol = 1e-3 * max(1.0, float(np.ptp(A[:, :3], axis=0).max()))

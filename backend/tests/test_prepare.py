@@ -3,10 +3,13 @@ import math
 import time
 
 import cad_engine
+import cadquery as cq
 import jobs
 import prepare
 import pytest
 import simulate
+from OCP.BRep import BRep_Builder, BRep_Tool
+from OCP.TopoDS import TopoDS_Face, TopoDS_Shell, TopoDS_Solid
 from test_parametric import F, block, circle, rect, sketch
 from test_simulate import STEEL, hold, load
 
@@ -83,3 +86,22 @@ def test_queue():
         jobs.look("none")
     mesh = wait(jobs.start(block(), {**study, "only": "mesh"}))
     assert mesh["result"]["type"] == "mesh" and mesh["result"]["summary"]["elements"] > 100
+
+
+def test_a_face_bounded_the_wrong_way_round():
+    """Files can hold such a face. The mesher would never end on it, so it is named instead."""
+    box = cq.Workplane().box(20, 30, 10).val()
+    faces, make = box.Faces(), BRep_Builder()
+    bad, top = TopoDS_Face(), faces[5]
+    make.MakeFace(bad, BRep_Tool.Surface_s(top.wrapped), 1e-6)
+    make.Add(bad, top.outerWire().wrapped.Reversed())
+    shell, solid = TopoDS_Shell(), TopoDS_Solid()
+    make.MakeShell(shell)
+    for f in [cq.Face(bad), *faces[:5]]:
+        make.Add(shell, f.wrapped)
+    make.MakeSolid(solid)
+    make.Add(solid, shell)
+    st = cad_engine.build_state([{"id": "i", "type": "imported", "params": {"brep": cad_engine._brep_text(cq.Solid(solid))}}])
+    assert any(q["bad"] and "sınırı ters" in q["text"] and len(q["refs"]) == 1 for q in prepare.check(st))
+    with pytest.raises(ValueError, match="sınırı ters"):
+        simulate.solve(st, {"type": "modal", "bodies": {b: STEEL for b in st.bodies}, "mesh": {"level": "coarse"}})

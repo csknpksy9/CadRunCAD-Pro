@@ -4,7 +4,7 @@ import math
 import pytest
 import simulate
 from test_parametric import F, circle, rect, sketch
-from test_simulate import hold, load, run
+from test_simulate import E, hold, load, run
 
 
 def discs(h1=10, h2=10, d1=11, d2=11, r=20):
@@ -39,6 +39,19 @@ def test_a_tapped_hole_and_a_push_across():
     assert b["tap"] and b["pre"] == pytest.approx(0.7 * 640 * area) and b["n"] == pytest.approx(b["pre"], rel=0.01)
     assert s["rubbed"] + b["v"] == pytest.approx(3000, rel=0.01) and b["v"] < 100  # friction carries it
     assert s["disp"] < 0.02
+
+
+def test_a_loose_bolt_bends_as_a_beam():
+    """Nothing but the bolt carries the push across: thread all along, or a smooth shank."""
+    got, law = [], []
+    for shank in (0, 1):
+        o = solve(discs(r=12), pull(2000, "X"), {"how": "force", "v": 500, "shank": shank}, mu=0, fixtures=[hold({"f": "a/start"})])["summary"]
+        assert o["bolts"][0]["v"] == pytest.approx(2000, rel=0.01)
+        got.append(o["disp"])
+        d = 10 if shank else 10 - 0.9382 * 1.5
+        give = (20 + 1.4 * 10) / 20  # head and nut give as well
+        law.append(2000 * give * (20 ** 3 / 12 / E / (math.pi / 64 * d ** 4) + 20 * 2.6 / E / (0.9 * math.pi / 4 * d ** 2)))
+    assert got[1] > law[1] and got[0] - got[1] == pytest.approx(law[0] - law[1], rel=0.1)
 
 
 def test_what_is_wrong_with_a_bolt_is_said():
