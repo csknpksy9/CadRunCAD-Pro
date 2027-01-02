@@ -293,7 +293,7 @@ class Reader:
         self.asm = exchange.Assembly("")
         self.trees, self.parts, self.used, self.said, self.guessed = {}, {}, set(), {}, {}
         self.missing, self.unread, self.partial, self.open, self.second, self.configs, self.hidden = set(), set(), set(), set(), set(), {}, {}
-        self.renamed, self.unplaced = {}, set()
+        self.renamed, self.unplaced, self.stored = {}, set(), {}
         for k in [k for k in self.files if ext_of(k) == "fem"]:  # NX's model of finite elements: of use for its material alone
             self.models.append(self.files.pop(k)[1])
             self.given.discard(k)
@@ -307,7 +307,7 @@ class Reader:
         self.used.add(key)
         self.parts[key] = None
         self.asm.fmt = ext_of(name).upper()
-        path = _store(self.folder, name, data)
+        path = self.stored.pop(key, None) or _store(self.folder, name, data)
         says, drawn = self.said.pop(key, None), None
         try:
             source, hidden, says = _without_hidden(path) if ext_of(name) in ("skp", "f3d") else (path, 0, says)
@@ -487,8 +487,9 @@ class Reader:
                     whole = json.load(fh)
                 model = whole.get("model") or {}
                 if ext_of(name) == "prt" or any(d.get("bodies") for d in (model.get("product_definitions") or [])):  # an NX file may be a part or an assembly; reading the shape in it needs the rest of this
-                    self.said[key] = whole
-                os.remove(out)
+                    self.said[key], self.stored[key] = whole, path  # with what was read of it beside it
+                else:
+                    os.remove(out)
                 defs, occs = ({x["id"]: x for x in model.get(k) or []} for k in ("product_definitions", "occurrences"))
                 root = next((d for d in defs.values() if d["storage"]["kind"] == "file" and d.get("occurrences")), None)
                 if occs and root:
