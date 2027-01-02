@@ -10,6 +10,7 @@ Numara üç haneden oluşur, örneğin 0.17.4:
 
 | Sürüm | Tarih (2026) | Getirdiği |
 | --- | --- | --- |
+| 0.100 | 2 Ocak 2027 | Adımlı kalıplarda kamlı büküm (ucu tabanın altına dönen kollar), tabandaki kabartma ve nervürler; flanşlı kare ve dikdörtgen kaplar için Kare Kap Adımlı Kalıbı |
 | 0.98 | 2 Ocak 2027 | Montaj açılınca dosyası gelmeyen standart parçalar (kutu profil, boru, köşebent, lama, mil, haddeli profil, bilyalı rulman) adlarından çizilmek üzere önerilir; onaylananlar yerlerine konur ve adlarında "tahmini" yazar. Çepeçevre dönen serbest yüzeyler (boru, manifold) kaybolmadan okunur |
 | 0.97 | 2 Ocak 2027 | Adımlı kalıplarda çok bükümlü parçalar (şapka, Z, basamak): uçtan tabana doğru, aşağı ve yukarı, her kademe ayrı istasyonda. Yeni Çekmeli Adımlı Kalıp: silindirik kap şeritte köprülerle bağlı kalarak kademe kademe çekilir, delinir ve ayrılır; vuruşta bir ya da iki kap |
 | 0.96 | 2 Ocak 2027 | **Parça Resimleri**: açık montajdaki ya da kalıptaki bütün parçaların teknik resmi tek komutla, her parçaya ayrı ve ölçülü bir pafta olarak çıkar. Aynı parça bir kez çizilir ve adedi yazılır, standart parçalar başta seçili değildir. Görünüş, ölçek, kesit, çap, boy, delik yazıları, çok delikli plakada delik tablosu ve antet kendiliğinden dolar. Hepsi tek PDF ya da ayrı dosyalar olarak alınır. Dosyadan açılan silindirlerde resme çizgi düşüren dikiş kenarı çizilmez; STEP dosyalarındaki bozuk Türkçe parça adları düzeltilir |
