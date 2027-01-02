@@ -12493,5 +12493,7 @@
   "Dış çapta tolerans harfi küçük yazılır: {0}": "The tolerance letter of an outer diameter is a small letter: {0}",
   "Fusion, SketchUp, Shapr3D, Alibre, IronCAD, Creo View": "Fusion, SketchUp, Shapr3D, Alibre, IronCAD, Creo View",
   "{0}: dosyada gizlenmiş {1} grup ya da gövde getirilmedi. Gerekirse kendi programında görünür yapıp yeniden kaydedin": "{0}: {1} groups or bodies hidden in the file were left out. If you need them, make them visible in their own program and save again",
-  "Ø{0} delik çapının {1} katı derin: önce kısa matkapla kılavuz delik açın, sonra uzun matkap ya da namlu matkabı kullanın": "The Ø{0} hole is {1} times as deep as its diameter: start with a short pilot drill, then use a long drill or a gun drill"
+  "Ø{0} delik çapının {1} katı derin: önce kısa matkapla kılavuz delik açın, sonra uzun matkap ya da namlu matkabı kullanın": "The Ø{0} hole is {1} times as deep as its diameter: start with a short pilot drill, then use a long drill or a gun drill",
+  "Montajdaki adı değişmiş dosyalar kullanıldı: {0}": "Files renamed since the assembly was saved were used: {0}",
+  "Eski NX montajında parçaların yerleri okunamadı, hepsi çizildikleri yerde geldi: {0}. Yerlerini kontrol edin": "The positions of the parts could not be read in the old NX assembly, all came where they were drawn: {0}. Check their positions"
 }

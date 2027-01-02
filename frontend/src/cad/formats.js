@@ -31,10 +31,12 @@ export const plainName = (n) => n.replace(/(\.(prt|asm|drw|frm))\.\d+$/i, "$1");
 export const extOf = (n) => plainName(n).split(".").pop().toLowerCase();
 export const kindOf = (name) => OPENS.find((f) => f.ext.includes(extOf(name)))?.kind;
 const COUNTED = Array.from({ length: 40 }, (_, i) => `${i + 1}`);
-export const IMPORT_ACCEPT = [...OPENS.flatMap((f) => f.ext), ...COUNTED].map((e) => `.${e}`).join(",");
+export const IMPORT_ACCEPT = [...OPENS.flatMap((f) => f.ext), "fem", ...COUNTED].map((e) => `.${e}`).join(",");
 // Files of closed programs, read on the server; an assembly among them needs its part files with it
 const NATIVE = ["sldprt", "sldasm", "catpart", "catproduct", "prt", "ipt", "iam", "par", "psm", "asm", "3dm", "x_t", "x_b", "xmt_txt", "xmt_bin", "sat", "sab", ...NEWER];
 export const isNative = (name) => NATIVE.includes(extOf(name));
+// Not opened by itself, but a part of NX learns its material from it
+export const isCompanion = (name) => extOf(name) === "fem";
 export const mayHoldParts = (name) => ["sldasm", "catproduct", "iam", "asm", "prt"].includes(extOf(name));
 export const isPicture = (name) => kindOf(name) === "image";
 

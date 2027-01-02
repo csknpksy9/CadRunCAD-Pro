@@ -118,9 +118,9 @@ def nx(data, info):
             info.say(name, a.get("utf8value") or a.get("value") or "")
 
 
-def catia(data, info):
+def catia(data, info, whole=None):
     """The part number is the first text after the name of the product container"""
-    info.mat = matdata.catia(data)
+    info.mat = matdata.catia(data, ((whole or {}).get("model") or {}).get("physical_materials") or ())
     i = data.find(b"\x0bASMPRODUCT")
     n = data[i + 11] - 1 if 0 <= i < len(data) - 12 else 0
     if n > 0:
@@ -234,7 +234,7 @@ def native(ext, data, whole, known=()):
     """What a part file of another program says"""
     info = Info()
     if ext == "catpart":
-        catia(data, info)
+        catia(data, info, whole)
     elif ext == "prt":
         nx(data, info)
     elif ext == "sldprt":

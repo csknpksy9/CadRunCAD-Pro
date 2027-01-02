@@ -11,6 +11,7 @@ import numpy as np
 from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeSolid, BRepBuilderAPI_Sewing
+from OCP.BRepLib import BRepLib
 from OCP.Geom import Geom_BSplineCurve, Geom_BSplineSurface, Geom_Circle, Geom_ConicalSurface, Geom_CylindricalSurface, Geom_Line, Geom_OffsetSurface, Geom_Plane, Geom_SphericalSurface, Geom_ToroidalSurface
 from OCP.GeomAPI import GeomAPI_PointsToBSplineSurface, GeomAPI_ProjectPointOnCurve, GeomAPI_ProjectPointOnSurf
 from OCP.GeomAbs import GeomAbs_C2
@@ -324,6 +325,7 @@ def _through(pts):
     from OCP.GeomAPI import GeomAPI_Interpolate
     from OCP.TColgp import TColgp_HArray1OfPnt
     from OCP.TColStd import TColStd_HArray1OfReal
+    pts = [p for i, p in enumerate(pts) if not i or np.linalg.norm(p - pts[i - 1]) > 1e-7]  # it does not take one twice
     P, T, t = TColgp_HArray1OfPnt(1, len(pts)), TColStd_HArray1OfReal(1, len(pts)), 0.0
     for i, p in enumerate(pts):
         t += np.linalg.norm(p - pts[i - 1]) if i else 0
@@ -520,9 +522,9 @@ def _bare(e):
 
 
 class Mender:
-    def __init__(self, shape, geometry, report):
+    def __init__(self, shape, geometry, report, fine=False):
         self.model, self.edges, self.shape = Model(geometry), Edges(shape), shape
-        self.lost = omitted(report)
+        self.lost, self.fine = omitted(report), fine  # fine: the chains of points in the STEP file are close enough to stay where both faces came
         self.pairs = None
         self.guessed, self.fills, self.led, self.busy = set(), {}, set(), set()  # faces whose surface the file did not give; what was put there
         self.uses, self.made = {}, {}  # which faces an edge has; the edges laid anew
@@ -622,7 +624,10 @@ class Mender:
         if len(sides) > 1:
             ways.append((np.array(self._ends(e)), 1e-3))
         for p, enough in ways:
-            x = laid(list(p), both) if sides else cq.Edge(BRepBuilderAPI_MakeEdge(_through(p)).Edge())
+            try:
+                x = laid(list(p), both) if sides else cq.Edge(BRepBuilderAPI_MakeEdge(_through(p)).Edge())
+            except Exception:  # no length between its ends
+                continue
             off = max((_off(s, x) for s in sides), default=0)
             if best is None or off < best[0]:
                 best = off, x
@@ -882,7 +887,7 @@ class Mender:
         x = found[0] if found else self.model.edge(e) or self.drawn(e) if e.get("carrier") else None
         if x is None and e.get("ends"):
             x = self._led(e, sides)
-        points = _coarse(x) if x and e["id"] not in self.led else None
+        points = _coarse(x) if x and e["id"] not in self.led and not (self.fine and found and not any(f in self.lost for f in self.uses.get(e["id"], []))) else None
         if points and found and e.get("carrier"):  # the STEP file may have cut the chain of points at the wrong places
             own = self.model.edge(e)
             if own and abs(own.Length() - x.Length()) > 0.2 * own.Length() + NEAR:
@@ -1110,13 +1115,21 @@ class Mender:
                 out.setdefault(whose[i], []).append(f)
         if strange and not (len(strange) == len(unmatched) and all(self.face(i)[0] for i in unmatched)):
             out.setdefault(next(iter(out), None), []).extend(strange)
-        done = [sewn(fs) for fs in out.values()]
+        rooms, done = {}, []
+        for s in self.model.g.get("shells") or []:
+            rooms.setdefault(s.get("region"), []).append(s["id"])
+        for k in [k for k in rooms.values() if len(k) > 1 and all(i in out for i in k)]:
+            whole = hollow([sewn(out[i]) for i in k])
+            if whole:
+                done.append(whole)
+                out = {i: fs for i, fs in out.items() if i not in k}
+        done += [sewn(fs) for fs in out.values()]
         return done[0] if len(done) == 1 else cq.Compound.makeCompound(done), missing
 
 
-def mend(shape, geometry, report):
+def mend(shape, geometry, report, fine=False):
     """→ (shape, { why: how many faces are missing }, how many surfaces were worked out from the ones around them)"""
-    m = Mender(shape, geometry, report)
+    m = Mender(shape, geometry, report, fine)
     return *m.run(), len(m.guessed)
 
 
@@ -1146,6 +1159,23 @@ def _open(shell):
     a.LoadShells(shell.wrapped)
     a.CheckOrientedShells(shell.wrapped, True, False)
     return a.HasFreeEdges()
+
+
+def hollow(shells):
+    """The body between shells of which one holds the others; None where they do not stand so"""
+    if not all(len(x.Solids()) == 1 and len(x.Solids()[0].Shells()) == 1 and x.isValid() and len(x.Faces()) == len(x.Solids()[0].Faces()) for x in shells):
+        return None
+    shells = sorted((x.Solids()[0] for x in shells), key=lambda x: -x.BoundingBox().DiagonalLength)
+    if not all(shells[0].isInside(x.Vertices()[0].Center(), 1e-6) for x in shells[1:]):
+        return None
+    m = BRepBuilderAPI_MakeSolid()
+    for i, x in enumerate(shells):
+        solid = BRepBuilderAPI_MakeSolid(TopoDS.Shell_s(x.Shells()[0].wrapped)).Solid()
+        BRepLib.OrientClosedSolid_s(solid)
+        shell = cq.Shape.cast(solid).Shells()[0].wrapped
+        m.Add(TopoDS.Shell_s(shell.Reversed() if i else shell))
+    out = cq.Shape.cast(m.Solid())
+    return out if out.isValid() else None
 
 
 def pieces(shape):

@@ -199,3 +199,52 @@ def test_the_kernel_data_alone_gives_the_same_solid(monkeypatch):
     monkeypatch.setattr(native_cad, "_step", _step)
     r = native_cad.read([("plaka.sldprt", data("plaka.sldprt"))])
     assert shapes(exchange.flattened(r)).Volume() == pytest.approx(PLATE, abs=0.01) and "Parasolid verisinden" in r["notes"][0]
+
+
+def old_nx(parts, rows):
+    """An assembly in the layout of an old NX. parts: names in the order of their handles; rows: [(number of the part, placement of 12)]"""
+    import struct
+    out = bytearray(matdata.OLE + bytes(64))
+    for n in sorted(parts):
+        out += bytes([len(n) + 5]) + b"\0\0\x002CM" + n.encode() + b" C"
+    for n in parts:
+        out += bytes([len(n) + 5]) + b"\0\0\x002RM" + n.encode() + b" O"
+    for i, m in rows:
+        out += b"\x44\0" + struct.pack("<16d", *m, 0, 0, 0, 1) + b"\1\0\0\0" + struct.pack("<I", 700 + 9 * i) + bytes(8) + b"\3"
+    return bytes(out)
+
+
+def test_places_in_an_old_nx_assembly():
+    turned = [0, -1, 0, 31, 1, 0, 0, -8, 0, 0, 1, 4]
+    got, read = native_cad._nx_placed(old_nx(["zemin.prt", "ayak.prt"], [(0, exchange.IDENTITY[:12]), (1, turned), (1, exchange.IDENTITY[:12])]))
+    assert read and [n for n, _, _ in got] == ["zemin.prt", "ayak.prt", "ayak.prt"] and got[1][2] == turned
+    got, read = native_cad._nx_placed(old_nx(["zemin.prt", "ayak.prt"], [(0, turned)]))  # one of them stands nowhere
+    assert not read and {n for n, _, _ in got} == {"zemin.prt", "ayak.prt"}
+
+
+def test_a_part_that_was_renamed_after_the_assembly_was_saved():
+    asm = sldasm({8: "C:\\is\\Pim.SLDPRT"}, [("Pim", 8, IDENTITY, "")])
+    r = native_cad.read([("Montaj.SLDASM", asm), ("Yeni Pim.sldprt", data("pim.sldprt")), ("plaka.sldprt", data("plaka.sldprt"))])
+    assert len(r["components"]) == 1 and "Pim.SLDPRT = Yeni Pim.sldprt" in "".join(r["notes"])
+
+
+def test_an_nx_part_learns_its_material_from_the_model_made_of_it():
+    from test_matdata import nx_material
+    fem = nx_material("Deneme metali", 0.27, 1.45e8, 5.5e-6)
+    r = native_cad.read([("pim.prt", data("pim.prt")), ("pim_fem1.fem", fem + b"pim.prt"), ("x.fem", fem + b"baska.prt")])
+    assert [p["info"]["mat"]["name"] for p in r["parts"].values()] == ["Deneme metali"] and r["notes"] == []
+
+
+def test_surfaces_hidden_in_a_solidworks_part():
+    body = lambda i, kind: {"id": i, "kind": kind}
+    seen = lambda *ids: {"tessellations": [{"of": {"body": i}} for i in ids]}
+    g = {"bodies": [body("a", "solid"), body("b", "sheet"), body("c", "sheet")]}
+    assert native_cad._undrawn({"geometry": g, "model": seen("a", "b")}) == ["c"]
+    assert native_cad._undrawn({"geometry": g, "model": seen()}) == []  # no picture of anything: nothing is known
+
+
+def test_further_bodies_of_an_old_nx_part():
+    body = lambda n: zlib.compress(b"PS\0\0" + b"\0\0SCH_1234567_12345" + n)
+    got = native_cad._stored(matdata.OLE + bytes(30) + body(b"bir") + b"##" + body(b"iki") + bytes(5))
+    assert len(got) == 1 and got[0].endswith(b"iki")
+    assert native_cad._stored(b"something else" + body(b"bir") + body(b"iki")) == []
