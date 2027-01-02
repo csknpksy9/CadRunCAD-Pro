@@ -1,0 +1,1 @@
+import {RIBBON,toolsOf} from '/home/user/opencad-pro/frontend/src/cad/ribbon.js'; console.log('@@'+JSON.stringify(Object.values(RIBBON).map(t=>[t.label,t.panels.map(p=>[p.title,toolsOf(p).map(x=>[x[0],x[1]])])])))
