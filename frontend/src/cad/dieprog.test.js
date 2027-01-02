@@ -198,7 +198,47 @@ test.each([
   const w = withProject(d, e, q, (x) => `${x}${++n}`);
   for (const x of [w.doc.parts, ...q.parts.map((c) => c.spec || 0)]) expect(JSON.stringify(x)).not.toMatch(/null|NaN/);
 });
-test("a leg that turns in under the base is not made here, and that is said", () => {
-  const c = part(30, 120, 0, [both(30, -20, true), both(30, 20, true), both(30, -45, true), both(30, 45, true)]);
+// ---------- ends that turn in under the base ----------
+const cee = (w, leg, lip, h) =>
+  part(w, h, 0, [both(w, -leg, true), both(w, leg, true), both(w, -lip, true), both(w, lip, true)], [0, 0, 5]);
+const oneLip = part(30, 100, 1, [both(30, -25, true, 1), both(30, 12, true, 1), both(30, 36, true, 1)], [0, -8, 5]);
+test.each([
+  ["C", { S: 1, part: cee(36, 24, 46, 114) }, 2],
+  ["C, side cutter", { S: 1, part: cee(36, 24, 46, 114), stopby: "side" }, 2],
+  ["one end only", { S: 0.8, part: oneLip }, 1],
+])("slides turn the ends in after the legs: %s", (_, v, n) => {
+  const r = run(v);
+  const { slides, legs, h, S, Nb, Nc, rise, gapW } = r.out;
+  expect(passes(r)).toBe(true);
+  expect(slides).toHaveLength(n);
+  expect(rise).toBe(0);
+  for (const q of slides) {
+    const leg = legs.find((f) => f.s === q.s);
+    expect(q.st).toBeGreaterThan(Nb);
+    expect(q.st).toBeLessThan(Nc);
+    // head, sheet and slide fill the die to its foot, and the end finds its place beside the stem
+    expect(q.deep + q.gap + q.high + q.wear).toBeCloseTo(h, 2);
+    expect(q.gap).toBeGreaterThan(S);
+    expect(q.stem).toBeGreaterThan(Math.max(q.lip, q.dive));
+    // when it is back the leg, which hangs down still, passes in front of it
+    expect(q.way - q.dive).toBeGreaterThan(S + 1);
+    expect(leg.H).toBeLessThan(h + S - q.wear);
+    expect(q.hold).toBeLessThan(q.deep - q.r + 1e-9);
+    expect(q.back - q.wedge).toBeGreaterThan(gapW + q.beside);
+  }
+  let i = 0;
+  const e = { id: "h1", kind: "dieprog", name: "K", v: { ...fresh("dieprog"), ...v }, at: [0, 0, 0] };
+  const d = { ...newDoc(), mech: [e] };
+  const q = projectFor(d, e);
+  const K = q.parts.map((p) => p.key);
+  for (const k of ["slide", "wear", "camheel", "wedge", "beside"])
+    for (let j = 1; j <= n; j++) expect(K).toContain(`${k}${j}`);
+  expect(K).toContain("camspring");
+  const w = withProject(d, e, q, (x) => `${x}${++i}`);
+  for (const x of [w.doc.parts, ...q.parts.map((c) => c.spec || 0)]) expect(JSON.stringify(x)).not.toMatch(/null|NaN/);
+});
+test("ends that leave no room for the die between them are refused, and so are legs that turn in and out", () => {
+  expect(() => run({ S: 1, part: cee(30, 20, 45, 120) })).toThrow(/uçlar dıştan en çok/);
+  const c = part(30, 160, 0, [both(30, -20, true), both(30, 20, true), both(30, 45, true), both(30, 62, false)]);
   expect(run({ S: 1, part: c }).warn.join()).toMatch(/bütünü bu kalıpta bükülemez/);
 });

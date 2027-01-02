@@ -48,9 +48,17 @@ export function chainsOf(part, S) {
   });
   const whole = all.filter((q) => chained(q.out) && chained(q.back));
   if (!whole.length) return { why: "Bükümler tabandan dışa doğru birbirini izlemiyor" };
-  const good = whole.filter((q) => turning(q.out) && turning(q.back));
+  const plain = whole.filter((q) => turning(q.out) && turning(q.back));
+  // the ends of legs that turn in under the base, all bends the same way: a slide makes them after the legs
+  const inward = whole.filter((q) => {
+    const L = [...q.out, ...q.back];
+    return Math.max(q.out.length, q.back.length) === 2 && L.every((g) => g.up === L[0].up);
+  });
+  const good = plain.length ? plain : inward;
   if (!good.length)
-    return { why: "Bir kolun ucu içe, tabanın altına dönüyor; bu büküm kamlı (yandan itmeli) kalıp ister" };
+    return {
+      why: "Bir kolun ucu içe dönüyor ve aynı parçada başka yöne büküm ya da üçüncü bir büküm var; bu kalıp içe dönen uçları yalnız tabandan sonraki ikinci bükümde yapar",
+    };
   const best = good.reduce((a, b) => (b.wide > a.wide + 1e-6 ? b : a));
   const heads = [best.out[0], best.back[0]].filter(Boolean);
   const ups = heads.filter((q) => q.up).length;
@@ -62,6 +70,7 @@ export function chainsOf(part, S) {
     mid: best.mid,
     levels: Math.max(best.out.length, best.back.length),
     many: G.length,
+    cam: !plain.length,
   };
 }
 

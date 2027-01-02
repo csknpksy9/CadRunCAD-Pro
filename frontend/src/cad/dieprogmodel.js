@@ -7,6 +7,7 @@ import { EDGE, PINS } from "./diecalc";
 import { WHOLE, fitting, frame, holding } from "./dieframe";
 import { blockPart } from "./diebendmodel";
 import { PITCH, block, located } from "./diecompmodel";
+import { addCamPunches, addCams, underHead } from "./diecammodel";
 import {
   SHARP,
   capScrew,
@@ -202,11 +203,11 @@ function addStrip({ o, q, S, step, es, gn, Nb, Nc, dx, dy, X, at, z, last }) {
     },
   });
   // the bends from level k on, the outermost ones first
-  const bend = (m, ref, x, y, w, k) => {
+  const bend = (m, ref, x, y, w, made) => {
     const G = new Map();
     [...o.F]
       .sort((a, b) => b.k - a.k)
-      .filter((f) => f.k >= k)
+      .filter(made)
       .forEach((f) => {
         const g = `${f.k}|${f.dn}|${f.r}`;
         G.set(g, [...(G.get(g) || []), f]);
@@ -243,7 +244,9 @@ function addStrip({ o, q, S, step, es, gn, Nb, Nc, dx, dy, X, at, z, last }) {
     );
   const web = neat((o.y0 + o.y1) / 2 + dy);
   const b0 = boxOfPts(points(at(o.loops[0], gn + 1 + late), 4));
-  const bent = [...new Set(o.wall.map((w) => w.st))].sort((a, b) => a - b); // the stations that bend
+  const bent = [...new Set([...o.wall, ...o.slides].map((w) => w.st))].sort((a, b) => a - b); // the stations that bend
+  // what is bent from the i-th of them on: the ends first, but those that a slide turns in come last
+  const madeBy = (i) => (o.slides.length ? (f) => i > 0 || !f.k : (f) => f.k >= o.levels - 1 - i);
   const stages = bent.map((i) => i + 1).join(", ");
   const planned = {
     views: [{ ...TOP, id: "front", at: undefined, hidden: false }],
@@ -285,7 +288,7 @@ function addStrip({ o, q, S, step, es, gn, Nb, Nc, dx, dy, X, at, z, last }) {
         to ? neat((to - 0.5) * step + dx) : end,
         pierced(st, upTo),
         [...notched(st - 1, to || Nc), ...(to ? [] : [last])],
-        { after: (m, ref) => bend(m, ref, mid * step + dx, web, ((upTo - st + 1) / 2 + 0.4) * step, o.levels - 1 - i) },
+        { after: (m, ref) => bend(m, ref, mid * step + dx, web, ((upTo - st + 1) / 2 + 0.4) * step, madeBy(i)) },
       ),
       place([0, 0, z.sheet]),
     );
@@ -311,7 +314,7 @@ function addStrip({ o, q, S, step, es, gn, Nb, Nc, dx, dy, X, at, z, last }) {
           op: "new",
           h: S,
         });
-        bend(m, ref, right - 1, web, 2 * right, 0);
+        bend(m, ref, right - 1, web, 2 * right, () => true);
       },
     },
     place([Np * step + dx, 0, z.sheet]),
@@ -674,7 +677,8 @@ function addPunches({
         : place([w.xm, w.y, z.sheet - Db], [0, -1, 0], [1, 0, 0]),
     ),
   );
-  return { headOf, ties, bends };
+  const more = addCamPunches({ o, q, dx, dy, z, steel, hard, clear, ties });
+  return { headOf, ties, bends: [...bends, ...more] };
 }
 
 // The holder of the punches, the backing plate, and the shoes with pillars and screws
@@ -899,7 +903,7 @@ function addUpper({
     "notch1",
     "notch2",
     "cutoff",
-    ...q.parts.map((p) => p.key).filter((k) => /^(pierce|pilot|form|bend\d|lift|tie\d)/.test(k)),
+    ...q.parts.map((p) => p.key).filter((k) => /^(pierce|pilot|form|bend\d|lift|tie\d|camspring)/.test(k)),
   ];
   return { dims, whole };
 }
@@ -1009,7 +1013,12 @@ export function dieProg(o) {
   const ys = Y - EDGE;
   const xw = xn - EDGE;
   const liftSpots = o.lifters.map((p) => spot(here(p)));
-  const isle = box4(neat(dieSteps.at(-1).x + 4), endLo, X, endHi);
+  // over the slides the island is a head on a stem, and the screws find metal only in the stem
+  const stem = (s, y) => {
+    const c = o.slides.find((w) => w.s === s);
+    return c ? neat(c.face + dy - s * c.stem) : y;
+  };
+  const isle = box4(neat(dieSteps.at(-1).x + 4), stem(-1, endLo), X, stem(1, endHi));
   const island = gripsOf(
     isle,
     ds,
@@ -1120,6 +1129,11 @@ export function dieProg(o) {
           `Bükme adasının üst kenarları R${f3(r)}, yan yüzleri ${f3(Math.round((o.da * 1800) / Math.PI) / 10)}° içeri taşlanacak (geri yaylanma)`,
           `Altta ${under.length}×M${ds}, derinlik ${f3(into - 2)}`,
           "Kesme profilleri 2B çizimden aktarılıp tel erozyonla kesilecek, Ra 0,8",
+          ...(o.slides.length
+            ? [
+                `Kam istasyonundan sona kadar altı boşaltılacak: üstte ${f3(o.slides[0].deep)} mm kalan baş, alt kenarları R${f3(o.slides[0].r)}`,
+              ]
+            : []),
           ...(block
             ? ["Yan çakı dayaması için üstte M5, derinlik 12 ve 2×Ø4 H7; dayama yerine alıştırılıp delinecek"]
             : []),
@@ -1127,6 +1141,7 @@ export function dieProg(o) {
         ],
         extra: (m, b) => {
           profile(m, b);
+          underHead({ o, dx, dy, X })(m, b);
           sinkRound(
             m,
             b,
@@ -1229,6 +1244,7 @@ export function dieProg(o) {
   const { heels } = addHeels({ o, q, ds, tapped, dowel, dx, dy, z });
   const blocks = addBlocks({ o, q, ds, tapped, dowel, dx, dy, z });
   addLifters({ o, q, dx, dy, z });
+  const camSet = addCams({ o, q, ds, into, tapped, dowel, dx, dy, z });
 
   addStrip({ o, q, S, step, es, gn, Nb, Nc, dx, dy, X, at, z, last });
 
@@ -1316,7 +1332,7 @@ export function dieProg(o) {
     under,
     lowPins,
     slugs,
-    heels: [...heels, ...blocks],
+    heels: [...heels, ...blocks, ...camSet],
     sd,
     sh,
     pocket,
@@ -1327,7 +1343,12 @@ export function dieProg(o) {
   });
   q.asm = asmSpec(q, {
     whole,
-    views: [{ ...SECTION, whole }, { ...LEFT, hidden: false }, { ...ISO }],
+    views: [
+      { ...SECTION, whole },
+      // through the slides where there are some
+      { ...LEFT, hidden: false, ...(o.slides.length ? { cut: [neat(o.slides[0].x + dx), 0, 0], whole } : {}) },
+      { ...ISO },
+    ],
     dims,
     notes: [
       "Kalıp kapalı konumda gösterildi",
@@ -1335,6 +1356,11 @@ export function dieProg(o) {
       ...(o.rise
         ? [
             `Kalıp açılınca pimler bandı ${o.rise} mm kaldırır; bant bu yükseklikte, yukarı bükme bloklarının üstünden sürülür`,
+          ]
+        : []),
+      ...(o.slides.length
+        ? [
+            "Kamalar kızakları kalıp kapanırken içeri iter; açılınca yaylar geri iter, bant ancak kızaklar geri durunca sürülür",
           ]
         : []),
       `Kesme boşluğu bir yanda ${f3(Sp)} mm, bükmede sac boşluğu ${f3(gapW)} mm`,
