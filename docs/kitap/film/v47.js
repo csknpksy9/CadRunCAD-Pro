@@ -1,0 +1,10 @@
+const { film } = require('./lib');
+film('v47', async (h) => { const { t, S, say, p } = h; const L = async (k=3) => console.log('>>', await h.log(k));
+  const row = async (i, v) => { const f = p.locator('[data-testid=size-said]').nth(i); await f.click(); await S(700); await f.fill(v); await S(500); await f.press('Enter'); await S(900); await h.idle(); await L(); };
+  await h.rec(); await say('STEP dosyası aç: program tolerans olmadığını söyler'); await h.load('mil.step'); await S(1500); await h.iso(3); await L(4); await S(600);
+  await say('Resimdeki Ölçüler: bütün çaplar ve toplam boy listelenir'); await t('DRAWINGSIZES'); await S(1200);
+  await say('Ø30 rulman yeri: k6 yaz, Enter'); await row(1, 'k6');
+  await say('Ø20 uç: M20×1,5 yaz, diş olur'); await row(2, 'M20×1,5');
+  await say('Toplam boy 85: ±0,1'); const n = await p.locator('[data-testid=size-said]').count(); console.log('N', n); await row(n - 1, '±0,1'); await h.shot('47-liste'); await S(600); await h.id('size-close');
+  await say('Yazılanlar teknik resme kendiliğinden gider'); await h.id('area-resim'); await S(800); if (!await p.$('[role=dialog]')) await t('VIEWBASE'); await p.waitForSelector('[data-testid=drawing-create]:not([disabled])'); await S(1000); await h.id('drawing-create'); await S(4000); await h.idle(); await t('ZE'); await S(1500); await L(4); await h.zoom(5, 490, 270); await h.shot('47-pafta', { x: 40, y: 206, width: 1060, height: 460 }); await S(1200);
+});
