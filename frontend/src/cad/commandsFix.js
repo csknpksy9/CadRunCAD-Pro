@@ -173,7 +173,11 @@ export async function lengthen(sid) {
     for (const [id, short] of jobs) {
       const t = cam().tools.find((q) => q.id === id), q = t && TOOL_KINDS[t.k] && !TOOL_KINDS[t.k].under ? longer(t, short, above(t)) || stouter(t, short, above(t)) : null, use = L.filter((w) => w.o.tool === id);
       if (!q) {
-        if (t && !told.has(id)) log(`${toolName(t)}: ${opName(use[0].o)} işleminde ${short.holder > 0 ? "tutucusu" : "sapı"} parçaya ${mm(Math.max(short.shank, short.holder))} değiyor ve bunu önleyecek boyda bir takım çapına göre fazla ince kalıyor. Bu yeri başka yönden ya da ikinci bağlamada işleyin`, "warn");
+        if (t && !told.has(id)) {
+          const text = `${toolName(t)}: ${opName(use[0].o)} işleminde ${short.holder > 0 ? "tutucusu" : "sapı"} parçaya ${mm(Math.max(short.shank, short.holder))} değiyor ve bunu önleyecek boyda bir takım çapına göre fazla ince kalıyor. İşlem kapatıldı; bu yeri başka yönden ya da ikinci bağlamada işleyin`;
+          log(text, "warn");
+          for (const w of use) setCam((c) => mapSetup(mapOp(c, w.q.id, w.o.id, (o) => ({ ...o, off: true, say: text })), w.q.id, (x) => ({ ...x, left: [...(x.left || []), { refs: w.o.refs || [], why: "plan", t: text }] })));
+        }
         told.add(id); continue;
       }
       const { id: _i, n: _n, auto: _a, ...sizes } = q, made = newTool(cam().tools, sizes), on = new Set(use.map((w) => w.o.id));
