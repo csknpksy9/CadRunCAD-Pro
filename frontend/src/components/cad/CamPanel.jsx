@@ -105,6 +105,7 @@ const OpProps = ({ cam, setup, op, res }) => {
         {auto.fz !== undefined && <Row k="Dalma mm/dk"><Num id="cam-op-fz" value={op.fz} auto={auto.fz} onChange={(v) => set({ fz: v })} /></Row>}
       </>}
       <Row k="Soğutma"><Sel id="cam-op-cool" value={op.cool || "flood"} options={[["flood", "Sıvı (M8)"], ["mist", "Buğu (M7)"], ["off", "Yok"]]} onChange={(v) => set({ cool: v })} /></Row>
+      {op.say && <p className="px-3 py-1 text-[11px] text-[#FFD27A]" data-testid="cam-op-say">{op.say}</p>}
       {op.note && <p className="px-3 py-1 text-[11px] text-[#9CCBFF]" data-testid="cam-op-note">Tolerans: {op.note}</p>}
       {res?.error && <p className="mx-3 my-1 rounded bg-[#3A1518] px-2 py-1 text-[11px] text-[#FFB4B4]" data-testid="cam-op-error">{res.error}</p>}
       {res?.clash && <p className="mx-3 my-1 rounded bg-[#3A1518] px-2 py-1 text-[11px] text-[#FFB4B4]" data-testid="cam-op-clash">{clashText(res.clash)}</p>}

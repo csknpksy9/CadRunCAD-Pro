@@ -235,7 +235,10 @@ def bending(feats, legs, tools, mach, E, nu, N=0.0, level="coarse"):
             raise ValueError("Esneme hesabı katı gövde ister")
         bodies, full = still_full(job.bodies, legs[0]["setup"].get("later"))
         model = meshing.Model(bodies)
-    m = meshing.build(model, {"level": level, "ease": True, "curved": False})
+    try:
+        m = meshing.build(model, {"level": level, "ease": True, "curved": False})
+    except ValueError:  # long small holes beside each other: the coarse faces of their walls cut each other
+        m = meshing.build(model, {"level": "normal", "ease": True, "curved": False})
     T0 = job.mesh.T
     X, T, tri = m.X @ T0[:, :3].T + T0[:, 3], m.T, m.tri
     if np.linalg.det(T0[:, :3]) < 0:
