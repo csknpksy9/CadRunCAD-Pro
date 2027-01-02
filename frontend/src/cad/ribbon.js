@@ -237,7 +237,7 @@ export const RIBBON = {
     { title: "Tasarım", tools: [["DESIGNSTUDY", "Tasarım Çalışması", "FlaskConical", 1], ["COSTING", "Maliyet ve Çevre", "Coins", 1], ["CONFIGS", "Çeşitler", "TableProperties", 1]] },
   ] },
   montaj: { label: "Montaj", d3: 1, panels: [
-    { title: "Parça", tools: [["INSERTPART", "Parça Ekle", "PackagePlus", 1, [["INSERTPART", "Parça Ekle", "PackagePlus"], ["NEWPART", "Yeni Parça", "Package"], ["ASSEMBLY", "Montaja Çevir", "Boxes"]]], ["EDITPART", "Parçayı Aç", "PackageOpen", 1], ["CLOSEPART", "Montaja Dön", "Undo2", 1]] },
+    { title: "Parça", tools: [["INSERTPART", "Parça Ekle", "PackagePlus", 1, [["INSERTPART", "Parça Ekle", "PackagePlus"], ["MISSINGPARTS", "Eksik Parçalar", "PackageSearch"], ["NEWPART", "Yeni Parça", "Package"], ["ASSEMBLY", "Montaja Çevir", "Boxes"]]], ["EDITPART", "Parçayı Aç", "PackageOpen", 1], ["CLOSEPART", "Montaja Dön", "Undo2", 1]] },
     { title: "Yerleştir", tools: [["MATE", "İlişki", "Link2", 1, [["MATE", "İlişki Kur", "Link2"], ["MATEREFERENCE", "Montaj İlişkisi Referansı", "Link2"]]], ["DRAGPART", "Sürükle", "Hand", 1, [["DRAGPART", "Sürükle", "Hand"], ["MOVE3D", "Taşı", "Move3d"], ["ROTATE3D", "Döndür", "Rotate3d"], ["FIXCOMPONENT", "Sabitle", "Anchor"]]], ["COMPONENTPATTERN", "Çoğalt", "Grid2x2", 1, [["COMPONENTPATTERN", "Desen", "Grid2x2"], ["COMPONENTMIRROR", "Aynala", "FlipHorizontal2"]]]] },
     { title: "Denetle", tools: [["INTERFERE", "Girişim", "TriangleAlert", 1], section(), measure(1), ["ASMLIST", "Parça Sayıları", "List", 1]] },
     { title: "Görünüm", tools: [["EXPLODEVIEW", "Patlatılmış Görünüş", "Expand", 1], ["VSEDGES", "Görünüş", "BoxSelect", 1, [...SHOW, "-", ...LOOKS]]] },

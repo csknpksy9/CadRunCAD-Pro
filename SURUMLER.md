@@ -10,6 +10,7 @@ Numara üç haneden oluşur, örneğin 0.17.4:
 
 | Sürüm | Tarih (2026) | Getirdiği |
 | --- | --- | --- |
+| 0.98 | 2 Ocak 2027 | Montaj açılınca dosyası gelmeyen standart parçalar (kutu profil, boru, köşebent, lama, mil, haddeli profil, bilyalı rulman) adlarından çizilmek üzere önerilir; onaylananlar yerlerine konur ve adlarında "tahmini" yazar. Çepeçevre dönen serbest yüzeyler (boru, manifold) kaybolmadan okunur |
 | 0.94 | 2 Ocak 2027 | Eski biçimdeki NX dosyaları: parça bütün gövdeleriyle, montaj parçaların yerleriyle açılır, malzeme yanındaki sonlu eleman modelinden (.fem) alınır. CATIA'da kartından ayrı yazılmış malzeme okunur. SolidWorks'te gizlenmiş yüzeyler getirilmez, dosyanın tarif etmediği yüzeyler hesaplanır ve daha çok parça kapalı katı olarak gelir; Creo'da eksik kalan yarım silindir ve yuvarlatmalar yerine konur. Montajda adı sonradan değişmiş parçalar bulunur |
 | 0.93 | 2 Ocak 2027 | İşlem Planı: derin delik, matkabın en kısa kaldığı uçtan tek seferde delinir; oradan da çapının sekiz katını geçiyorsa işlem uyarıyla kalır. Plan bitince işlenmeden kalan her yer nedeniyle panele yazılır. Duvar finişi yalnız duvarın durduğu yükseklikte gezer ve kabanın boşalttığı yere hızlı iner; derin parçalarda süre belirgin kısalır |
 | 0.92 | 2 Ocak 2027 | Fusion dosyaları (F3D) açılır; SketchUp ve Fusion'da gizlenmiş gruplar getirilmez; Creo, Inventor ve Parasolid'den daha çok parça eksiksiz kapalı katı olarak gelir; içinde montaj olan Parasolid dosyası montaj olarak açılır ve büyük kalıplar çok daha kısa sürede gelir |

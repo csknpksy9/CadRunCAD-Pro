@@ -73,7 +73,15 @@ def _spline_surface(g):
             P.SetValue(i, j, q)
             W.SetValue(i, j, w)
     (uk, um), (vk, vm) = _knots(g["u_knots"]), _knots(g["v_knots"])
-    return Geom_BSplineSurface(P, W, uk, vk, um, vm, g["u_degree"], g["v_degree"], False, False)
+    s = Geom_BSplineSurface(P, W, uk, vk, um, vm, g["u_degree"], g["v_degree"], False, False)
+    try:  # where the file says that it goes all the way round, a loop can run over the seam
+        if g.get("u_periodic") and s.IsUClosed():
+            s.SetUPeriodic()
+        if g.get("v_periodic") and s.IsVClosed():
+            s.SetVPeriodic()
+    except Exception:  # it meets itself only nearly
+        pass
+    return s
 
 
 def _longer(g, by=0.25):
@@ -1087,6 +1095,8 @@ class Mender:
 
     def run(self):
         """→ (shape, { why: how many faces are missing })"""
+        # written, but shrunk to nothing: a face all the way round whose seam the STEP file does not know
+        self.lost = set(self.lost) | {i for i, f in self.written.items() if abs(f.Area()) < 1e-6 and sum(e.Length() for e in f.Edges()) > 1e-2}
         lost, missing, out, taken = set(self.lost), {}, {}, set()
         strange = [f for f in self.shape.Faces() if not any(f.isSame(w) for w in self.written.values())] if len(self.written) < len(self.shape.Faces()) else []
         unmatched = [f["id"] for f in self.model.g["faces"] if f["id"] not in lost and f["id"] not in self.written]

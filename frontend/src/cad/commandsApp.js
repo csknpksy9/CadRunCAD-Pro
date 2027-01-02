@@ -32,6 +32,7 @@ import "./commandsSection";
 import "./commandsGeotol";
 import "./commandsCallout";
 import "./commandsStandards";
+import "./commandsGuess";
 import "./commandsMark";
 import "./commandsInk";
 import "./predict";
