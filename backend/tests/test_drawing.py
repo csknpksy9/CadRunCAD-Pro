@@ -252,3 +252,33 @@ def test_threads_are_drawn_where_each_section_shows_them():
     r = 20 * math.sqrt(2)
     turned = {t["i"]: us(t) for t in got({"kind": "aligned", "o": [50, 30, 0], "along": "x", "line": [[-50, 0], [0, 0], [20, -20]]})}
     assert turned[1] == [pytest.approx(50 + r - 6, abs=0.02), pytest.approx(50 + r + 6, abs=0.02)]
+
+
+def test_no_seam_line_on_round_faces():
+    """A round face closed on itself has no edge there, also when the shape says its seam is sharp."""
+    import cadquery as cq
+    from OCP.BRep import BRep_Builder, BRep_Tool
+    from OCP.GeomAbs import GeomAbs_C0
+
+    s = cq.Workplane("XY").circle(20).extrude(50).val()
+    face = next(f for f in s.Faces() if f.geomType() == "CYLINDER")
+    for e in face.Edges():
+        if BRep_Tool.IsClosed_s(e.wrapped, face.wrapped):
+            BRep_Builder().Continuity(e.wrapped, face.wrapped, face.wrapped, GeomAbs_C0)
+    for x in ([1, 0, 0], [0, 1, 0]):
+        v = drawing.project([s], cq.Vector(-x[1], -x[0], 0), cq.Vector(*x))
+        inner = [q for q in v["visible"] if q["t"] == "line" and abs(q["p1"][0] - q["p2"][0]) < 1e-6 and abs(q["p1"][0]) < 19]
+        assert inner == []
+
+
+def test_no_axis_over_a_cut_area():
+    """In a section the axis of a hole behind the cut material is left out, that of the cut hole stays."""
+    block = [{"id": "a", "type": "box", "params": {"l": 80, "w": 60, "h": 20}},
+             {"id": "h", "type": "hole", "params": {"target": "a", "d": 10, "depth": 0, "x": 20, "y": 15, "z": 20}},
+             {"id": "k", "type": "hole", "params": {"target": "h", "d": 10, "depth": 0, "x": 55, "y": 45, "z": 20}}]
+    c = [s["c"] for s in views(block, TOP)[0]["visible"] if s["t"] == "circle"]
+    assert len(c) == 2
+    near = min(c, key=lambda p: p[0])
+    assert len(views(block, FRONT)[0]["axes"]) == 2
+    a = views(block, {**FRONT, "hidden": False, "cut": [0, near[1], 0]})[0]["axes"]
+    assert len(a) == 1 and a[0]["p1"][0] == pytest.approx(near[0])
