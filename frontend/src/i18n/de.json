@@ -2815,7 +2815,7 @@
   "En büyük çıkış devri": "Größte Abtriebsdrehzahl",
   "En büyük çıkış torku": "Größtes Abtriebsmoment",
   "En dar boşluk {0} mm; bundan yapılan maça 5 mm'den ince olur ve kırılır": "Engster Hohlraum {0} mm; der Dorn dafür wäre dünner als 5 mm und bricht",
-  "En dar cebe uygun takım kitaplıkta yok": "Für die engste Tasche gibt es kein passendes Werkzeug in der Bibliothek",
+  "En dar cep için takım, çapının 10 katından uzun olmak zorunda; böyle bir freze yapılamaz. Erozyonla işleyin ya da köşe yarıçapını büyütün": "Für die engste Tasche müsste das Werkzeug länger als das 10-Fache seines Durchmessers sein; ein solcher Fräser ist nicht herstellbar. Erodieren oder den Eckradius vergrößern",
   "En dar delik / sac kalınlığı": "Engstes Loch / Blechdicke",
   "En düşük (°C)": "Niedrigste (°C)",
   "En düşük emniyet katsayısı": "Kleinster Sicherheitsfaktor",
@@ -4866,7 +4866,7 @@
   "Köşe yarıçapı": "Eckenradius",
   "Köşe yarıçapı (0: keskin)": "Eckenradius (0: scharf)",
   "Köşe yarıçapı bir parçadan uzun; yarıçapı küçültün": "Eckenradius länger als ein Segment; Radius verringern",
-  "Köşe yarıçapına uygun takım kitaplıkta yok": "Für den Eckenradius gibt es kein passendes Werkzeug in der Bibliothek",
+  "Köşe yarıçapına giren takım, çapının 10 katından uzun olmak zorunda; böyle bir freze yapılamaz. Erozyonla işleyin ya da köşe yarıçapını büyütün": "Ein Werkzeug für den Eckradius müsste länger als das 10-Fache seines Durchmessers sein; ein solcher Fräser ist nicht herstellbar. Erodieren oder den Eckradius vergrößern",
   "Köşe yuvarlatmaları": "Eckenrundungen",
   "Köşe, daire kenarı veya yüz seçin (yuvarlakta merkez alınır)": "Ecke, Kreiskante oder Fläche wählen (bei runden gilt der Mittelpunkt)",
   "Köşe, kenar veya yüz": "Ecke, Kante oder Fläche",
@@ -10329,7 +10329,6 @@
   "Ø{0} H7, derinlik {1}": "Ø{0} H7, Tiefe {1}",
   "Ø{0} H7, kovan": "Ø{0} H7, Gießkammer",
   "Ø{0} H7, yolluk burcu": "Ø{0} H7, Angussbuchse",
-  "Ø{0} deliğe uygun freze kitaplıkta yok": "Für Bohrung Ø{0} gibt es keinen passenden Fräser in der Bibliothek",
   "Ø{0} diş frezesi Ø{1} deliğe sığmıyor": "Gewindefräser Ø{0} passt nicht in Loch Ø{1}",
   "Ø{0} dört yandan ölçülemiyor: yanında prob ucuna yer yok": "Ø{0} nicht von vier Seiten messbar: daneben kein Platz für die Tasterkugel",
   "Ø{0} hedeflenir": "Ziel ist Ø{0}",
@@ -12771,6 +12770,7 @@
   "Çift mengene": "Zwei Schraubstöcke",
   "Özel delik barası: Ø{0}, {1} mm dışarıda, 55° uç {2}° yaklaşma açısıyla. Kavisli dibi eksene kadar tornalar; hazır bulunur ya da yaptırılır": "Sonderbohrstange: Ø{0}, {1} mm auskragend, 55°-Platte mit {2}° Anstellwinkel. Dreht den gewölbten Boden bis zur Achse; fertig erhältlich oder auf Bestellung",
   "Özel kalem: {0} mm genişlikte, {1} mm derine iner. Bu derinlikte hazır ya da taşlanmış olarak ısmarlayın": "Sonderklinge: {0} mm breit, {1} mm tief. Bestellen Sie eine für diese Tiefe, fertig oder geschliffen",
+  "Ø{0} deliğe giren freze, çapının 10 katından uzun olmak zorunda; böyle bir freze yapılamaz. Deliği raybalayın ya da erozyonla işleyin": "Ein Fräser für die Bohrung Ø{0} müsste länger als das 10-Fache seines Durchmessers sein; er ist nicht herstellbar. Bohrung reiben oder erodieren",
   "İki parçalı bağlama kalıbı": "Zweiteilige Spannvorrichtung",
   "İki pim tabladaki yerini belirler; cıvatalar T somununa sıkılır": "Zwei Stifte bestimmen die Lage auf dem Tisch; die Schrauben greifen in T-Nutensteine"
 }

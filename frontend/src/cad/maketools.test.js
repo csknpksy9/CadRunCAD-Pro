@@ -29,3 +29,9 @@ test("the body of a slim boring bar is no wider than the bar: no false collision
   const deep = [[2.15, 2], [2.15, -5], [1.8, -4.8], [1.8, 2]].map(([x, z]) => [x, 0, z]).reduce(([was, m], b) => { if (was) { const q = { a: was, b, rapid: false }; m = Math.max(m, T.body(q, bar, { k: "borefin" }).part); T.cut(q, bar, { k: "borefin" }); } return [b, m]; }, [null, 0])[1];
   expect(deep).toBe(0);
 });
+test("a pocket or hole narrower than every cutter of the library gets one ground for it, as long as it can be made", () => {
+  const cam = { setups: [], tools: [] }, s = newSetup(cam, "mill"), ref = (i) => [{ f: `a/${i}`, i: 0 }], pocket = (h) => plan([{ k: "pocket", room: 0.9, h, z: -h, corner: 0.45, refs: ref(1) }], s, cam, {});
+  const a = pocket(3), made = a.tools.filter((t) => t.made);
+  expect(a.ops.map((q) => q.k)).toContain("pocket"); expect(made.length).toBeGreaterThan(0); made.forEach((t) => { expect(t.d).toBeLessThan(0.9); expect(t.l).toBeGreaterThan(3); expect(isMade(t)).toBe(true); });
+  const b = pocket(40); expect(b.ops).toEqual([]); expect(b.notes.join()).toMatch(/yapılamaz/);
+});

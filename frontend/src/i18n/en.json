@@ -2815,7 +2815,7 @@
   "En büyük çıkış devri": "Highest output speed",
   "En büyük çıkış torku": "Largest output torque",
   "En dar boşluk {0} mm; bundan yapılan maça 5 mm'den ince olur ve kırılır": "The narrowest hollow is {0} mm; a mandrel for it would be thinner than 5 mm and break",
-  "En dar cebe uygun takım kitaplıkta yok": "The library has no tool that fits the narrowest pocket",
+  "En dar cep için takım, çapının 10 katından uzun olmak zorunda; böyle bir freze yapılamaz. Erozyonla işleyin ya da köşe yarıçapını büyütün": "For the narrowest pocket the tool would have to be longer than 10 times its diameter; such a cutter can not be made. Use electrical discharge machining or a larger corner radius",
   "En dar delik / sac kalınlığı": "Narrowest hole / sheet thickness",
   "En düşük (°C)": "Lowest (°C)",
   "En düşük emniyet katsayısı": "Lowest safety factor",
@@ -4866,7 +4866,7 @@
   "Köşe yarıçapı": "Corner radius",
   "Köşe yarıçapı (0: keskin)": "Corner radius (0: sharp)",
   "Köşe yarıçapı bir parçadan uzun; yarıçapı küçültün": "The corner radius is longer than a segment; reduce the radius",
-  "Köşe yarıçapına uygun takım kitaplıkta yok": "The library has no tool that fits the corner radius",
+  "Köşe yarıçapına giren takım, çapının 10 katından uzun olmak zorunda; böyle bir freze yapılamaz. Erozyonla işleyin ya da köşe yarıçapını büyütün": "A tool that fits the corner radius would have to be longer than 10 times its diameter; such a cutter can not be made. Use electrical discharge machining or a larger corner radius",
   "Köşe yuvarlatmaları": "Corner roundings",
   "Köşe, daire kenarı veya yüz seçin (yuvarlakta merkez alınır)": "Select a corner, circular edge or face (for round ones the centre is taken)",
   "Köşe, kenar veya yüz": "Corner, edge or face",
@@ -10329,7 +10329,6 @@
   "Ø{0} H7, derinlik {1}": "Ø{0} H7, depth {1}",
   "Ø{0} H7, kovan": "Ø{0} H7, sleeve",
   "Ø{0} H7, yolluk burcu": "Ø{0} H7, sprue bush",
-  "Ø{0} deliğe uygun freze kitaplıkta yok": "The library has no milling cutter for hole Ø{0}",
   "Ø{0} diş frezesi Ø{1} deliğe sığmıyor": "A Ø{0} thread mill does not fit a Ø{1} hole",
   "Ø{0} dört yandan ölçülemiyor: yanında prob ucuna yer yok": "Ø{0} cannot be measured from four sides: there is no room for the probe tip beside it",
   "Ø{0} hedeflenir": "Ø{0} is aimed at",
@@ -12771,6 +12770,7 @@
   "Çift mengene": "Two vises",
   "Özel delik barası: Ø{0}, {1} mm dışarıda, 55° uç {2}° yaklaşma açısıyla. Kavisli dibi eksene kadar tornalar; hazır bulunur ya da yaptırılır": "Special boring bar: Ø{0}, standing out {1} mm, 55° insert at an approach angle of {2}°. Turns the curved floor as far as the axis; sold ready made or made to order",
   "Özel kalem: {0} mm genişlikte, {1} mm derine iner. Bu derinlikte hazır ya da taşlanmış olarak ısmarlayın": "Special blade: {0} mm wide, goes {1} mm deep. Order one for this depth, ready made or ground",
+  "Ø{0} deliğe giren freze, çapının 10 katından uzun olmak zorunda; böyle bir freze yapılamaz. Deliği raybalayın ya da erozyonla işleyin": "A cutter that fits the Ø{0} hole would have to be longer than 10 times its diameter; such a cutter can not be made. Ream the hole or use electrical discharge machining",
   "İki parçalı bağlama kalıbı": "Two-part fixture",
   "İki pim tabladaki yerini belirler; cıvatalar T somununa sıkılır": "Two pins locate it on the table; the screws go into T-nuts"
 }

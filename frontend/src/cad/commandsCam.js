@@ -234,7 +234,7 @@ async function tidy(sid) {
   const F = new Set(facesNow().map((f) => f.f)), gone = [];
   for (const t of cam().setups) {
     if (t.dir?.f ? F.has(t.dir.f) : !t.dir?.e) continue;
-    try { await find(t); } catch (e) { sameDoc(); if (/artık modelde yok/.test(why(e))) gone.push(t); }
+    try { await find(t, cam(), t.ops.length > 0); } catch (e) { sameDoc(); if (/artık modelde yok/.test(why(e))) gone.push(t); }
   }
   const own = gone.filter((t) => !t.auto);
   if (own.length) throw new Error(`${own.map((t) => t.name).join(", ")}: yönünü veren yüz artık modelde yok. Sağdaki panelden yönünü yeniden seçin ya da silin`);
@@ -255,7 +255,7 @@ async function planned(sid, tbm) {
   const o = { features: d.features, own: ownTools(), square: [], live: machineOf(c).live !== undefined };
   const face = rows.sides?.find((q) => q.n[2] > 1 - 1e-6), seen = !s.on ? await otherSides(s, rows) : null; // what the new directions show, so as not to ask twice
   for (const t of c.setups.filter((q) => q.on === sid)) { // left to the tilted planes: their slopes, holes and pockets with their walls
-    const R = seen?.get(t.id) || await find(t), slope = t.dir?.f?.split("/")[0];
+    const R = seen?.get(t.id) || await find(t, cam(), t.ops.length > 0), slope = t.dir?.f?.split("/")[0];
     if (t.dir?.f) o.square.push(t.dir);
     for (const r of R) { if (r.k === "hole") o.square.push(...r.refs); if (r.k === "pocket" || r.k === "window") o.square.push(...r.refs, ...r.refs.map((q) => q.f.split("/")[0]).filter((q) => q !== slope).map((all) => ({ all }))); }
   }
