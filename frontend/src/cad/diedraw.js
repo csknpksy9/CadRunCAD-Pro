@@ -37,15 +37,15 @@ export const trimOf = (h, d) => row(TRIM, h)[1 + column(h / d, [0.8, 1.6, 2.5, 4
 export const trimFlange = (dfl, d) => row(TRIMF, dfl)[1 + column(dfl / d, [1.5, 2, 2.5, 3])];
 // Least ratio of the diameters after and before a draw, by thickness / blank in %: from 1.5, 1, 0.6, 0.3 and 0.1 upwards
 const FROM = [1.5, 1, 0.6, 0.3, 0];
-const bandOf = (q) => FROM.findIndex((x) => q >= x);
-const LEAST = [
+export const bandOf = (q) => FROM.findIndex((x) => q >= x);
+export const LEAST = [
   [0.48, 0.5, 0.53, 0.55, 0.58],
   [0.73, 0.75, 0.76, 0.78, 0.79],
   [0.76, 0.78, 0.79, 0.8, 0.81],
   [0.78, 0.8, 0.81, 0.82, 0.83],
   [0.8, 0.82, 0.84, 0.85, 0.86],
 ];
-const SAFE = [
+export const SAFE = [
   [0.5, 0.53, 0.55, 0.58, 0.6],
   [0.75, 0.76, 0.78, 0.79, 0.8],
   [0.78, 0.79, 0.8, 0.81, 0.82],

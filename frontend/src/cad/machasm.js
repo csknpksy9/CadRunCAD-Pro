@@ -16,6 +16,7 @@ import { dieHem } from "./diehemmodel";
 import { dieCurl } from "./diecurlmodel";
 import { dieDraw } from "./diedrawmodel";
 import { dieProg } from "./dieprogmodel";
+import { diePull } from "./diepullmodel";
 import { mould } from "./mouldmodel";
 import { blow } from "./blowmodel";
 import { forge } from "./forgemodel";
@@ -54,6 +55,6 @@ const DRIVE = {
     const toothless = wheel.build; wheel.build = (m, ref) => { toothless(m, ref); wheelGaps(m, { mod: o.m, z1: o.z1, r1: o.d1 / 2, a: o.a, z2: o.z2, b: tw, c: 10 + tw / 2, out: de / 2, body: ref("body") }); };
     const { q, box, yo, out } = wormUnit(o, { worm, wheel }), B = o.box; q.asm = asmSpec(q, { views: [{ ...SECTION, whole: ["worm", "vokey"] }, { ...LEFT, cut: [0, 0, 0], hidden: false, whole: ["wshaft"] }, ISO], dims: [{ v: "front", k: "v", a: [-B.X, 0], b: [0, o.a], side: -1, tol: "±0,03" }, { v: "front", k: "v", a: [-B.X, box.bottom], b: [-B.X, 0], side: -1, tol: "±0,2" }, { v: "front", k: "h", a: [0, box.bottom], b: [out, 0], side: -1 }, { v: "left", k: "h", a: [-yo, o.a], b: [yo, o.a], side: 1 }], table: [["Çevrim oranı", `${o.z2}/${o.z1}`], ["Eksenel modül", String(o.m).replace(".", ",")], ["Eksen aralığı", `${o.a} ±0,03`]], notes: [...boxNotes(460), "Çark, temas izi ortada olacak şekilde ayar pullarıyla yerleştirilir"] }); return q; },
 };
-const MAKE = { ...DRIVE, ...HUBS, fixture: (v, o) => fixture({ ...o, mat: v.mat || "Çelik" }), trim: (v, o) => trim(o), finecut: (v, o) => fineCut(o), rimcut: (v, o) => rimCut(o), pierce: (v, o) => pierce(o), porthole: (v, o) => porthole(o), gravity: (v, o) => gravity(o), lowpress: (v, o) => gravity(o), tilt: (v, o) => gravity(o), diecut: (v, o) => dieCut(o), diebend: (v, o) => dieBend(o), diecomp: (v, o) => dieComp(o), diehem: (v, o) => dieHem(o), diecurl: (v, o) => dieCurl(o), diedraw: (v, o) => dieDraw(o), dieprog: (v, o) => dieProg(o), mould: (v, o) => mould(o), thermoset: (v, o) => mould(o), diecast: (v, o) => mould(o), blow: (v, o) => blow(o), forge: (v, o) => forge(o), thermoform: (v, o) => thermoform(o), extrusion: (v, o) => extrusion(o), powder: (v, o) => powder(o), vise, ...HOISTS };
+const MAKE = { ...DRIVE, ...HUBS, fixture: (v, o) => fixture({ ...o, mat: v.mat || "Çelik" }), trim: (v, o) => trim(o), finecut: (v, o) => fineCut(o), rimcut: (v, o) => rimCut(o), pierce: (v, o) => pierce(o), porthole: (v, o) => porthole(o), gravity: (v, o) => gravity(o), lowpress: (v, o) => gravity(o), tilt: (v, o) => gravity(o), diecut: (v, o) => dieCut(o), diebend: (v, o) => dieBend(o), diecomp: (v, o) => dieComp(o), diehem: (v, o) => dieHem(o), diecurl: (v, o) => dieCurl(o), diedraw: (v, o) => dieDraw(o), dieprog: (v, o) => dieProg(o), diepull: (v, o) => diePull(o), mould: (v, o) => mould(o), thermoset: (v, o) => mould(o), diecast: (v, o) => mould(o), blow: (v, o) => blow(o), forge: (v, o) => forge(o), thermoform: (v, o) => thermoform(o), extrusion: (v, o) => extrusion(o), powder: (v, o) => powder(o), vise, ...HOISTS };
 export const isProject = (kind) => kind in MAKE;
 export function projectOf(kind, v, r) { const q = MAKE[kind]?.(v, r.out); return q || null; }

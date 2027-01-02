@@ -20,11 +20,31 @@ const ringOf = (n, pcd, a) =>
     const t = ((a + (360 * i) / n) * PI) / 180;
     return { x: neat((pcd / 2) * Math.cos(t)), y: neat((pcd / 2) * Math.sin(t)) };
   });
-const diam = (x, d, side, more) => ({ v: "front", k: "v", a: [x, -d / 2], b: [x, d / 2], side, pre: "Ø", ...more });
-const long = (x0, x1, r, side, more) => ({ v: "front", k: "h", a: [x0, r], b: [x1, r], side, ...more });
+export const diam = (x, d, side, more) => ({
+  v: "front",
+  k: "v",
+  a: [x, -d / 2],
+  b: [x, d / 2],
+  side,
+  pre: "Ø",
+  ...more,
+});
+export const long = (x0, x1, r, side, more) => ({ v: "front", k: "h", a: [x0, r], b: [x1, r], side, ...more });
 
 // A turned part that stands on the axis of the die, its x upwards. groups: holes along the axis [{ L: places, d, at, h, text, fit, name }]
-function turnedPart({ key, name, text, prof, groups = [], dims, datum, tols = [], rough = [], notes = [] }) {
+export function turnedPart({
+  key,
+  name,
+  text,
+  extra,
+  prof,
+  groups = [],
+  dims,
+  datum,
+  tols = [],
+  rough = [],
+  notes = [],
+}) {
   const top = Math.max(...prof.map((q) => q.p[0]));
   const here = (p) => [p.y, -p.x];
   const seen = ([y, z]) => [-y, z]; // in the sketch of a hole, in the view from below
@@ -56,6 +76,7 @@ function turnedPart({ key, name, text, prof, groups = [], dims, datum, tols = []
           target: b,
         }),
       );
+      extra?.(m, b);
     },
     spec: {
       views: [SECTION, ...(groups.length ? [{ ...LEFT }] : [])],
