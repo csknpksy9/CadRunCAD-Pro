@@ -29,7 +29,7 @@ export const softer = (t) => { const q = t?.made ? slender(t) : 0, L = t?.k === 
 export function unreached(r) {
   const f = r.fit, what = r.k === "hole" ? `Ø${mm(r.d)} delik` : r.k === "window" ? `${mm(r.room)} mm genişlikte boydan boya açıklık` : `Z ${mm(r.z)} tabanlı ${r.k === "pocket" ? "cep" : "basamak"}`;
   if (f.why === "dar") return r.k === "hole" ? `${what}: üstünde yer yok, bu yönden matkap girmiyor. Karşı yönden delin ya da deliğin yerini değiştirin` : `${what}: boşluk yalnızca ${mm(f.room)} mm, buraya freze girmiyor. Dalma erozyonla işleyin veya tasarımda boşluğu genişletin`;
-  return `${what}: ${mm(f.h)} mm derinlikte takım Ø${mm(f.d)} olabiliyor ve boyu çapının ${mm(f.ld)} katı çıkıyor; böyle bir takım yapılamaz. ${r.k === "hole" ? "Karşı yönden delin, ikinci bağlama yapın veya erozyonla delin" : "Parçayı başka yönden bağlayın, erozyonla işleyin veya tasarımda burayı açın"}`;
+  return `${what}: ${mm(f.h)} mm derinlikte takım Ø${mm(f.d)} olabiliyor ve boyu çapının ${mm(f.ld)} katı çıkıyor; böyle bir takım yapılamaz. ${r.k === "hole" ? "Namlu matkabıyla ya da erozyonla delin; karşı uç daha yakınsa oradan delin" : "Parçayı başka yönden bağlayın, erozyonla işleyin veya tasarımda burayı açın"}`;
 }
 export const farText = (r) => `Ø${mm(r.d)} delik: karşı duvardaki devamına bu yönden uzanılamıyor. İkinci bağlamada karşı yönden delin`;
 export const isMade = (t) => !!t.made && (!TOOL_KINDS[t.k]?.turn || t.k === "tid");

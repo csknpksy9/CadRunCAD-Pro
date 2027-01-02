@@ -61,3 +61,28 @@ export function told(cam, id) {
   const L = chain(cam, id), k = L.findLastIndex((q, i) => i < L.length - 1 && q.kind !== "mill"), M = s.kind === "mill" ? L.slice(k + 1) : [s];
   return M.flatMap((q) => machining(cam, q.id));
 }
+// What a finished plan leaves undone without having said so. sets: the clampings with their directions, found: {id: rows}, res: {id: {ops}}
+// → [{ id: the setup it was found in, refs, r: the feature or null, op, error }]: features no operation takes up, and operations without a path
+const EMPTY = /kalmıyor|kaldırılacak malzeme/i; // nothing left to cut is no fault
+export function unfinished(sets, found, res) {
+  const made = new Set(), said = new Set(), out = [], seen = new Set(), all = sets.filter((s) => s.ops.some((o) => !o.off && !o.refs?.length && ["rough", "parallel", "waterline", "five"].includes(o.k)));
+  for (const s of sets) {
+    (s.left || []).forEach((q) => (q.refs || []).forEach((r) => said.add(key(r))));
+    for (const o of s.ops) {
+      const e = res[s.id]?.ops?.[o.id]?.error;
+      if (o.off || o.cycle === "spot") continue;
+      if (e && !EMPTY.test(e)) out.push({ id: s.id, refs: o.refs || [], r: null, op: o, error: e });
+      if (!e || EMPTY.test(e)) (o.refs || []).forEach((r) => made.add(key(r)));
+      else (o.refs || []).forEach((r) => said.add(key(r)));
+    }
+  }
+  for (const s of sets) if (s.ops.some((o) => !o.off && ["tdrill", "bore", "borefin"].includes(o.k) && !res[s.id]?.ops?.[o.id]?.error)) (found[s.id] || []).filter((r) => r.k === "inside").forEach((r) => (r.rounds || []).forEach((q) => made.add(key(q)))); // what is turned carries no faces
+  for (const s of sets) for (const r of found[s.id] || []) {
+    if (!["hole", "pocket", "step", "window"].includes(r.k) || !r.refs?.length || r.fit?.done || (["pocket", "step"].includes(r.k) && all.some((q) => q.id === s.id))) continue;
+    const K = r.refs.map(key), id = [...K].sort().join();
+    if (seen.has(id) || K.some((q) => made.has(q) || said.has(q))) continue;
+    K.forEach((q) => seen.add(q)); seen.add(id);
+    if (!out.some((q) => q.r && q.refs.some((w) => K.includes(key(w))))) out.push({ id: s.id, refs: r.refs, r });
+  }
+  return out;
+}

@@ -105,11 +105,15 @@ class Mill:
 
     def over(self, x, y, z):
         """To above a surface: rapid only as far down as the operations before are known to have cleared."""
-        disc, h = Point(x, y).buffer(self.r), self.job.top_now
+        self.path.over(x, y, max(z, self.emptied(Point(x, y), self.job.top_now) + 1))
+
+    def emptied(self, line, top):
+        """How far down the operations before are known to have cleared all that the tool sweeps along a line"""
+        swept, h = line.buffer(self.r), top
         for zc, g in self.op.get("cleared") or []:
-            if zc < h and g.covers(disc):
+            if zc < h and g.covers(swept):
                 h = zc
-        self.path.over(x, y, max(z, h + 1))
+        return h
 
     def in_air(self, p):
         if self.raw is not None and self.raw.distance(Point(p)) >= self.r - 1e-3:
@@ -552,11 +556,30 @@ class Mill:
             for q, comp in at_bottom:
                 h = self.top(grow(q, 3 * self.r + 1).intersection(grow(comp, self.r + 0.1)))
                 h = top if h <= zb or h >= top - 1e-6 else h
-                self.wall(q, comp, Z if h == top else self.levels(h, zb), h)
+                for g, Zg, hg in self.standing(q, Z if h == top else self.levels(h, zb), h):
+                    self.wall(g, comp, Zg, hg)
         if missed == len(jobs):
             raise ValueError("Bu takım seçilen duvara ulaşamıyor; daha küçük çaplı bir takım seçin")
         if missed:
             self.path.note(f"{missed} tabanın duvarına bu takımla ulaşılamadı; daha küçük çaplı bir takım seçin")
+
+    def standing(self, q, Z, top):
+        """[(line, levels, start)]: a finish cut goes only where the wall still stands at each height, everything else was cleared with the allowance."""
+        skin = num(self.op, "skin")
+        if skin <= 0 or len(Z) < 2:
+            return [(q, Z, top)]
+        out, last = [], None
+        for i, z in enumerate(Z):
+            part = q.intersection(grow(self.blocked(max(z - self.r, Z[-1])), skin + 0.05))  # the rough cut left steps, hence the look a little lower
+            part = q.intersection(grow(part, min(self.r, 3.0)))
+            part = q if part.length > 0.8 * q.length else part
+            if last is not None and last.length and part.length and abs(part.length - last.length) < 0.5 and part.hausdorff_distance(last) < 0.5:
+                out[-1][1].append(z)
+                continue
+            last = part
+            if part.length > 0.02:
+                out.append((part, [z], Z[i - 1] if i else top))
+        return [(g, Zg, h) for part, Zg, h in out for g in ([q] if part is q else merged(part)) if g.length > 0.02]
 
     def wall(self, q, comp, Z, top):
         p, side = self.path, 1
@@ -574,8 +597,14 @@ class Mill:
         over = LineString([*q.coords, *map(tuple, np.array(cut(q, min(1.0, q.length / 4)))[1:])]) if ring else q
         spring = int(num(self.op, "spring"))
 
+        skin = num(self.op, "skin")
+        bare = self.emptied(Point(first), top) if lead and skin > 0 and not ring else top  # down to there the rough cut left nothing where the tool goes in
+        back = self.emptied(LineString([lead[1][-1], first]), top) if bare < top else top
+
         def enter(z):
-            p.over(*first, z + 1 if plunge and self.in_air(first) else top + p.gap)
+            if p.at and p.at[2] < p.clear:  # straight back to the start in the cleared room
+                p.rapid(*first)
+            p.over(*first, z + 1 if plunge and self.in_air(first) else max(min(was, bare), z) + p.gap)
             p.feed(*first, z, self.fz)
             if cc:
                 p.comp(41 if side > 0 else 42)
@@ -593,13 +622,15 @@ class Mill:
             elif cc:
                 p.comp(40)
 
+        was = top  # so far down the tool has been at this place
         if plunge or not ring:
             for i, z in enumerate(Z):
+                was = Z[i - 1] if i else top
                 if not lead and not plunge:
                     p.over(*first, (Z[i - 1] if i else top) + p.gap)
                     p.feed(*first, (Z[i - 1] if i else top) + 0.2, self.fz)
                     p.ramp(q, (Z[i - 1] if i else top) + 0.2, z, self.sink, self.angle)
-                elif not plunge:
+                elif not plunge and bare > z + skin + 0.05:
                     zp = (Z[i - 1] if i else top) + 0.2
                     enter(zp)
                     p.ramp(q, zp, z, self.sink, self.angle)
@@ -610,7 +641,10 @@ class Mill:
                 if ring:
                     p.follow(cut(q, min(1.0, q.length / 4)), z, self.f)
                 leave(z)
-                p.up()
+                if i < len(Z) - 1 and back <= z + 1e-6 and bare <= Z[i + 1] + skin + 0.05:
+                    p.rapid(z=z + 0.5)
+                else:
+                    p.up()
             return
         z0 = top + 0.2  # winding down along the wall, then once around at the bottom
         enter(z0)

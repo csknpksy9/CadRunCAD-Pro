@@ -4,13 +4,13 @@ import { register as add, run } from "./engine";
 import { getState, log, setState } from "./store";
 import { API } from "./io";
 import { word } from "@/i18n";
-import { camOf, dropSetup, fitsMachine, mapOp, mapSetup, newOp, newSetup, opName, OPS, otherMaterial } from "./cam";
+import { camOf, dropSetup, featureText, fitsMachine, mapOp, mapSetup, newOp, newSetup, opName, OPS, otherMaterial } from "./cam";
 import { sentTool } from "./camtools";
 import { fromBehind, here, makePlan, planAgain, sameDoc, selCam, step, current, sent, setCam, setupHere, setupNow, shapes, why } from "./commandsCam";
-import { DEEP } from "./toolfit";
+import { DEEP, unreached } from "./toolfit";
 import { given, putAside, putBack } from "./passes";
 import { asked, kN, lighter, limitOf, MAY, mm, parted } from "./flex";
-import { chain, followers, groupsOf, nearChuck, turnText } from "./camleft";
+import { chain, followers, groupsOf, nearChuck, turnText, unfinished } from "./camleft";
 import { GRIPS, f2, hardest, holdName, holding, isJaw, orderOf, pickOf } from "./fixture";
 import { listOf, openCalc } from "./commandsMach";
 import { partName } from "./partname";
@@ -113,7 +113,7 @@ async function leaveLong(sid, same) {
   if (!rows.length) return;
   const back = await fromBehind(s, T.length > 0);
   same();
-  const go = rows.filter((r) => { const q = r.refs.map((f) => back.find((w) => w.refs?.some((v) => key(v) === key(f)))); return q.some(Boolean) && q.every((w) => !w || reachOf(w) < Infinity) && [1.001, 0.7 * reachOf(r)].some((most) => Math.max(...q.filter(Boolean).map(reachOf)) < most); });
+  const go = rows.filter((r) => { const q = r.refs.map((f) => back.find((w) => w.refs?.some((v) => key(v) === key(f)))); return q.some(Boolean) && q.every((w) => !w || reachOf(w) < Infinity) && [r.k === "hole" ? 0 : 1.001, (r.k === "hole" ? 0.97 : 0.7) * reachOf(r)].some((most) => Math.max(...q.filter(Boolean).map(reachOf)) < most); });
   const seen = new Set(back.flatMap((w) => w.refs || []).map(key)), later = go.flatMap((r) => r.refs).filter((q, i, L) => seen.has(key(q)) && L.findIndex((w) => key(w) === key(q)) === i).map((q) => ({ ...q, long: 1 }));
   if (!later.length) return;
   const again = new Set([sid, ...T.map((t) => t.id)]), used = new Set(cam().setups.filter((q) => !again.has(q.id)).flatMap((q) => q.ops.map((o) => o.tool)));
@@ -196,6 +196,29 @@ export async function relieve(sid) {
   }
   await current();
   if (at === here()) setState({ camFlex: found });
+}
+// The last look at a plan: nothing stays undone in silence. What no operation makes is written into the panel with its reason and a way out
+export async function inspect(sid) {
+  const s = mainOf(sid), at = here();
+  if (!s) return;
+  step("Yarım kalan yer aranıyor");
+  await current();
+  if (at !== here()) return;
+  const ids = new Set([s, ...followers(cam(), s.id)].map((q) => q.id)), sets = cam().setups.filter((q) => ids.has(q.id) || ids.has(q.on)), L = unfinished(sets, getState().camFound, getState().camRes);
+  // a hole is drilled from the end where its drill stays shortest; where even that is long, it is said and not split
+  const deep = new Map(sets.flatMap((t) => (getState().camFound[t.id] || []).filter((r) => r.k === "hole" && r.refs?.length && (r.fit?.depth || r.depth) > DEEP * r.d).map((r) => [`${t.id}|${key(r.refs[0])}`, r])));
+  for (const t of sets) for (const o of t.ops) {
+    const r = o.k === "drill" && !o.off && ["drill", "peck", "chip"].includes(o.cycle) && (o.refs || []).map((w) => deep.get(`${t.id}|${key(w)}`)).filter(Boolean).sort((a, b) => b.depth / b.d - a.depth / a.d)[0];
+    if (!r) continue;
+    const note = `Ø${String(+r.d.toFixed(3)).replace(".", ",")} delik en yakın taraftan da çapının ${String(+((r.fit?.depth || r.depth) / r.d).toFixed(1)).replace(".", ",")} katı derin: önce kısa matkapla kılavuz delik açın, sonra uzun matkap ya da namlu matkabı kullanın`;
+    setCam((c) => mapOp(c, t.id, o.id, (x) => ({ ...x, say: note })));
+    log(`${t.name}, ${opName(o)}: ${note}`, "warn");
+  }
+  for (const q of L) {
+    const t = q.r ? (q.r.fit?.why ? unreached(q.r) : `${featureText(q.r)}: planda bunu işleyen işlem yok. Takım ya da yön uymadı; buraya elle işlem ekleyin ya da özel takım tanımlayın`) : `${opName(q.op)}: takım yolu çıkmadı, bu yer ölçüsüne gelmiyor. ${q.error}`, name = sets.find((w) => w.id === q.id).name;
+    log(`${name}: ${t}`, "warn");
+    setCam((c) => mapSetup(c, q.id, (x) => ({ ...x, left: [...(x.left || []), { refs: q.refs, why: "plan", t }] })));
+  }
 }
 // Three narrow jaws press a thin part out of round: wide ones in the shape of the part, where they fit and do press it less
 async function wider(s, r) {
