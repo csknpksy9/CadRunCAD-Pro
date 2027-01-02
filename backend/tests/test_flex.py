@@ -92,3 +92,12 @@ def test_a_bar_is_still_thick_while_it_is_roughed():
     assert [r[k]["u"] for k in ("tface", "trough", "tfinish")] == pytest.approx([u(30), u(25), u(21)], rel=0.2)
     second = flex.bending(bar(20, 100), [{"setup": {**setup, "from": "x"}, "ops": ops[1:2]}], TOOLS, {"kind": "turn"}, E, NU)["ops"]
     assert second["trough"]["u"] == pytest.approx(u(20), rel=0.12)  # handed over, so turned already
+
+
+def test_a_bar_with_two_long_small_holes_is_meshed():
+    P = [(0, 0), (24, 0), (24, 60), (18, 60), (18, 150), (0, 150)]
+    part = [sketch("s1", {"std": "XZ"}, [{"id": f"q{i}", "t": "line", "p1": p, "p2": q} for i, (p, q) in enumerate(zip(P, P[1:] + P[:1]))]), F("r", "revolve", sketch="s1", axis={"axis": "Z"}, op="new"),
+            sketch("s2", {"std": "XY"}, circle(0, 0, 4, "a"), circle(12, 0, 2.25, "b")), F("h", "extrude", sketch="s2", h=400, op="cut", end="sym")]
+    ops = [{"id": "a", "k": "tfinish", "tool": "t", "f": 0.1, "vc": 100, "F": 100}]
+    r = flex.bending(part, [{"setup": {**TURN, "flip": 1}, "ops": ops}], TOOLS, {"kind": "turn"}, E, NU)
+    assert 0 < r["ops"]["a"]["u"] < 1

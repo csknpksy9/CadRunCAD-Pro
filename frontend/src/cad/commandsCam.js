@@ -14,7 +14,7 @@ import { choose, number, pick } from "./commandsSketch";
 import { Crib, OPS, autoValues, camOf, dropSetup, featureText, mapSetup, newCam, newOp, newSetup, newTilt, newSub, handedOver, leftFor, blank, R2, opName, plan, postName, putTilt, leftOut, machining, otherMaterial, holders, workpieces, ready, suits, fitsMachine, spindleOf, toolName, machineOf, wantsMore } from "./cam";
 import { sentTool } from "./camtools";
 import { caution, farText, isMade, sameMade } from "./toolfit";
-import { anew, further, handGiven, relieve } from "./commandsFix";
+import { anew, further, handGiven, inspect, relieve } from "./commandsFix";
 import { chain, followers, turnText, groupsOf, leftSet, onlyLeft, windowed } from "./camleft";
 import { clashText } from "./fixture";
 import { asks, demands, feedForRa, lensOn, sizesOn, turnedTo } from "./tbm";
@@ -381,7 +381,7 @@ async function planSides(sid, far, given) {
 register("CAMPLAN", async () => {
   const s = setupHere();
   if (!s) return;
-  try { await whole(async () => { if (await wholePlan(s.id)) await relieve(s.id); }); } catch (e) { log(`İşlem planı oluşturulamadı: ${why(e)}`, "err"); }
+  try { await whole(async () => { if (await wholePlan(s.id)) { await relieve(s.id); await inspect(s.id); } }); } catch (e) { log(`İşlem planı oluşturulamadı: ${why(e)}`, "err"); }
 }, { alias: ["ISLEMPLANI", "GOP"] });
 register("CAMPATHS", async () => {
   if (!(await planReady())) return;
@@ -540,7 +540,7 @@ register("CAMTBM", async () => {
   const s = setupHere();
   if (!s) return;
   if (!(doc().pmi || []).some(asks)) return log("Modelde tolerans yok. Resimdeki değerleri DRAWINGSIZES ile girin", "err");
-  try { await whole(async () => { if (await wholePlan(s.id, true)) { await relieve(s.id); setState({ dialog: "camtbm" }); } }); } catch (e) { log(`Plan oluşturulamadı: ${why(e)}`, "err"); }
+  try { await whole(async () => { if (await wholePlan(s.id, true)) { await relieve(s.id); await inspect(s.id); setState({ dialog: "camtbm" }); } }); } catch (e) { log(`Plan oluşturulamadı: ${why(e)}`, "err"); }
 }, { alias: ["TOLERANSLIPLAN", "TBM"] });
 
 export { autoValues, postName, run };

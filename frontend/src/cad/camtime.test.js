@@ -1,6 +1,6 @@
 // What keeps the machining time of a plan short, and the order in which a clamping is run
 import { Crib, FINE, autoValues, machining, newCam, newOp, newSetup, newTilt, plan } from "./cam";
-import { groupsOf } from "./camleft";
+import { groupsOf, unfinished } from "./camleft";
 import { reachOf } from "./commandsFix";
 import { push } from "./fixture";
 import { putAside, withThread } from "./passes";
@@ -91,4 +91,10 @@ test("a thread put on a face by hand comes back in the new plan, after finishing
   expect(L.map((o) => o.k)).toEqual(["trough", "tfinish", "groove", "thread", "partoff", "pocket"]);
   expect(L[1].sizes).toEqual(T.sizes);
   expect(withThread(L, T).filter((o) => o.k === "thread")).toHaveLength(1);
+});
+test("a finished plan is looked over: what no operation makes is named, what is done or already explained is not", () => {
+  const row = (k, ...f) => ({ k, refs: f.map(ref) }), s = { id: "s", ops: [op("pocket", { refs: [ref("p/1")] }), op("drill", { cycle: "spot", refs: [ref("h/2")] }), op("groove"), op("contour", { refs: [ref("w/1")] })], left: [{ refs: [ref("h/3")], why: "derin" }] };
+  const found = { s: [row("pocket", "p/1", "p/2"), row("hole", "h/2"), row("hole", "h/3"), row("window", "w/1"), { ...row("pocket", "q/1"), fit: { done: 1 } }, row("step", "q/2")], t: [row("hole", "h/2")] };
+  const L = unfinished([s, { id: "t", ops: [] }], found, { s: { ops: { groove: { error: "Kanal dar" }, contour: { error: "Kaldırılacak malzeme kalmıyor" } } } });
+  expect(L.map((q) => [q.r?.k, q.op?.k, q.refs.map((r) => r.f).join()])).toEqual([[undefined, "groove", ""], ["hole", undefined, "h/2"], ["step", undefined, "q/2"]]);
 });

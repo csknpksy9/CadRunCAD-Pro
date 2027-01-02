@@ -3,7 +3,7 @@ import math
 
 import numpy as np
 import pytest
-from cam_check import samples
+from cam_check import Block, samples
 from test_cam import MILL, cut, deep, op, reaching
 from test_parametric import F, circle, rect, sketch
 
@@ -152,3 +152,30 @@ def test_a_turned_floor_with_holes_in_it_is_no_pocket():
     top = {"id": "x", "kind": "mill", "on": "t", "dir": {"std": "XY"}, "base": {**LATHE, "turned": 1}}
     R = J.recognise(drilled, top)["features"]
     assert sum(r["k"] == "hole" for r in R) == 4 and not any(r["k"] in ("pocket", "step") for r in R)
+
+
+def test_a_wall_is_finished_only_where_it_stands():
+    part = [  # a wide pocket, and a smaller one going deeper out of its middle
+        sketch("s1", {"std": "XY"}, rect(-70, -45, 70, 45, "a")), F("e1", "extrude", sketch="s1", h=70, op="new"),
+        sketch("s2", {"f": "e1/end"}, rect(-55, -32, 55, 32, "b")), F("e2", "extrude", sketch="s2", h=36, op="cut"),
+        sketch("s3", {"f": "e2/end"}, rect(-30, -32, 24, 15, "c")), F("e3", "extrude", sketch="s3", h=24, op="cut"),
+    ]
+    tools = [{"id": "r", "k": "flat", "d": 12}, {"id": "f", "k": "flat", "d": 10}]
+    wide, deep_ = [{"f": "e2/end", "i": 0}], [{"f": "e3/end", "i": 0}]
+    rough = [op("a", "pocket", "r", refs=wide, ap=4, ae=5, allow=0.3), op("b", "pocket", "r", refs=deep_, ap=4, ae=5, allow=0.3)]
+    made = []
+    for skin in (0, 0.3):
+        ops = [*rough, op("c", "contour", "f", refs=deep_, ap=3, skin=skin)]
+        r = J.compute(part, MILL, ops, tools)["ops"]
+        b = Block(J.job_of(part, MILL)[1], 0.5)
+        for o in ops:
+            assert "error" not in r[o["id"]], r
+            b.cut(r[o["id"]]["moves"], next(t for t in tools if t["id"] == o["tool"]))
+            assert b.hit[0] < 0.01, b.hit  # no rapid move through material
+        assert b.gouge() < 0.05
+        made.append((r["c"]["cut"], b.left()))
+    (long_, before), (short, after) = made
+    assert short < 0.75 * long_
+    P = b.P.reshape(*b.H.shape, 2)
+    hole = (P[..., 0] > -30) & (P[..., 0] < 24) & (P[..., 1] > -32) & (P[..., 1] < 15)
+    assert after[hole].max() < before[hole].max() + 0.05 and (after[hole] > 0.1).sum() <= (before[hole] > 0.1).sum() + 2
