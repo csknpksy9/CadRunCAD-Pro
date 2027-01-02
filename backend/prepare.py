@@ -43,15 +43,19 @@ def check(st):
         if not BRepCheck_Analyzer(b.shape).IsValid():
             out.append({"bad": 1, "body": bid, "text": "Katının geometrisinde bozukluk var; ağ örülemeyebilir", "refs": []})
         refs, size = refs_of(b), s.BoundingBox().DiagonalLength
-        slim, tiny = [], []
+        slim, tiny, turned = [], [], []
         for (f, _), r in zip(b.faces(), refs):
             q = cq.Face(f)
             round_ = sum(e.Length() for e in q.Edges()) or 1
-            if q.Area() < (size * 2e-3) ** 2:
+            if q.Area() < 0:
+                turned.append(r)
+            elif q.Area() < (size * 2e-3) ** 2:
                 tiny.append(r)
             elif 2 * q.Area() / round_ < size * 5e-4:
                 slim.append(r)
         short = [{"e": [a[0], c[0]], "i": i, "n": n, "p": [round(v, 4) for v in middle(e)]} for e, a, c, i, n in b.edges() if cq.Edge(e).Length() < size * 1e-3]
+        if turned:
+            out.append({"bad": 1, "body": bid, "text": f"{len(turned)} yüzün sınırı ters: bu gövdenin ağı örülemez", "refs": turned[:200]})
         for L, t in ((tiny, "çok küçük yüz"), (slim, "çok ince uzun yüz"), (short, "çok kısa kenar")):
             if L:
                 out.append({"bad": 0, "body": bid, "text": f"{len(L)} {t}: ağ burada gereksiz sıklaşır", "refs": L[:200]})

@@ -2,6 +2,7 @@
 import math
 
 import cad_engine
+import fem
 import numpy as np
 import pytest
 import simulate
@@ -181,6 +182,15 @@ def test_heat_through_a_bar_and_its_stress():
     assert values(out, "sx") == pytest.approx(-E * 12e-6 * 50, rel=1e-3)
     out, _ = run(bar(), {"type": "static", "fixtures": walls, "loads": [], "thermal": {"type": "thermal", "loads": [cold, hot]}, "opts": {"t0": 0}, "mesh": {"level": "coarse"}})
     assert out["summary"]["reactions"][3]["f"][0] == pytest.approx(-E * 12e-6 * 50 * 100, rel=1e-3)
+
+
+def test_heat_where_the_steps_do_not_get_there(monkeypatch):
+    """Very flat elements can keep the iteration from ending; the temperatures are then found by elimination."""
+    used, whole = [], fem.sla.splu
+    monkeypatch.setattr(fem.System, "precondition", lambda self, b: b * np.geomspace(1, 1e12, len(b)))
+    monkeypatch.setattr(fem.sla, "splu", lambda *a, **k: used.append(1) or whole(*a, **k))
+    out, _ = run(bar(), {"type": "thermal", "loads": [load("tfix", END, v=0), load("tfix", FAR, v=100)], "mesh": {"level": "coarse"}})
+    assert used and values(out, "flux") == pytest.approx(50 * 100 / 0.1, rel=1e-3)
 
 
 def test_heat_out_by_air_and_by_glow():

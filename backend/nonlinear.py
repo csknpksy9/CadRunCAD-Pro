@@ -321,7 +321,7 @@ def follow(solid, touch, base, f, Q, held, val, shares, tell=lambda i, n, k: Non
         return g, data, S, after, state
 
     def go(u, share, i):
-        """One step. → movement and all that belongs to it"""
+        """One step. → movement and all that belongs to it, and how many tries it took"""
         best, first = np.inf, None
         g, data, S, after, state = balance(u, share)
         for k in range(40):
@@ -353,14 +353,14 @@ def follow(solid, touch, base, f, Q, held, val, shares, tell=lambda i, n, k: Non
                     continue
             moved = np.linalg.norm(step) / max(np.linalg.norm(u), 1e-300)
             if rest < tol * size and (moved < 2e-2 or rest < 0.1 * tol * size):
-                return u, g, S, after, state
+                return u, g, S, after, state, k
             if solid.large and np.linalg.norm(u, axis=1).max() > 50 * np.ptp(X, axis=0).max():
                 raise Unsolved("denge bulunamadı")
             if k > 12 and rest > 0.5 * best and rest > 20 * tol * size:
                 raise Unsolved("denge bulunamadı")
             best = min(best, rest)
         if rest < 10 * tol * size:
-            return u, g, S, after, state
+            return u, g, S, after, state, k
         raise Unsolved("denge bulunamadı")
     if bolts is not None:  # they are tightened first, before anything else acts
         for part in ((1.0,), (0.2, 0.5, 1.0), None):
@@ -369,7 +369,7 @@ def follow(solid, touch, base, f, Q, held, val, shares, tell=lambda i, n, k: Non
             try:
                 w = np.zeros_like(u)
                 for bolts.share in part:
-                    w, g, S, after, state = go(w, 0.0, 0)
+                    w, g, S, after, state, _ = go(w, 0.0, 0)
                     solid.ep, solid.p = after
                     if touch is not None:
                         touch.keep(state)
@@ -387,7 +387,7 @@ def follow(solid, touch, base, f, Q, held, val, shares, tell=lambda i, n, k: Non
             try:
                 # on the same way as the step before, as far as it goes on evenly
                 ahead = (to - done) / (done - before[0]) if before and not tries else 0
-                new, g, S, after, state = go(u + max(0, ahead) * (u - before[1]) if ahead > 0 else u, to, i)
+                new, g, S, after, state, took = go(u + max(0, ahead) * (u - before[1]) if ahead > 0 else u, to, i)
             except Unsolved:
                 step, tries = step / 2.5, tries + 1
                 if tries > 4:
@@ -396,6 +396,8 @@ def follow(solid, touch, base, f, Q, held, val, shares, tell=lambda i, n, k: Non
                 continue
             before = (done, u)
             u, done = new, to
+            if took < 8:  # the hard part is behind
+                step, tries = step * 2.5, max(0, tries - 1)
             solid.ep, solid.p = after
             if touch is not None:
                 touch.keep(state)
