@@ -87,6 +87,11 @@ export function annotate(spec, L, got, k, T, { there = [], walls = [] } = {}) {
     const e = best.reduce((a, b) => (b.cost < a.cost ? b : a)).e; take(e, e.gt && cards(e)); wires.push([c, e.off]);
     if (d.name) { names[d.name] = e; for (const q of mine(spec.datums).filter((x) => x.on === d.name)) { const u = norm(sub(c, e.off)); datumAt(q, { p: add(c, mul(u, r)), dir: u }); } } // on the other end of the line
   }
+  // the letter of a hole that a table tells about, close to it
+  for (const g of mine(spec.tags)) {
+    const c = P(g.p), h = T * 0.8, w = textWidth(g.text, h), best = []; for (const gap of [0.8, 2.5, 5]) for (let i = 0; i < 4; i++) { const u = [[1, 1], [-1, 1], [1, -1], [-1, -1]][i], R = g.r * k * 0.71 + gap, m = add(c, [u[0] * (R + w / 2), u[1] * (R + h / 2)]), t = { s: g.text, p: [m[0] - w / 2, m[1] - h / 2], h }; best.push({ t, cost: F.boxCost(textBox(t)) + gap + i * 0.1 }); }
+    const { t } = best.reduce((a, b) => (b.cost < a.cost ? b : a)); F.box(textBox(t), TXT); box = grow(box, textBox(t)); ents.push({ id: uid(), type: "text", anno: true, layer: "Ölçü", color: "BYLAYER", p: t.p, h, rot: 0, text: g.text, vs });
+  }
   // radii, angles and sizes that lie askew: tried at several places, the clearest wins
   for (const d of D.filter((q) => ["rad", "al", "ang"].includes(q.k))) {
     const c = d.k === "al" ? mul(add(P(d.a), P(d.b)), 0.5) : P(d.c), more = { ...(d.tol ? { tol: tolOf(d.tol) } : {}), ...(d.pre ? { pre: d.pre } : {}), ...(d.suf ? { suf: d.suf } : {}), ...tagged(d) }, all = [], put = (e, cost) => { const g = annoGeom(e); all.push({ e, cost: cost + g.texts.reduce((n, t) => n + F.boxCost(textBox(t)) + (hit(textBox(t), body) ? 6 : 0), 0) + g.lines.reduce((n, l) => n + F.lineCost(l[0], l[l.length - 1]), 0) }); };
@@ -138,12 +143,13 @@ export function withBalloons(asm, parts, ids, got) {
 // ---------- the sheet ----------
 const NOTE = 1.75; // height of a line of the notes in letters
 const PAPER = [["A4", "portrait"], ["A3", "landscape"], ["A2", "landscape"], ["A1", "landscape"], ["A0", "landscape"]];
-function arrangeViews(spec, V) { // → origins of the views that hang together, first angle
-  const o = {}, main = spec.views[0]; o[main.id] = [0, 0]; let right = V[main.id].box[2], low = V[main.id].box[1];
+function arrangeViews(spec, V) { // → origins of the views that hang together; first angle puts them right and below, third angle left and above
+  const o = {}, main = spec.views[0]; o[main.id] = [0, 0]; let [left, low, right, top] = V[main.id].box;
   for (const w of spec.views.slice(1)) {
     if (!V[w.id]) continue;
     const b = V[w.id].box;
     if (w.at === "right") { o[w.id] = [right + 8 - b[0], 0]; right = o[w.id][0] + b[2]; } else if (w.at === "below") { o[w.id] = [0, low - 8 - b[3]]; low = o[w.id][1] + b[1]; }
+    else if (w.at === "left") { o[w.id] = [left - 8 - b[2], 0]; left = o[w.id][0] + b[0]; } else if (w.at === "above") { o[w.id] = [0, top + 8 - b[1]]; top = o[w.id][1] + b[3]; }
   }
   return o;
 }
@@ -152,6 +158,16 @@ export function spot(w, h, area, taken, from) {
   const step = 4, nx = Math.floor((area[2] - area[0] - w) / step), ny = Math.floor((area[3] - area[1] - h) / step); let best = null;
   for (let i = 0; i <= nx; i++) for (let j = 0; j <= ny; j++) { const x = from.includes("r") ? area[2] - w - i * step : area[0] + i * step, y = from.includes("t") ? area[3] - h - j * step : area[1] + j * step, c = i + j; if (best && best.c <= c) continue; const b = [x, y, x + w, y + h]; if (!taken.some((t) => hit(b, t, 3))) best = { b, c }; }
   return best?.b;
+}
+// A table with a head; a long one goes on in blocks of their own
+function gridOn({ head, rows }, T, area, taken) {
+  const cws = head.map((h, i) => Math.max(textWidth(h, T), ...rows.map((r) => textWidth(r[i], T))) + 3), W = cws.reduce((a, b) => a + b, 0), rh = 2 * T;
+  for (const parts of [1, 2, 3, 4, 6]) {
+    const n = Math.ceil(rows.length / parts), T1 = [...taken], out = [];
+    for (let i = 0; i < rows.length; i += n) { const L = [head, ...rows.slice(i, i + n)], b = spot(W, L.length * rh, area, T1, "tr"); if (!b) break; T1.push(b); out.push({ b, e: { id: uid(), type: "table", anno: true, layer: "Ölçü", color: "BYLAYER", p: [b[0], b[3]], rows: L.length, cols: cws.length, cw: cws[0], cws, rh, h: T, cells: L } }); }
+    if (out.length === Math.ceil(rows.length / n)) return out;
+  }
+  return null;
 }
 function tryOut(o, sheet, k, T, notes) {
   const { spec, got } = o, g = sheetGeom(sheet), f = g.frame, tb = titleBlock(sheet), area = [f.x + 6, g.H - f.y - f.h + 6, f.x + f.w - 6, g.H - f.y - 6], title = [tb.x, g.H - tb.y - tb.h, tb.x + tb.w, g.H - tb.y], taken = [title], V = {};
@@ -171,6 +187,8 @@ function tryOut(o, sheet, k, T, notes) {
     for (const v of free) { const q = V[v.id].box, s = spot(q[2] - q[0], q[3] - q[1], area, T1, "tr"); if (!s) { ok = false; break; } T1.push(s); at[v.id] = [s[0] - q[0], s[1] - q[1]]; }
     if (!ok) continue;
     if (spec.table?.length) { const cw = [Math.max(...spec.table.map((r) => textWidth(r[0], T))) + 4, Math.max(...spec.table.map((r) => textWidth(r[1], T))) + 4], s = spot(cw[0] + cw[1], spec.table.length * 6, area, T1, "tr"); if (!s) continue; T1.push(s); out.push({ id: uid(), type: "table", anno: true, layer: "Ölçü", color: "BYLAYER", p: [s[0], s[3]], rows: spec.table.length, cols: 2, cw: cw[0], cws: cw, rh: 6, h: T, cells: spec.table }); }
+    for (const g of spec.grids || []) { const q = gridOn(g, T, area, T1); if (!q) { ok = false; break; } T1.push(...q.map((x) => x.b)); out.push(...q.map((x) => x.e)); }
+    if (!ok) continue;
     if (notes.length) { const nw = Math.max(...notes.map((n) => textWidth(n, T))), nh = notes.length * T * NOTE, s = spot(nw, nh, area, T1, "bl"); if (!s) continue; T1.push(s); notes.forEach((n, i) => out.push({ id: uid(), type: "text", anno: true, layer: "Ölçü", color: "BYLAYER", p: [s[0], s[3] - (i + 1) * T * NOTE + T * 0.5], h: T, rot: 0, text: n })); }
     for (const v of spec.views.filter((x) => x.at === "iso")) { const q = got[v.id].bbox, s = SCALES.filter((x) => x <= k + 1e-9).slice(0, 5).map((x) => [x, spot((q[2] - q[0]) * x, (q[3] - q[1]) * x + 9, area, T1, "tr")]).find(([, r]) => r); if (s) { own[v.id] = s[0]; T1.push(s[1]); at[v.id] = [s[1][0] - q[0] * s[0], s[1][1] - q[1] * s[0]]; } }
     return { k, V, at, own, ents: out };
@@ -179,14 +197,15 @@ function tryOut(o, sheet, k, T, notes) {
 }
 
 // The drawing of a part or an assembly.
+//   papers: what may be taken, small first, [{ paper, orient, tpl: template of a sheet }], where paper says how large it is among A4 to A0
 //   o: { spec, got: { id: projection }, T, sheet: base settings, fields: title block, list: rows of the parts list, paper, scale, layers, src: what the views show (part or feats) }
 // → { sheet, entities, scale }
 export function compose(o) {
   const T = o.T || 2.5, S = { ...o, cache: {} }, main = o.got[o.spec.views[0].id].bbox, size = Math.max(...o.spec.views.filter((w) => w.at !== "iso").map((w) => o.got[w.id]?.bbox).filter(Boolean).flatMap((b) => [b[2] - b[0], b[3] - b[1]]), 1e-6), wide = Math.max(1, Math.min(main[2] - main[0], main[3] - main[1])), notes = [...new Set(o.spec.notes || [])];
   let best = null;
-  for (const [paper, orient] of PAPER.filter(([p]) => !o.paper || p === o.paper)) {
+  for (const { paper, orient, tpl = null } of o.papers || PAPER.filter(([p]) => !o.paper || p === o.paper).map(([p, q]) => ({ paper: p, orient: q }))) {
     if (o.list && best && size * best.k >= (paper === "A0" ? 90 : paper === "A1" ? 130 : 1e9)) break; // an assembly need not fill the largest sheets
-    const L = SCALES.filter((s) => (o.scale ? s === o.scale : s <= 5 && s * size <= 700 && s * size >= 25)), sheet = { ...o.sheet, tpl: null, paper, orient: o.orient || orient };
+    const L = SCALES.filter((s) => (o.scale ? s === o.scale : s <= 5 && s * size <= 700 && s * size >= 25)), sheet = { ...o.sheet, tpl, paper, orient: o.orient || orient };
     let got = null; for (const k of L) { got = tryOut(S, { ...sheet, scale: k }, k, T, notes); if (got) break; }
     if (!got) continue;
     if (!best || got.k > best.k) best = { ...got, sheet: { ...sheet, scale: got.k } };

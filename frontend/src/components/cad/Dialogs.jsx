@@ -20,6 +20,7 @@ import { plot, renderSheet } from "@/cad/plot";
 import { PAPERS, SCALES, scaleLabel, fitScale, placement } from "@/cad/sheet";
 import { FORMS, formOf, fromForm } from "@/cad/symbols";
 import { DrawingDialog } from "./DrawingDialog";
+import { PartDrawingsDialog } from "./PartDrawingsDialog";
 import { SymbolPreview } from "./SymbolPreview";
 import { GuessDialog } from "./GuessDialog";
 import { GenTolDialog } from "./GenTolDialog";
@@ -315,7 +316,7 @@ const HELP = [
   ["Parametrik", "AUTOCONSTRAIN, CONSTRAINTINFER, GEOMCONSTRAINT (GCON), GCCOINCIDENT, GCCOLLINEAR, GCCONCENTRIC, GCFIX, GCPARALLEL, GCPERPENDICULAR, GCHORIZONTAL, GCVERTICAL, GCTANGENT, GCSMOOTH, GCSYMMETRIC, GCEQUAL, GCREGULAR, DCLINEAR, DCALIGNED, DCRADIUS, DCDIAMETER, DCANGULAR, DCCONVERT, PARAMETERS (PAR), CONSTRAINTBAR (CBAR), DELCONSTRAINT (DELCON)"],
   ["Ölçü", "DIM, DIMLINEAR (DLI), DIMALIGNED (DAL), DIMRADIUS (DRA), DIMDIAMETER (DDI), DIMANGULAR (DAN), DIMCHAMFER (pah), DIMARC, DIMJOGGED, DIMORDINATE (DOR), DIMCONTINUE (DCO), DIMBASELINE (DBA), QDIM, DIMCENTER (DCE), DIMSPACE, DIMBREAK, DIMEDIT (DED), DIMTEDIT, DIMREASSOCIATE, DIMSTYLE (D), LEADER (LE)"],
   ["Teknik resim", "DIMTOL (boyut toleransı ve geçme), FITS (ISO 286 sorgusu), TOLERANCE (TOL, geometrik tolerans), DATUM, ROUGHNESS (yüzey), WELD (KAYNAK), EDGE (kenar), THREAD (diş), BALLOON (poz), PARTSLIST (parça listesi), SECTIONMARK (kesit çizgisi), BREAKLINE (kırılma)"],
-  ["Görünüşler", "VIEWBASE (3B modelden ayrı paftada teknik resim: kâğıt, antet, ölçek ve görünüş seçimi), VIEWADD (paftaya görünüş ekle), SECTIONVIEW (tam kesit), SECTIONHALF (yarım), SECTIONSTEP (kademeli), SECTIONALIGNED (döndürülmüş), SECTIONLOCAL (kısmi), SECTIONSLICE (profil kesiti), SECTIONQUARTER (çeyreği açık izometrik), SECTIONEDIT (kesilmeyecek parçalar ve kesit ayarları), DETAILVIEW (detay), VIEWUPDATE (görünüşleri güncelle; pafta açılırken kendiliğinden de yapılır)"],
+  ["Görünüşler", "VIEWBASE (3B modelden ayrı paftada teknik resim: kâğıt, antet, ölçek ve görünüş seçimi), PARTDRAWINGS (PARCARESIMLERI: montajdaki ya da kalıptaki bütün parçaların ölçülü resimleri, tek PDF ya da ayrı dosyalar), VIEWADD (paftaya görünüş ekle), SECTIONVIEW (tam kesit), SECTIONHALF (yarım), SECTIONSTEP (kademeli), SECTIONALIGNED (döndürülmüş), SECTIONLOCAL (kısmi), SECTIONSLICE (profil kesiti), SECTIONQUARTER (çeyreği açık izometrik), SECTIONEDIT (kesilmeyecek parçalar ve kesit ayarları), DETAILVIEW (detay), VIEWUPDATE (görünüşleri güncelle; pafta açılırken kendiliğinden de yapılır)"],
   ["Çıktı", "SHEETSET (SSM: pafta seti), SHEETLIST, PLOT (Ctrl+P: kâğıt A4-A0, ölçek, antet), EXPORTPDF, EXPORTPNG, EXPORTSVG, PUBLISH (tüm paftalar)"],
   ["Pafta", "LAYOUT, LAYOUTNEW, LAYOUTCOPY, LAYOUTRENAME, LAYOUTDELETE, MVIEW (MV: 1-4 pencere, çokgen, nesne), VPSCALE, VPLOCK, VPCLIP, VPLAYER (pencerede dondur), VPONOFF, MSPACE, PSPACE, CHSPACE, MODELSPACE · pencereye çift tık içine girer, dışına çift tık çıkar"],
   ["3B taslak", "SKETCH3D (TASLAK, SK: düzlem veya düz yüz seçip çizim yapma; düz bir yüz seçiliyken bir çizim komutu, EXTRUDE veya KES de o yüzde yeni taslak açar), SKETCHEDIT, SKETCHCLOSE, parçaya veya ağaçtaki özelliğe çift tıklama (ölçülerini model üzerinde değiştirme), CONVERTEDGES (model kenarını taslağa alma), CONSTRUCTION (yardımcı çizgi), PLANE (yeni düzlem), PARAMETERS (ölçü adları ve formüller) · taslağa çift tık açar"],
@@ -394,6 +395,7 @@ export const Dialogs = () => {
       {d === "qselect" && <QSelectDialog />}
       {d === "attrs" && <AttrDialog />}
       {d === "drawing" && <DrawingDialog />}
+      {d === "partDrawings" && <PartDrawingsDialog />}
       {d === "sheetset" && <SheetSetDialog />}
       {d === "params" && <ParamDialog />}
       {d === "profiles" && <ProfileDialog />}

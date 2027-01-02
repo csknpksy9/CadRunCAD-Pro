@@ -152,6 +152,17 @@ Teknik Resim sekmesindeki **Kesit** düğmesinin listesinde yedi tür vardır. K
 - **Yüzeye Not** (`PMINOTE`) ve **Kaynak** (`PMIWELD`) modele işaret koyar, **Parça Notu** (`PARTNOTE`) genel not ekler.
 - Hiçbir görünüşte görünmeyen ölçüler sayılarıyla bildirilir; uygun görünüş ya da kesit eklenince gelirler. İzometrik ve detay görünüşlere ölçü gelmez.
 
+### Bütün parçaların teknik resmi tek komutla
+
+**Parça Resimleri** (`PARTDRAWINGS`; Montaj, Kalıp Araçları ve Teknik Resim sekmeleri) açık montajdaki ya da kalıptaki her parça için ayrı bir pafta hazırlar. Programda kurulan ve dosyadan açılan montajlarda çalışır.
+
+- Listeden parça seçilir. Aynı parça bir kez çizilir, adedi paftaya yazılır. Cıvata, pim, yatak gibi standart parçalar başta seçili değildir, istenirse eklenir.
+- Görünüşler, kâğıt boyu ve ölçek parçaya göre seçilir. Dönel parçada çaplar, kademe boyları, pahlar ve kama kanalı kesiti; prizmatik parçada toplam ölçüler, kademeler, cepler, yuvarlatmalar ve delik yazıları gelir. Çok delikli plakada deliklere harf verilir, yerleri bir tabloya yazılır. Modele verilmiş ölçü, tolerans ve notlar otomatik ölçünün yerine geçer.
+- Antette parça adı, malzeme, ağırlık ve pafta bilgileri dolar. Pafta şablonu, izdüşüm, hazırlayan ve logo bir kez seçilir.
+- Çizim sürerken ilerleme görünür ve durdurulabilir; biten paftalar kalır. Sonuç tek PDF, ayrı PDF dosyaları (ZIP) ya da çizimde açık paftalar olarak alınır.
+- Komut yeniden çalıştırılınca pafta yenilenir; antete elle yazılanlar ve sonradan eklenen nesneler korunur. Elle hazırlanmış paftalara dokunulmaz.
+- Sınırlar: ölçüler yalnız şekilden okunur, imalattan önce kontrol edilmelidir. Serbest yüzeyler ölçülmez, paftaya "3B modele göredir" notu yazılır. Dosyada malzeme yoksa malzeme ve ağırlık boş kalır. Tolerans, modelde verilmediyse yalnız genel tolerans olarak yazılır.
+
 ### Ölçüden standart özellik tanıma
 
 Dışarıdan açılan bir parçada yalnız şekil vardır, neyin ne için yapıldığı yazmaz. **Standartları Bul** (`STANDARDS`, 3B Ölçü menüsü) ölçüleri standart tablolarla karşılaştırır ve uyan yerleri liste halinde önerir. Katı dosya açılınca kaç yer bulunduğu komut satırında, teknik resim penceresinde de yazar.

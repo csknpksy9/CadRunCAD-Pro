@@ -19,6 +19,7 @@ import "./commandsSheet";
 import "./commandsProf";
 import "./commandsMach";
 import "./commandsProj";
+import "./commandsParts";
 import "./commandsDie";
 import "./commandsEval";
 import "./commandsShape";
