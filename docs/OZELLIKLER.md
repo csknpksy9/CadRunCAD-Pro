@@ -311,16 +311,27 @@ Parçanın bantta duruşu kesme, kombine kesme ve hassas kesme kalıplarında se
 - Yayların sayısı ve boyu, dayamalı cıvatalar, plaka kalınlıkları, sütunlar ve kapanma takozları hesapla gelir; parçalar ölçülü resimleriyle çıkar
 - Flanş düz olmalıdır. Flanşsız kabın ağzını kesmez (bunun için Çekme Kalıbı), flanştaki delikleri delmez; pay halkası elle ya da kancayla alınır
 
-**Bükmeli Adımlı Kalıp** (`BUKMELIADIMLIKALIP`) L ve U biçimli parçayı banttan tek kalıpta bitirir:
+**Bükmeli Adımlı Kalıp** (`BUKMELIADIMLIKALIP`) L, U, Z, şapka ve basamak biçimli, çok bükümlü parçayı banttan tek kalıpta bitirir:
 
 - İstasyonlar sırayla delikleri deler, parçaların arasını çentikle açar, bandı dayar, kolları aşağı büker ve köprüyü keserek parçayı ayırır
 - Karşılıklı iki çentik zımbası birer adım şaşırtmalı ya da aynı istasyonda; adımı dayama pimi ya da çentik zımbasıyla bir yapılan, ökçeli yan çakı ve sertleştirilmiş dayaması sağlar
 - Bükümler bant boyunca yatmak zorundadır; başka duruşların yararlanma yüzdesi, burada neden kullanılamadığıyla birlikte gösterilir
 - Adım, bant genişliği, köprü ve malzeme verimi; kesme, bükme ve sıyırma kuvveti, basınç merkezi, pres seçimi
 - Bükme adası, bükme zımbaları ve arkalarındaki karşı dayamalar, bandı da tutan yaylı sıyırıcı, arama pimleri; bandın istasyonlardaki hali 3B montajda görünür
-- 0,3 ile 3 mm arası sac, tek 90° büküm ya da karşılıklı iki 90° büküm, en çok 70 mm kol
+- Birden çok bükümde parça uçtan tabana doğru bükülür, her kademe ayrı istasyondadır. Yukarı bükümleri dişi plakadan yüksekte duran bloklar yapar; yaylı pimler bandı beslemeden önce bu blokların üstüne kaldırır. Bükülmüş ucun zımbaya çarpmaması için zımbanın ucu inceltilir, kalan kesitteki gerilme denetlenir
+- 0,3 ile 3 mm arası sac, 90° bükümler, en çok 70 mm kol
 
-Sınırlar: adımlı kalıp bir büküm ya da bir büküm çifti yapar, bir vuruşta bir parça verir. Sonuç ön tasarımdır; imalattan önce bir kalıpçı denetlemelidir.
+**Çekmeli Adımlı Kalıp** (`CEKMELIADIMLIKALIP`) düz tabanlı silindirik kabı banttan koparmadan çeker. Kap modelden okunur, taban ve flanş delikleri de:
+
+- İstasyonlar: arama delikleri, açınımı ikişer köprüyle taşıyıcıya bağlı bırakan iç ve dış kesikler, boş istasyon, gereği kadar çekme (en çok altı), köşe yarıçapları küçükse kalibre, delikler, ayırma
+- Sacın tamamı ilk çekmede kalıba alınır, sonraki çekmelerde flanş değişmez; her çekmenin çapı, derinliği, yarıçapları, oranı ve kuvveti tabloda yazılıdır
+- Kesikler arasındaki halka, sac içeri çekilirken ve kap taşıyıcıdan yüksekte dururken esner; uzaması hesaplanır
+- Çekme halkaları ayrı gövdelidir, içlerindeki yaylı iticiler kabı çıkarır; kılavuzlu pimler bandı kabın boyu kadar kaldırır. Sonraki çekmelerde gelen kabın içine bir pot bileziği girer
+- Vuruşta bir ya da yan yana iki kap. Flanşsız kabın ağzı son istasyonda kıstırılarak kesilir
+- 0,3 ile 2 mm arası sac. Derinlik sınırını bandı kaldıran ve baskı plakasını iten yaylar koyar (kabaca 35 mm); kalın sacda geniş kapların yayları sığmaz, program bunu söyler
+- Kesik, halka, köprü ve taşıyıcı genişlikleri yaygın değerlerdir; açınım çapı ilk bant denemesinden sonra düzeltilmelidir
+
+Sınırlar: bükmeli adımlı kalıp yalnızca bant boyunca yatan bükümleri yapar ve vuruşta bir parça verir; ucu içe, tabanın altına dönen kollar kamlı kalıp ister ve burada yapılmaz. Nervür, kabartma ve kare kap yoktur. Sonuç ön tasarımdır; imalattan önce bir kalıpçı denetlemelidir.
 
 ## Plastik kalıpları
 

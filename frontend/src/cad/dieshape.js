@@ -313,6 +313,21 @@ function crossings(loop, y) {
   });
   return out;
 }
+// The same loop with its small roundings (up to the radius r) as sharp corners, so that it can be widened by as much
+export const cornered = (loop, r) =>
+  loop.flatMap((c) => {
+    const w = c.t === "arc" ? sweep(c) : PI;
+    if (c.t !== "arc" || c.r > r || w > 0.9 * PI) return [c];
+    const far = c.r / Math.cos(w / 2);
+    const m = c.a0 + w / 2;
+    const top = [c.c[0] + far * Math.cos(m), c.c[1] + far * Math.sin(m)];
+    const [a, b] = [on(c, c.a0), on(c, c.a0 + w)];
+    const [p, q] = c.rev ? [b, a] : [a, b];
+    return [
+      { t: "line", p1: p, p2: top },
+      { t: "line", p1: top, p2: q },
+    ];
+  });
 // A curve cut in two at a point on it
 function split(c, { p, j }) {
   if (c.t === "line")

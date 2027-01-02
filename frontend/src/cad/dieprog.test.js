@@ -109,7 +109,7 @@ test("a single bend lies on the upper side of the strip, the longer arm stays fl
 });
 test("parts that this die cannot make are refused with the reason", () => {
   expect(waysHere(part(40, 60, 2, [fold(40, 10, 2, 45)]), 1)).toEqual([]);
-  expect(() => run({ part: part(40, 60, 2, [fold(40, 10, 2, 45)]) })).toThrow(/tek 90° büküm/);
+  expect(() => run({ part: part(40, 60, 2, [fold(40, 10, 2, 45)]) })).toThrow(/90° büküm yok/);
   expect(() => run({ part: part(40, 60, 2, []) })).toThrow(/KESMEKALIBI/);
   expect(() => run({ S: 4 })).toThrow(/0,3 ile 3 mm/);
   expect(() => run({ part: part(16, 50, 0, [fold(16, -14, 1), fold(16, 14, 1)], [0, 0, 4]), S: 0.5 })).toThrow(
@@ -160,4 +160,45 @@ test("each die is complete and passes its checks", () => {
     for (const p of q.parts)
       if (p.spec) expect([k, p.key, /null|NaN/.test(JSON.stringify(p.spec))]).toEqual([k, p.key, false]);
   }
+});
+
+// ---------- chains of bends ----------
+const both = (w, y, up, r) => ({ ...fold(w, y, r), up });
+const hat = part(
+  36,
+  116,
+  2,
+  [both(36, -19, false), both(36, 19, false), both(36, -41, true), both(36, 41, true)],
+  [0, 50, 5],
+);
+const stair = part(44, 130, 2, [both(44, -30, false), both(44, -8, true), both(44, 16, false), both(44, 42, true)]);
+test("a chain of bends is made from its ends inwards, a station for each level", () => {
+  const r = run({ S: 1, part: hat });
+  expect(passes(r)).toBe(true);
+  const { legs, Nb, Nc, lifters, rise, wall } = r.out;
+  const of = (k) => legs.filter((q) => q.k === k);
+  expect([of(1).length, of(0).length]).toEqual([2, 2]);
+  expect(of(1).every((q) => q.st === Nb) && of(0).every((q) => q.st > Nb && q.st < Nc)).toBe(true);
+  expect(of(1).every((q) => q.dn !== of(0)[0].dn)).toBe(true);
+  expect(rise).toBeGreaterThan(0); // one pair goes up: the strip is lifted over its blocks
+  expect(lifters.length).toBeGreaterThan(1);
+  expect(wall.every((q) => q.stress <= 600)).toBe(true);
+});
+test.each([
+  ["hat", { S: 1, part: hat }],
+  ["hat, side cutter", { S: 1, part: hat, stopby: "side" }],
+  ["stair", { S: 0.8, part: stair }],
+])("the die of a %s", (_, v) => {
+  let n = 0;
+  const e = { id: "h1", kind: "dieprog", name: "K", v: { ...fresh("dieprog"), ...v }, at: [0, 0, 0] };
+  const d = { ...newDoc(), mech: [e] };
+  const q = projectFor(d, e);
+  const K = q.parts.map((p) => p.key);
+  for (const k of ["rise1", "lifter", "liftspring", "liftplug", "bend1", "heel"]) expect(K).toContain(k);
+  const w = withProject(d, e, q, (x) => `${x}${++n}`);
+  for (const x of [w.doc.parts, ...q.parts.map((c) => c.spec || 0)]) expect(JSON.stringify(x)).not.toMatch(/null|NaN/);
+});
+test("a leg that turns in under the base is not made here, and that is said", () => {
+  const c = part(30, 120, 0, [both(30, -20, true), both(30, 20, true), both(30, -45, true), both(30, 45, true)]);
+  expect(run({ S: 1, part: c }).warn.join()).toMatch(/bütünü bu kalıpta bükülemez/);
 });
