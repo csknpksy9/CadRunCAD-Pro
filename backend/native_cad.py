@@ -294,6 +294,7 @@ class Reader:
         self.trees, self.parts, self.used, self.said, self.guessed = {}, {}, set(), {}, {}
         self.missing, self.unread, self.partial, self.open, self.second, self.configs, self.hidden = set(), set(), set(), set(), set(), {}, {}
         self.renamed, self.unplaced, self.stored = {}, set(), {}
+        self.holes = []  # [(feature list, [{file, config, name, m}])]: where the parts belong whose files are not there
         for k in [k for k in self.files if ext_of(k) == "fem"]:  # NX's model of finite elements: of use for its material alone
             self.models.append(self.files.pop(k)[1])
             self.given.discard(k)
@@ -548,7 +549,8 @@ class Reader:
         return out
 
     def _inside(self, t, definition, busy, seen):
-        out = []
+        out, holes, lost = [], [], {}
+        self.holes.append((out, holes))
         for oid in definition.get("occurrences") or []:
             occ = t["occs"][oid]
             if occ.get("suppressed"):
@@ -556,7 +558,15 @@ class Reader:
             d, name = t["defs"][occ["prototype"]], occ.get("name")
             if d["id"] not in seen:
                 seen[d["id"]] = None
+                before = len(self.holes)
                 seen[d["id"]] = self._entry(t, d, occ, busy, seen)
+                if not seen[d["id"]]:  # nothing of it is there; of an assembly, its parts are missing one by one
+                    file, key = self.file_of(d, occ)
+                    inner = self.holes[before][1] if len(self.holes) > before else []
+                    lost[d["id"]] = inner or ([{"file": re.sub(r"\.[^\W\d]\w*$", "", plain(base(file))), "config": d["storage"].get("object"), "m": exchange.IDENTITY}] if not key and not d.get("occurrences") else [])
+            if not seen[d["id"]]:
+                m, hidden = matrix(occ.get("transform")), {"hidden": True} if occ.get("visible") is False else {}
+                holes += [{**h, **hidden, "m": exchange.combined(m, h["m"])} for h in lost.get(d["id"], [])]
             if seen[d["id"]]:
                 c = self.asm.component(seen[d["id"]], matrix(occ.get("transform")), name)
                 if occ.get("visible") is False:
@@ -769,7 +779,11 @@ def read(files):
             comps = inside_it
             inside_it = r.asm.parts[comps[0]["params"]["part"]]["features"] if len(comps) == 1 else []
         notes = r.notes()
-        if not comps:
+        gaps = [] if r.unplaced else next((h for l, h in r.holes if l is comps), [])
+        if not comps and not gaps:
             raise ValueError(". ".join(notes) or "montajda açılacak parça yok")
+        for p in r.asm.parts.values():
+            if not r.unplaced and (h := next((h for l, h in r.holes if h and l is p["features"]), None)):
+                p["gaps"] = h
         comps = exchange.made_rigid(r.asm.parts, comps)
-        return {"parts": r.asm.parts, "components": comps, "notes": notes, "name": stem(r.files[top or first][0]), "used": [n for k in r.used & r.given for n in saves[k]]}
+        return {**({"gaps": gaps} if gaps else {}), "parts": r.asm.parts, "components": comps, "notes": notes, "name": stem(r.files[top or first][0]), "used": [n for k in r.used & r.given for n in saves[k]]}

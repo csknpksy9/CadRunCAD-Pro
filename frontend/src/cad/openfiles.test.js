@@ -11,6 +11,7 @@ axios.post.mockImplementation(async (url, fd) => {
   const main = fd.get("file").name, beside = fd.getAll("beside").map((f) => f.name);
   sent.push([main, ...beside]);
   if (main.startsWith("bozuk")) throw new Error("okunamadı");
+  if (main.startsWith("yalniz")) return { data: { name: "yalniz", notes: ["2 parçanın dosyası verilmedi"], used: [main], components: [], parts: {}, gaps: [{ file: main.includes("lama") ? "Lama 30x4 - 90" : "Kol", m: M }] } };
   const used = [main, ...(takes[main] || []).filter((n) => beside.includes(n))];
   return { data: { name: main.split(".")[0], notes: [], used, components: [{ id: "c1", type: "component", name: main, params: { part: "p1", m: M } }],
     parts: { p1: { name: main, features: [{ id: "f1", type: "imported", name: main, params: { brep: main }, suppressed: false }] } } } };
@@ -60,4 +61,11 @@ test("a dropped folder gives its models and drawings", async () => {
   const got = await dropped({ items: [{ webkitGetAsEntry: () => entry }], files: [new File([], "kalip")] });
   expect(got.map((f) => f.name)).toEqual(["a.step", "b.dwg", "c.prt.2"]);
   expect((await dropped({ items: [], files: F("x.step") })).map((f) => f.name)).toEqual(["x.step"]);
+});
+
+test("an assembly alone opens only where its standard parts can be drawn from their names", async () => {
+  await openFiles(F("yalniz-lama.iam"), true);
+  expect(getState().dialog).toBe("guess"); expect(getState().doc.gaps).toHaveLength(1); expect(getState().doc.features).toEqual([]);
+  setState({ dialog: null }); await openFiles(F("yalniz.iam"), true);
+  expect(getState().dialog).toBeFalsy(); expect(getState().opening.error).toMatch("2 parçanın dosyası verilmedi"); setState({ opening: null });
 });

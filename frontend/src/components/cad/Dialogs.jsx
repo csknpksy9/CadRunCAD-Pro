@@ -22,6 +22,7 @@ import { FORMS, formOf, fromForm } from "@/cad/symbols";
 import { DrawingDialog } from "./DrawingDialog";
 import { PartDrawingsDialog } from "./PartDrawingsDialog";
 import { SymbolPreview } from "./SymbolPreview";
+import { GuessDialog } from "./GuessDialog";
 import { GenTolDialog } from "./GenTolDialog";
 import { takeOff } from "@/cad/commandsCallout";
 import { LogoPick, useLogo } from "./LogoPick";
@@ -385,6 +386,7 @@ export const Dialogs = () => {
       {d === "plot" && <PlotDialog />}
       {d === "symbol" && <SymbolDialog />}
       {d === "gentol" && <GenTolDialog />}
+      {d === "guess" && <GuessDialog />}
       {d === "dimstyle" && <DimStyleDialog />}
       {d === "text" && <TextDialog />}
       {d === "style" && <StyleDialog />}

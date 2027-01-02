@@ -51,9 +51,28 @@ def test_solidworks_assembly(order):
     assert box_of(shapes(flat[1:])) == [-8, 8, 292, 308, 0, 45]
 
 
+def test_places_of_the_parts_that_are_not_there():
+    r = native_cad.read([("Montaj.SLDASM", ASM), ("PLAKA.SLDPRT", data("plaka.sldprt")), ("Pim.sldprt", data("pim.sldprt"))])
+    assert [g["file"] for g in r["gaps"]] == ["Vida"] and len(r["gaps"][0]["m"]) == 12
+    # an assembly of which nothing is there hands its missing parts on, each where it stands
+    row = "1 0 0 0 0 1 0 0 0 0 1 0 {} 0 0 1".format
+    files = {8: "C:\\is\\Alt.SLDASM", 9: "C:\\is\\Pim.SLDPRT", 10: "C:\\is\\Boru 30x2 - 400.SLDPRT"}
+    subs = [(8, [("a", 10, row(0.05), ""), ("b", 10, row(0.07), "")])]
+    top = sldasm(files, [("Alt", 8, row(0.2), ""), ("Pim", 9, row(0), "")], subs=subs)
+    r = native_cad.read([("Ana.SLDASM", top), ("Pim.sldprt", data("pim.sldprt"))])
+    assert [(g["file"], round(g["m"][3], 6)) for g in r["gaps"]] == [("Boru 30x2 - 400", 250), ("Boru 30x2 - 400", 270)]
+    # where something of it is there, they stay in it
+    subs[0][1].append(("c", 9, row(0.1), ""))
+    r = native_cad.read([("Ana.SLDASM", sldasm(files, [("Alt", 8, row(0.2), "")], subs=subs)), ("Pim.sldprt", data("pim.sldprt"))])
+    assert "gaps" not in r and [[round(g["m"][3], 6) for g in p["gaps"]] for p in r["parts"].values() if "gaps" in p] == [[50, 70]]
+    r = native_cad.read([("Ana.SLDASM", top), ("Pim.sldprt", data("pim.sldprt")), ("boru 30x2 - 400.sldprt", data("pim.sldprt"))])
+    assert "gaps" not in r and not any("gaps" in p for p in r["parts"].values())
+
+
 def test_assembly_alone_says_what_it_needs():
-    with pytest.raises(ValueError, match="Plaka.SLDPRT.*birlikte"):
-        native_cad.read([("Montaj.SLDASM", ASM)])
+    r = native_cad.read([("Montaj.SLDASM", ASM)])
+    assert not r["components"] and "Plaka" in r["notes"][0] and "birlikte" in r["notes"][0]
+    assert {"Plaka", "Vida"} <= {g["file"] for g in r["gaps"]}  # the interface offers to draw the standard ones
 
 
 def test_parts_inside_the_assembly():
