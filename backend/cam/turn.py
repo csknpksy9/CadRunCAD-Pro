@@ -92,8 +92,9 @@ DRILLS = (50, 40, 35, 30, 25)  # drills with inserts for the middle of a wide ho
 
 def features(job, g):
     names, S = refs(job), seats(job)
-    out = [{"k": "front", "z": job.part_top, "h": job.top - job.part_top}] if job.top > job.part_top + 1e-3 else []
-    out.append({"k": "outside", "d": round(2 * g.bounds[3], 3), "l": round(job.part_top - job.part_bottom, 3), "rounds": [names[q["k"]] for q in S if not q["hollow"] and names[q["k"]]]})
+    out = [{"k": "front", "z": job.part_top, "h": job.top - job.part_top, **edge(g, job.part_top)}] if job.top > job.part_top + 1e-3 else []
+    rim = edge(shapely.affinity.scale(g, -1, 1, origin=(0, 0)), -job.part_bottom)
+    out.append({"k": "outside", "d": round(2 * g.bounds[3], 3), "l": round(job.part_top - job.part_bottom, 3), **({"rim": rim["edge"]} if rim else {}), "rounds": [names[q["k"]] for q in S if not q["hollow"] and names[q["k"]]]})
     for z0, z1, r, top in grooves(g):
         out.append({"k": "groove", "z0": round(z0, 4), "z1": round(z1, 4), "d": round(2 * r, 4), "h": round(top - r, 4), "w": round(z1 - z0, 4)})
     # a hole in the middle
@@ -109,7 +110,7 @@ def features(job, g):
         rr = [lower(g, t) for t in np.linspace(z + tip + 0.05, job.part_top - 0.05, 200)] if z + tip < job.part_top - 0.1 else [cone["r1"]]
         wide = max(i for i, v in enumerate(rr) if v <= min(rr) + 0.01) + 1
         slim = round((job.part_top - z - tip) * wide / len(rr), 3)  # how far up from its bottom it is narrow
-        out.append({"k": "inside", "d": round(2 * min(rr), 4), "big": round(2 * max(rr), 4), "z": round(z, 4), "l": round(job.part_top - z - tip, 4), **({"tip": round(tip, 4)} if tip else {}), "through": thru, "slim": slim, **mouth(g, z + tip, job.part_top), **({} if any(q["hollow"] for q in S) or not rounds(job) else {"milled": True}), "rounds": [names[q["k"]] for q in S if q["hollow"] and names[q["k"]]]})
+        out.append({"k": "inside", "d": round(2 * min(rr), 4), "big": round(2 * max(rr), 4), "z": round(z, 4), "l": round(job.part_top - z - tip, 4), **({"tip": round(tip, 4)} if tip else {}), "through": thru, "slim": slim, **mouth(g, z + tip, job.part_top), **({} if thru or cone and cone["r1"] > 0.6 * lower(g, (z + job.part_top) / 2) else bowl(g, z, job.part_top)), **({} if any(q["hollow"] for q in S) or not rounds(job) else {"milled": True}), "rounds": [names[q["k"]] for q in S if q["hollow"] and names[q["k"]]]})
     for q in screwed(job):
         if math.hypot(q["x"], q["y"]) < 1e-3:
             ends = [(z + s * (0.05 + 0.1 * k), s) for z, s in ((q["z1"], 1), (q["z0"], -1)) for k in range(31)]
@@ -117,6 +118,22 @@ def features(job, g):
             ok = {s: all((lower(g, z) == 0 and upper(g, z) == 0 or lower(g, z) > q["r"] - 0.02) if q["inner"] else upper(g, z) < q["r"] + 0.02 for z, w in ends if w == s) for s in (1, -1)}
             out.append({"k": "thread", **{k: v for k, v in q.items() if k not in ("x", "y")}, "clear": ok[1], "rear": ok[-1]})
     return out
+
+
+def edge(g, top):
+    """The chamfer, rounding or cone at the front of the outside: {edge: {l: length, h: height}}. In the clamping before, where this end was
+    at the chuck, no insert got behind it."""
+    first = last = upper(g, top - 0.005)
+    l, still = 0.0, 0
+    for i in range(1, 2001):
+        v = upper(g, top - 0.005 - 0.02 * i)
+        still = still + 1 if v < last + 1e-4 else 0
+        if v < last - 1e-4 or v > last + 0.3 or still > 4:
+            break
+        if not still:
+            l = 0.02 * i + 0.005
+        last = v
+    return {"edge": {"l": round(l, 2), "h": round(last - first, 3)}} if last > first + 0.03 else {}
 
 
 def mouth(g, z, top):
@@ -130,6 +147,47 @@ def mouth(g, z, top):
             i = int(on[-1])
             L.append([d, round(float(Z[i]) - (0.05 if i == 199 else 0.0), 3), round(2 * max((lower(g, t) for t in Z[i + 1:]), default=0.0), 4)])
     return {"mouth": L} if L else {}
+
+
+BARS = (25, 20, 16, 12, 10, 8, 6, 5, 4, 3, 2.5, 2, 1.5, 1)
+DRILL_TIP = math.tan(math.radians(59))
+
+
+def bowl(g, z, top):
+    """A cavity that narrows down to its floor (dished, rounded or tapered), so that neither a drill nor a reamer makes its size:
+    {bowl: {drill: [diameter, height its point goes to], bar: [diameter, lead angle], l: depth}}. The bar is the stoutest that can
+    turn the floor as far as the axis: its back stands on the other side of it, over a floor that rises there again."""
+    Z = np.linspace(z + 1e-3, top - 1e-3, 1500)
+    R = np.maximum.accumulate([lower(g, t) for t in Z])
+    if abs(R[-1] - lower(g, top - 1e-3)) > 1e-6 or any(lower(g, t) < v - 0.02 for t, v in zip(Z[::25], R[::25])):
+        return {}  # it gets narrower again towards the mouth
+    first, deep = float(R[0]), top - z
+    k = int(np.searchsorted(R, 0.9 * R[int(0.6 * len(R))]))
+    if R[-1] < 1.5 * max(first, 0.05) or (Z[min(k, len(Z) - 1)] - z) < 0.08 * deep and first > 0.5 * R[int(0.6 * len(R))] or np.interp(z + 0.02 * deep, Z, R) > 0.9 * np.interp(z + 0.5 * deep, Z, R):
+        return {}  # steps with a level floor: the drill does those
+    floor = lambda r: z if r <= first else float(np.interp(r, R, Z))  # noqa: E731
+    drill = None
+    for d in (20, 16, 12, 10, 8, 6, 5, 4, 3, 2, 1.5, 1):
+        u = np.linspace(0, d / 2, 40)
+        tip = max(floor(r) + 0.3 - r / DRILL_TIP for r in u)
+        if d / 2 < R[-1] - 0.3 and top - tip > 0.3 * d + 0.5:
+            drill = [d, round(tip, 3)]
+            break
+    if not drill:
+        return {}
+    best = None
+    for lead in (17.5, 30):  # a usual angle where such a bar is stout enough
+        for d in BARS:
+            wide, slope = d + max(min(4.0, 0.2 * d), 0.0) + 0.3, math.tan(math.radians(lead))
+            if 2 * R[-1] < 1.5 * wide or deep > 6 * d or drill[0] < wide + 0.3 and floor(wide / 2) > top - 0.5:
+                continue
+            x = np.linspace(0, min(wide, R[-1]), 24)
+            if all(floor(y) < floor(a) + (a + y) * slope - 0.15 for a in x for y in np.linspace(0, wide - a, 12)[1:]):
+                best = [d, lead] if best is None or d > best[0] else best
+                break
+        if best and deep <= 4 * best[0]:
+            break
+    return {"bowl": {"drill": drill, **({"bar": best} if best else {}), "l": round(deep, 3)}}
 
 
 def handed(job, R):
@@ -499,6 +557,8 @@ class Turn:
     def rough(self):
         if self.op.get("dirn") == "x" and self.s > 0:
             return self.rough_in()
+        if self.dish():
+            return self.rough_dish()
         self.rough_along()
         if self.s > 0:
             self.canned()
@@ -543,6 +603,40 @@ class Turn:
         way = self.path  # then once along the shape, over the steps
         self.path = Path(self.job.clear)
         self.finish()
+        way.moves += self.path.moves[1:]
+        self.path = way
+
+    def dish(self):
+        """Whether the hole narrows down to its floor and is turned as far as the axis; tip: how deep the drill went with its point"""
+        return self.s < 0 and self.op.get("tip") not in (None, "")
+
+    def rough_dish(self):
+        """Layer by layer from the front, each from the wall to the axis: what the back of the bar passes on the other side is cut by then."""
+        ap, bad, tip = min(self.more("ap", 1, "Paso"), max(0.1, 0.15 * fnum(self.tool, "d", 8))), self.grown(self.insert(), self.allow), fnum(self.op, "tip")
+        top, rn, did, last = self.job.part_top, self.rn, 0, None
+        self.start()
+        self.rapid(r=-max(rn, self.pilot - 0.5))
+        for d in depths(top - self.zend() - self.allow, ap, listed(self.op)):
+            z = top - d
+            free = [q for q in lines(LineString([(z + rn, -self.R - 5), (z + rn, rn)]).difference(bad)) if q.bounds[3] > rn - 1e-3 and q.length > 0.02]
+            if not free:
+                continue
+            a, drilled = free[0].bounds[1] - rn, min(self.pilot, max(0.0, (z - tip) * DRILL_TIP))
+            b = -max(rn, drilled - 0.3)
+            if a > b - 0.02:
+                continue
+            self.rapid(z=z + d + 1 if last is None else z + ap + 0.3)
+            self.rapid(r=a + 0.3 if last is None else max(a, last) + 0.3)
+            self.feed(z + 0.3, a + 0.3)
+            self.feed(z, a)
+            self.feed(z, b)
+            self.feed(z + 0.3, b)
+            last, did = a, did + 1
+        if not did:
+            raise ValueError("Bu takım burada talaş kaldıramıyor")
+        self.rapid(z=self.job.top + 2)
+        way, self.path = self.path, Path(self.job.clear)  # then once along the shape, over the steps
+        self.along()
         way.moves += self.path.moves[1:]
         self.path = way
 
@@ -648,7 +742,7 @@ class Turn:
         C = np.array(edge.coords)
         if C[C[:, 0] > zt - 50][:, 1].size == 0:
             raise ValueError("Bu takım burada talaş kaldıramıyor")
-        lim = shapely.box(ze + self.rn, (0.0 if self.s > 0 else -self.R - 5) + (self.rn if self.op.get("face") else 0), zt + self.rn + 1e-3, self.R + 5 if self.s > 0 else -self.pilot + self.rn + 0.3)
+        lim = shapely.box(ze + self.rn, (0.0 if self.s > 0 else -self.R - 5) + (self.rn if self.op.get("face") else 0), zt + self.rn + 1e-3, self.R + 5 if self.s > 0 else self.rn if self.dish() else -self.pilot + self.rn + 0.3)
         L = [q for q in lines(shapely.line_merge(edge.intersection(lim))) if q.length > 0.01]
         if not L:
             raise ValueError("Bu takım burada talaş kaldıramıyor")
@@ -830,24 +924,26 @@ class Turn:
         if s < 0 and self.pilot <= 0:
             raise ValueError("İç kanal için ön delik çapını girin")
         L = [z for q in polys(g) for z, r in q.exterior.coords]
-        top = min(self.reach(g, z0 - 0.3), self.reach(g, z1 + 0.3))
-        if top < -FAR + 1:
+        if min(self.reach(g, z0 - 0.3), self.reach(g, z1 + 0.3)) < -FAR + 1:
             raise ValueError("Kanalın iki yanında duvar yok; sınırlarını denetleyin")
+        (lc, lb), (rc, rb) = self.crest(z0, -1, z1 - z0), self.crest(z1, 1, z1 - z0)
+        top = min(lc, rc)
+        tl, tr = max(top, lb), max(top, rb)  # beside a shoulder on to where its rounding ends: the turning insert does not get down there
         mid = (z0 + z1 - w) / 2 + (0.0025 if tight else 0)
         if self.reach(bad, mid) > top - 1e-3:
             raise ValueError(f"Z {z0:g} ile {z1:g} arasında, iki yanından derin bir kanal yok; sınırlarını denetleyin")
         # the groove with its walls and their roundings
         lo, hi = (mid, mid) if tight else (z0, z1 - w)
-        while not tight and lo > min(L) and self.reach(bad, lo - 0.02) < top - 1e-3 and z0 - lo < 20:
+        while not tight and lo > min(L) and self.reach(bad, lo - 0.02) < tl - 1e-3 and z0 - lo < 20:
             lo -= 0.02
-        while not tight and hi < max(L) - w and self.reach(bad, hi + 0.02) < top - 1e-3 and hi - z1 + w < 20:
+        while not tight and hi < max(L) - w and self.reach(bad, hi + 0.02) < tr - 1e-3 and hi - z1 + w < 20:
             hi += 0.02
         n = max(1, math.ceil((hi - lo) / (0.8 * w)))
         Z = [lo + (hi - lo) * (i + 0.5) / n for i in range(n)] if n > 1 else [(lo + hi) / 2]
         self.start()
         self.rapid(r=self.out)
         peck = fnum(self.op, "q")
-        over = max(top, (self.R if s > 0 else -self.pilot) if self.op.get("raw") else top) + 0.5
+        over = max(tl, tr, (self.R if s > 0 else -self.pilot) if self.op.get("raw") else top) + 0.5
         for z in Z:
             self.rapid(z=z)
             self.rapid(r=over)
@@ -862,19 +958,35 @@ class Turn:
         if self.op.get("fin", 1) and not tight:  # a tight one is finished by going straight in
             e = max(lines(shapely.boundary(bad)), key=lambda q: q.length)
             mid = Z[len(Z) // 2]
-            for a, b in ((lo, mid), (hi, mid)):
-                q = max(lines(shapely.line_merge(e.intersection(shapely.box(a - 0.02, -FAR * 9, b, top + 0.2) if a < b else shapely.box(b, -FAR * 9, a + 0.02, top + 0.2)))), key=lambda q: q.length, default=None)
+            for a, b, up, wall in ((lo, mid, tl, lc), (hi, mid, tr, rc)):
+                wall = wall > up + 0.05  # a shoulder goes on above it
+                up += 0.3 if wall else 0.2
+                q = max(lines(shapely.line_merge(e.intersection(shapely.box(a - 0.02, -FAR * 9, b, up) if a < b else shapely.box(b, -FAR * 9, a + 0.02, up)))), key=lambda q: q.length, default=None)
                 if q is None or q.length < 1e-3:
                     continue
                 P = np.array(q.coords)
                 if abs(P[0][0] - a) > abs(P[-1][0] - a):
                     P = P[::-1]
-                self.rapid(z=P[0][0])
+                self.rapid(z=P[0][0] + (math.copysign(min(0.1, abs(b - a)), b - a) if wall else 0))  # not down along the finished shoulder
                 self.rapid(r=over)
                 self.feed(*P[0])
                 self.follow(P)
                 self.rapid(r=over)
         self.leave()
+
+    def crest(self, z, way, wide):
+        """How high the wall of a groove goes on one side, and how high up to where it stands upright: (crest, foot of the upright part)"""
+        r = last = self.reach(self.part, z)
+        foot, flat = None, 0
+        for i in range(1, int(max(0.3, min(3.0, wide)) / 0.002) + 1):
+            v = self.reach(self.part, z + way * 0.002 * i)
+            flat = flat + 1 if abs(v - last) < 1e-5 else 0
+            if v < last - 1e-4 or (flat > 50 and last > r + 0.04):
+                break
+            if v > last + 0.05 and foot is None:
+                foot = last
+            last = v
+        return last, last if foot is None else foot
 
     def face_groove(self):
         """A ring cut into the face, straight in along the axis."""
@@ -926,6 +1038,24 @@ class Turn:
         self.rapid(z=z)
         r, end, q = self.R + 1, -0.2 if not self.pilot else self.pilot - 0.2, fnum(self.op, "q")
         self.rapid(r=r)
+        rim = self.op.get("rim") and not self.pilot and edge(shapely.affinity.scale(self.g, -1, 1, origin=(0, 0)), -self.g.bounds[0]).get("edge")
+        if rim:  # the chamfer or rounding at this end with the corner of the blade, before the part falls off: a turning insert does not get behind it
+            zb, low = self.g.bounds[0], upper(self.g, self.g.bounds[0] + 0.005)
+            while q > 0 and r - q > low:  # room for the blade
+                r -= q
+                self.feed(z, r)
+                self.rapid(r=r + 0.5)
+            self.feed(z, low)
+            self.rapid(r=low + rim["h"] + 1)
+            Z = np.linspace(zb + rim["l"] + self.rn, zb, 24)
+            rn = max(1e-3, min(self.rn, w / 2 - 1e-3))
+            c = np.c_[np.cos(np.linspace(math.pi, 2 * math.pi, 24)), np.sin(np.linspace(math.pi, 2 * math.pi, 24))] * rn
+            bad = self.grown(np.vstack([c + (rn, rn), c + (w - rn, rn), [(0, FAR), (w, FAR)]]))  # around its left corner; the rounded right one cuts
+            P = [(t - w, max(low, self.reach(bad, t - w))) for t in Z]
+            self.rapid(z=P[0][0])
+            self.feed(P[0][0], P[0][1] + 0.3)
+            self.follow(np.array(P))
+            r = low
         while q > 0 and r - q > end:
             r -= q
             self.feed(z, r)

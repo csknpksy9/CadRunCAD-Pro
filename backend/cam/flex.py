@@ -2,6 +2,7 @@
 
 The part is meshed in the shape it has at the end of the clamping (pockets that wait for the next clamping are still full), held where the
 jaws, the table or the clamps touch it. Everything is linear, so one answer per place and direction serves every force."""
+import logging
 import math
 
 import cadquery as cq
@@ -20,6 +21,7 @@ import fem
 import meshing
 from kernel import face_map, find_face
 from . import hold, quick
+from .drop import Dropper
 from .turn import Turn
 
 SPOTS, MANY = 8, 20000  # places that are looked at, each needs three answers; fewer where the mesh has more nodes than this
@@ -147,6 +149,99 @@ def thicker(job, setup, ops, E, foot):
     return out
 
 
+class Stages:
+    """A turned part that is milled from several directions is weakest when all of them are done, and most of its cuts come before that.
+    The turned shape is meshed once; what a direction has cut is what lies open above the part, seen from there, and counts as empty once
+    that direction has had its turn. share() says how much less the part gives way at a place then than at the end."""
+    COUNT, MOST = 5.0, 3  # size of the elements at most, mm; how many shapes on the way are looked at
+
+    def __init__(self, job, legs, jobs, E, nu):
+        g = job.turned()["g"]
+        if g.geom_type != "Polygon":
+            raise RuntimeError  # more than one profile
+        P = [(max(0.0, r), z) for z, r in g.simplify(0.05).exterior.coords][:-1]
+        solid = cq.Workplane("XZ").polyline(P).close().revolve(360, (0, 0, 0), (0, 1, 0)).val()
+        size = max(min(self.COUNT, 0.1 * float(np.ptp(job.mesh.hi - job.mesh.lo) + 20)), (solid.Volume() / 3000) ** (1 / 3))
+        for k in (1, 0.85, 0.7, 1.25, None):
+            if k is None:
+                raise RuntimeError  # the turned shape can not be meshed
+            try:
+                m = meshing.build(meshing.Model({"b": Shape(solid)}), {"size": size * k, "ease": True, "curved": False})
+                break
+            except ValueError:  # another size gives another mesh
+                continue
+        self.m = m
+        self.job, self.E, self.nu, self.got = job, E, nu, {}
+        C = m.X[m.T[:, :4]]
+        B = np.array([[0.25] * 4, *(np.eye(4) * 0.4 + 0.15)])
+        P, T = np.einsum("bk,eki->ebi", B, C), job.mesh.T
+        open_ = []
+        for leg in jobs[1:]:
+            R = T[:, :3] @ leg.mesh.T[:, :3].T
+            Q = (P.reshape(-1, 3) - (T[:, 3] - R @ leg.mesh.T[:, 3])) @ R
+            high = Dropper(leg.mesh.tris, leg.mesh.n, 1e-4, 0, float(leg.mesh.lo[2]) - 1e3)(Q[:, :2].copy())
+            open_.append((Q[:, 2] > high + 1e-3).reshape(P.shape[:2]))
+        # a direction that only drills sees windows that another one mills: they are not open yet
+        bores = [all(op["k"] in ("drill", "tdrill") for op in g["ops"]) for g in legs[1:]]
+        milled = np.any([q for q, b in zip(open_, bores) if not b] or [np.zeros(P.shape[:2], bool)], axis=0)
+        gone, self.after = np.zeros(P.shape[:2], bool), []
+        for q, b in zip(open_, bores):
+            gone = gone | (q & ~milled if b else q)
+            self.after.append(gone.mean(1))
+        V = np.abs(np.linalg.det(C[:, 1:] - C[:, :1]))
+        cut = [float((V * q).sum()) for q in self.after]
+        # few shapes serve all directions: each takes the next one at which as much or more is cut
+        marks = sorted({0, *(next(i for i, c in enumerate(cut) if c >= cut[-1] * k / self.MOST - 1e-9) for k in range(1, self.MOST + 1)), len(cut) - 1})
+        self.at = [next(i for i in marks if i >= k) for k in range(len(cut))]
+        self.pat = fem.Pattern(m.T, len(m.X))
+
+    def give(self, k, x):
+        """How far a push of 1 N moves the place x after direction k (-1: none yet), mm"""
+        k = -1 if k < 0 else self.at[k]
+        m = self.m
+        if k not in self.got:
+            rho = np.ones(len(m.T)) if k < 0 else np.maximum(1 - self.after[k], 1e-4)
+            lam, mu = fem.lame(self.E, self.nu)
+            data = fem.stiffness(m.X, m.T, rho * lam, rho * mu, self.pat)
+            H, job = fem.Holds(len(m.X)), self.job
+            C = m.X[m.tri[:, 3:]].mean(1)
+            fast = touching(job, m.X, m.tri)[0] if job.held and not (job.setup.get("hold") or {}).get("raw") else C[:, 2] < float(job.mesh.lo[2]) + 0.05
+            a = np.unique(m.tri[fast])
+            if len(a) < 3:
+                raise RuntimeError  # nothing holds it
+            for d in np.eye(3):
+                H.add(a, d)
+            Q, held, val = H.close()
+            use = np.unique(m.T[self.after[-1] < 0.5])  # places that are still there at the end
+            self.got[k] = (quick.System(self.pat, data, m.T, m.X, Q, held, fem.rigid(m.X)), self.pat.matrix(data), val, np.intersect1d(np.unique(m.tri), use), {})
+        S, K, val, skin, seen = self.got[k]
+        i = int(skin[np.argmin(np.linalg.norm(m.X[skin] - x, axis=1))])
+        if i not in seen:
+            near = np.linalg.norm(m.X[m.tri[:, 3:]].mean(1) - m.X[i], axis=1) < max(2.0, 0.6 * m.info["size"])
+            near[(m.tri == i).any(1)] = True
+            f = fem.spread(m.X, m.tri[near], np.ones((int(near.sum()), 7, 1)), len(m.X))[:, 0]
+            f /= f.sum()
+            U = S.each(K, [f[:, None] * d for d in np.eye(3)], val, 1e-3)
+            C = np.einsum("n,nij->ij", f, np.stack(U, 2))
+            seen[i] = float(np.linalg.eigvalsh((C + C.T) / 2)[-1])
+        return seen[i]
+
+    def share(self, k, x):
+        return min(1.0, self.give(k, x) / max(self.give(len(self.after) - 1, x), 1e-12))
+
+
+def stages(job, legs, jobs, E, nu):
+    """→ Stages, or None where the shape at the end is all there is to go by"""
+    s = legs[0]["setup"]
+    if job.kind != "turn" or len(job.bodies) != 1 or len(legs) < 2 or s.get("from") or s.get("sub"):
+        return None
+    try:
+        return Stages(job, legs, jobs, E, nu)
+    except Exception:  # the shape at the end is the safe side
+        logging.exception("stages")
+        return None
+
+
 def touching(job, X, tri):
     """Where the part is held: (triangles that can not move, triangles that only stand on something), and of the first those the jaws press"""
     C, lo = X[tri[:, 3:]].mean(1), float(job.mesh.lo[2])
@@ -227,6 +322,7 @@ def bending(feats, legs, tools, mach, E, nu, N=0.0, level="coarse"):
     """legs: the clamping and its milling directions, [{setup, ops: [{..., F: push in N}]}]; N: what the jaws press with.
     → {ops: {id: {u: mm, at, by: [u at each floor, where there are several]}}, squeeze: mm or None, full: whether pockets left for later could be counted as full, nodes}"""
     from .job import compute, job_of
+    from .post import late
     R = [compute(feats, g["setup"], g["ops"], tools, mach)["ops"] for g in legs]
     with cad_engine._lock:
         jobs = [job_of(feats, g["setup"])[1] for g in legs]
@@ -311,10 +407,23 @@ def bending(feats, legs, tools, mach, E, nu, N=0.0, level="coarse"):
             b0, b1 = (b(float(X[i][2])) for b in bar[op["id"]])
             c = max(c - (b0 - b1), c * b1 / b0, b1) if b0 > 0 else c
         return (c + (root[1](X[i][2]) if root else 0)) * F, j
-    out = {}
+    out, road = {}, None
+    step = {op["id"]: k - 1 for k, g in enumerate(legs) for op in g["ops"]}
     for op, ax, turns, L, each in found:
         u, j = max((way(op, ax, turns, i) for i in L), key=lambda q: q[0])
         out[op["id"]] = {"u": round(u, 5), "at": [round(float(v), 2) for v in X[j]]}
+        if u > 0.01:  # worth a closer look: how firm the part still is when this cut is made
+            road = stages(job, legs, jobs, E, nu) if road is None else road
+            k = step[op["id"]]
+            if road and not (k < 0 and late(op)):
+                less = road.share(k, X[j])
+                if late(op) and not legs[k + 1]["setup"].get("whole"):
+                    if less < 0.8:
+                        out[op["id"]]["soon"] = round(u * less, 5)  # if its direction were finished at once
+                else:
+                    u *= less
+                    out[op["id"]]["u"] = round(u, 5)
+            road = road or False
         if each:
             out[op["id"]]["by"] = [None if i is None else round(min(u, way(op, ax, turns, i)[0]), 5) for i in each]
     k = (job.setup.get("hold") or {}).get("k")
