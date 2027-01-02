@@ -13,9 +13,9 @@ import { Icon } from "./Icon";
 const PLAIN = "h-7 rounded border border-[#3E485C] px-2.5 text-[11.5px] text-[#C9D1D9] hover:border-[#00E5FF] disabled:opacity-40";
 const toNum = (v) => { const t = String(v).trim().replace(",", "."); return t === "" ? undefined : Number.isFinite(+t) ? +t : null; };
 const Num = ({ id, value, none, onChange, onFocus, w = 78 }) => {
-  const [text, setText] = useState(value ?? ""), typing = useRef(false);
+  const [text, setText] = useState(value ?? ""), typing = useRef(false), fresh = useRef(false); // a click marks what the box holds, so that the first digit replaces it
   useEffect(() => { if (!typing.current) setText(value === undefined || value === null ? "" : String(value).replace(".", ",")); }, [value]);
-  return <input data-testid={id} value={text} placeholder={none} onFocus={() => { typing.current = true; onFocus?.(); }} onBlur={() => { typing.current = false; if (toNum(text) === null) setText(value ?? ""); }} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+  return <input data-testid={id} value={text} placeholder={none} type="text" inputMode="decimal" autoComplete="off" onFocus={(e) => { typing.current = fresh.current = true; e.target.select(); onFocus?.(); }} onMouseUp={(e) => { if (fresh.current) e.preventDefault(); fresh.current = false; }} onBlur={() => { typing.current = false; if (toNum(text) === null) setText(value ?? ""); }} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
     onChange={(e) => { setText(e.target.value); const v = toNum(e.target.value); if (v !== null) onChange(v); }} style={{ width: w }} className={`h-6 rounded border bg-[#0F1217] px-1.5 font-mono text-[11px] text-[#E6EDF3] outline-none placeholder:text-[#5E8FC4] focus:border-[#00E5FF] ${toNum(text) === null ? "border-[#FF6B6B]" : "border-[#2F3746]"}`} />;
 };
 const Field = ({ l, children }) => <label className="flex items-center justify-between gap-2 text-[11px] text-[#8C97A7]"><span>{l}</span>{children}</label>;

@@ -56,7 +56,7 @@ export function turnTool(t, op = {}) {
     if (!inside) { out.solids.push({ P: rect(w * 0.1, Math.min(3, l / 2), w * 0.9, deep + 3), y0: -1, y1: -h }, { P: rect(w * 0.1, deep + 2, w * 0.1 + b, deep + 2 + 80), y0: 0, y1: -h }); return out; }
     far = l; mid = w;
   } else {
-    const L = +t.le || (t.k === "tod" ? 12 : k === "thread" ? (inside ? Math.min(11, Math.max(6, D * 0.55)) : 16) : Math.min(12, Math.max(4, D * 0.55)));
+    const L = +t.le || (t.k === "tod" ? 12 : k === "thread" ? (inside ? Math.min(11, Math.max(6, D * 0.55)) : 16) : Math.min(12, Math.max(D < 6 ? 0 : 4, D * 0.55)) /* below Ø6 a bar is ground from solid carbide, its edge no longer than it is thick */);
     const q = plate(k === "thread" ? { ins: "T", ang: +t.ang || 60, lead: -(+t.ang || 60) / 2, rc: 0.1 } : t, L), T = k === "thread" ? q.P.map(([z, r]) => [z - 0.1, r]) : q.P, c = k === "thread" ? add(q.c, [-0.1, 0]) : q.c;
     out.insert = { P: T, th: Math.min(inside ? D / 4 : 9, Math.max(1.6, L * 0.38, t.ins === "R" ? q.ic * 0.35 : 0)) };
     out.screw = { c, r: Math.max(0.6, q.ic * 0.2) };
