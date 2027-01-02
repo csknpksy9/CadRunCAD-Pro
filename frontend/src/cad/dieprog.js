@@ -44,6 +44,8 @@ import {
 import { BULGE, RUBBER, RUBBER_MOST, SCREWS, pushOf } from "./diecomp";
 import { SPRINGS, laid, leastRadius, mouthOf, openBy, reach, touch, wallGap, waysOf, zone } from "./diebend";
 import { chainsOf, heightsOfLeg, noseOf } from "./diefold";
+import { heightOf, shapesOf } from "./dieform";
+import { camDie, camsOf, halfOf } from "./diecam";
 
 const PI = Math.PI;
 const f2 = (v) => String(+v.toFixed(2)).replace(".", ",");
@@ -81,8 +83,23 @@ export const waysHere = (part, S) => {
 };
 
 // The part on the strip: bends along X and downwards; a single one lies at y > 0, on the side of the shorter arm
-export function onStrip(part, way) {
+export function onStrip(bare, way) {
   const on = way.on || way;
+  const K = bare.stamps || [];
+  if (K.length) {
+    // the outlines of what is pressed in go along with those of the part
+    const n = bare.loops.length;
+    const all = { ...bare, stamps: undefined, loops: [...bare.loops, ...K.flatMap((q) => [q.base, q.mouth])] };
+    const out = onStrip(all, way);
+    const stamps = K.map((q, i) => ({
+      ...q,
+      base: out.loops[n + 2 * i],
+      mouth: out.loops[n + 2 * i + 1],
+      dn: q.up === bare.folds[on[0]].up,
+    }));
+    return { ...out, loops: out.loops.slice(0, n), stamps };
+  }
+  const part = bare;
   if (way.chain) return chained(part, way.chain);
   const arm = (q) => [-1, 1].map((i) => reach(points(q.loops[0], 4), q.F[0], i)[1]);
   const one = laid(part, on);
@@ -238,7 +255,7 @@ function stripOf({ v, S, w, tall, outer, holes, up, dn }) {
 }
 
 // The stations: where the holes, the notches, the stop, the pilots, the bend and the last cut stand
-function stationsOf({ v, S, warn, tall, holes, up, dn, step, face, N2, levels, apart }) {
+function stationsOf({ v, S, warn, tall, holes, up, dn, step, face, N2, levels, apart, cams, camApart, shapes }) {
   const at = (loop, i) => moved(loop, 0, [i * step, 0]);
   const set = [];
   const H = holes
@@ -257,15 +274,32 @@ function stationsOf({ v, S, warn, tall, holes, up, dn, step, face, N2, levels, a
   let gn = H.length ? Math.max(...H.map((q) => q.st)) : 0;
   const late = v.notch === "same" ? 0 : 1; // the second notch comes a step after the first, or in the same station
   const cutHere = (g) => N2.every((q, i) => free(points(at(q.loop, g + i * late), 12)));
-  while (gn < 9 && !cutHere(gn)) gn++;
+  // what is pressed in comes after the holes, so that it finds the pilots, and before the notches
+  const pressed = (i) => shapes.every((q) => free(points(at(q.mouth, i), 8)));
+  let kf = null;
+  if (shapes.length) {
+    kf = H.length ? gn + 1 : 0;
+    while (kf < 9 && !pressed(kf)) kf++;
+    need(pressed(kf), "Delik istasyonu ile kabartma istasyonu arasında yeterli et kalmıyor");
+    shapes.forEach((q) => set.push(points(at(q.mouth, kf), 8)));
+    gn = kf + 1;
+  }
+  while (gn < 12 && !cutHere(gn)) gn++;
   need(cutHere(gn), "Delik istasyonu ile çentik istasyonu arasında yeterli et kalmıyor");
   const Nb = gn + 3;
   // the stop stands behind the notches, where the die is still wide; then the bends, the outermost ones first, and the last cut
   const bendAt = (k) => Nb + (levels - 1 - k) * apart;
-  const Nc = bendAt(0) + 1;
+  const Ncam = cams.length ? bendAt(0) + camApart : null;
+  const Nc = (Ncam ?? bendAt(0)) + 1;
   const inner = [up && face(up), dn && face(dn)];
   const rounds = H.filter((q) => forPilot(q.round, { S, tall, up, dn, face }));
-  const places = [gn + 1, ...Array.from({ length: levels }, (_, i) => bendAt(levels - 1 - i)), Nc];
+  const places = [
+    ...(kf === null ? [] : [kf]),
+    gn + 1,
+    ...Array.from({ length: levels }, (_, i) => bendAt(levels - 1 - i)),
+    ...(Ncam ? [Ncam] : []),
+    Nc,
+  ];
   const pilots = [];
   if (rounds.length) {
     let best = [rounds[0]];
@@ -279,20 +313,29 @@ function stationsOf({ v, S, warn, tall, holes, up, dn, step, face, N2, levels, a
         }
       }),
     );
+    // over the slides of the cam station only where a pilot ends above them or goes down into the stem between them
+    const clear = (q, i) =>
+      i < Ncam ||
+      cams.every((c) => {
+        const in2 = (face(c.s > 0 ? up : dn) - q.c[1]) * c.s;
+        return in2 >= c.stem + q.d / 2 + 1 || c.deep > c.dive + 5 + q.d / 2;
+      });
     best.forEach((q) =>
-      places.forEach((i) =>
-        pilots.push({
-          c: [q.round.c[0] + i * step, q.round.c[1]],
-          d: +(q.round.d - 0.05).toFixed(3),
-          hole: q.round.d,
-        }),
-      ),
+      places
+        .filter((i) => clear(q.round, i))
+        .forEach((i) =>
+          pilots.push({
+            c: [q.round.c[0] + i * step, q.round.c[1]],
+            d: +(q.round.d - 0.05).toFixed(3),
+            hole: q.round.d,
+          }),
+        ),
     );
   } else
     warn.push(
       "Tabanda arama pimi için uygun yuvarlak delik yok; adım yalnız dayamayla sağlanır. Tabana en az 3 mm çaplı bir delik ekleyin",
     );
-  return { at, H, gn, late, Nb, Nc, bendAt, inner, pilots };
+  return { at, H, gn, late, Nb, Nc, Ncam, bendAt, inner, pilots, kf };
 }
 
 // The forces of cutting, bending, stripping and holding, in N
@@ -313,7 +356,7 @@ function forcesOf({ S, Rm, F, tau, last, N2, H }) {
 }
 
 // The bends: the legs that they turn, the radii and gaps, and the plates that follow from them
-function bendOf({ v, S, Rm, warn, E, F, tall, P0, edge, B, face, inner, pilots, Fcut, bendAt }) {
+function bendOf({ v, S, Rm, warn, E, F, tall, P0, edge, B, face, inner, pilots, Fcut, bendAt, cams, shapes }) {
   const r = Math.max(...F.map((f) => f.r));
   const end = tall / 2;
   const sides = [1, -1].map((s) =>
@@ -359,7 +402,7 @@ function bendOf({ v, S, Rm, warn, E, F, tall, P0, edge, B, face, inner, pilots, 
       return reach(turned, { ...q, x: q.y, y0: -q.x1, y1: -q.x0 }, q.s)[0] - zone(PI / 2, q.r, S) / 2 + q.r + S;
     }),
   );
-  const T = +(S + Db + 1).toFixed(2);
+  const T = +(S + Math.max(Db, heightOf(shapes, true)) + 1).toFixed(2);
   const nose = Math.max(0, ...pilots.map((p) => 0.5 * p.d));
   const ds = screwOf(B, S);
   const [capD, capH] = CAPS[ds];
@@ -367,14 +410,25 @@ function bendOf({ v, S, Rm, warn, E, F, tall, P0, edge, B, face, inner, pilots, 
   const high = Math.max(S, ...legs.map((q) => q.hi));
   const slim = Math.max(0, ...legs.map((q) => q.nose?.h || 0));
   // a bend that goes up: how far the strip is lifted over the block that makes it
-  const rise = legs.some((q) => !q.dn) ? Math.ceil(Db + 2) : 0;
+  const rise = Math.max(
+    legs.some((q) => !q.dn) ? Math.ceil(Db + 2) : 0,
+    shapes.length ? Math.ceil(Math.max(...shapes.map((q) => q.h)) + 1.5) : 0,
+  );
   const h = plateFor(
-    Math.max(22, Math.cbrt(Fcut / 9.80665), deep - S + 3, Db + 4 + nose + 1, 2.2 * ds + 3),
+    Math.max(
+      22,
+      Math.cbrt(Fcut / 9.80665),
+      deep - S + 3,
+      Db + 4 + nose + 1,
+      2.2 * ds + 3,
+      heightOf(shapes, true) + 9,
+      ...cams.map((q) => Math.max(q.room, deep - S + 7)),
+    ),
     "Dişi plaka",
     warn,
   );
   const ts = plateFor(
-    Math.max(18, Db + 4, rise ? rise + 6 : 0, slim && slim + rm, high - S - 3),
+    Math.max(18, Db + 4, rise ? rise + 6 : 0, heightOf(shapes, false) + 9, slim && slim + rm, high - S - 3),
     "Sıyırıcı plaka",
     warn,
   );
@@ -455,13 +509,23 @@ function springsOf({
   T,
   ds,
   capD,
+  slides,
+  shapes,
+  kf,
 }) {
   const xl0 = Math.min(-step / 2, ...H.map((q) => boxOfPts(points(at(q.loop, q.st)))[0])) - 14;
   const stopGap = gn + 1;
   const xn0 = (Nb - 0.5) * step;
-  const xr0 = Nc * step + boxOfPts(points(last.loop))[2] + Math.max(10, v.mw);
-  const Yw = Math.max(...wall.map((q) => q.y + q.t));
-  const press0 = v.eks * (Fcut + Pb + need2);
+  const xr0 = Math.max(
+    Nc * step + boxOfPts(points(last.loop))[2] + Math.max(10, v.mw),
+    ...slides.map((q) => q.x + q.half + q.rail.w + q.body + 2),
+  );
+  const Yw = Math.max(
+    ...wall.map((q) => q.y + q.t),
+    ...slides.map((q) => q.s * (q.face - mid) + q.back + q.thick + EDGE),
+  );
+  const Pk = slides.reduce((s, q) => s + q.down, 0);
+  const press0 = v.eks * (Fcut + Pb + Pk + need2 + shapes.reduce((s, q) => s + q.F, 0));
   const press1 = PRESSES.find((p) => p * 1000 >= press0);
   need(press1, "Gereken kuvvet listedeki en büyük presi aşıyor");
   const shank = SHANKS[press1 <= 100 ? 1 : press1 <= 250 ? 2 : press1 <= 800 ? 3 : 4];
@@ -470,6 +534,8 @@ function springsOf({
     ...N2.map((q, i) => [Fn[i], [q.L.c[0] + (gn + i * late) * step, i ? -q.L.c[1] : q.L.c[1]]]),
     [Fc, [(Nc + 0.5) * step, (y0 + y1) / 2]],
     ...legs.map((q) => [Pb * (q.L / sumL), [q.st * step, q.face + q.s * gapW]]),
+    ...shapes.map((q) => [q.F, [along(q.base).c[0] + kf * step, along(q.base).c[1]]]),
+    ...slides.map((q) => [q.down, [q.x, q.face + q.s * q.back]]),
   ];
   const sumF = C.reduce((s, q) => s + q[0], 0);
   const cop = [0, 1].map((i) => C.reduce((s, [f, p]) => s + f * p[i], 0) / sumF);
@@ -478,6 +544,7 @@ function springsOf({
     ...N2.map((q, i) => points(at(q.loop, gn + i * late), 8)),
     ...(block ? [block.P] : []),
     points(at(last.loop, Nc)),
+    ...shapes.flatMap((q) => Array.from({ length: q.dn ? 1 : Nc - kf + 1 }, (_, i) => points(at(q.mouth, kf + i), 8))),
   ];
   // pins beside the strip; behind the side cutter its block guides the strip
   const guidesAt = (x0) => [
@@ -592,8 +659,11 @@ function heightsOf({
   pad,
   block,
   rise,
+  slides,
+  shapes,
 }) {
-  const total = Fcut + Pb + pad.F;
+  const total =
+    Fcut + Pb + pad.F + [...slides.map((q) => q.down), ...shapes.map((q) => q.F)].reduce((s, q) => s + q, 0);
   const need1 = v.eks * total;
   const press = PRESSES.find((p) => p * 1000 >= need1);
   need(press, "Gereken kuvvet listedeki en büyük presi aşıyor");
@@ -657,6 +727,8 @@ function liftersOf({
   pad,
   xl0,
   xr,
+  shapes,
+  kf,
 }) {
   if (!rise) return [];
   const r = 7;
@@ -667,6 +739,7 @@ function liftersOf({
     ),
     points(at(last.loop, Nc)),
     ...(block ? [block.P] : []),
+    ...shapes.flatMap((q) => Array.from({ length: Nc - kf + 1 }, (_, i) => points(at(q.mouth, kf + i), 8))),
   ];
   const flat = legs.map((q) => ({ x: (q.st - 0.5) * step, s: q.s, y: q.face - q.s * (q.r + 1) }));
   const inPlate = ([x, y], q) =>
@@ -693,7 +766,7 @@ export const PROGDIES = {
     group: "kalip",
     icon: "Workflow",
     // Source: S. Ataşimşek, Sac Kalıpları (1977), 1., 2. ve 7. bölüm; istasyon düzeni bu programın kuralıdır
-    note: "Delme, çentik açma, bükme ve ayırma tek kalıpta, her vuruşta bir parça. Bükümler bant boyunca yatar; birden çok büküm uçtan tabana doğru, her kademe ayrı istasyonda, aşağı ya da yukarı yapılır. Parçalar ayırma istasyonuna kadar tabanlarındaki köprüyle birbirine bağlı kalır.",
+    note: "Delme, çentik açma, bükme ve ayırma tek kalıpta, her vuruşta bir parça. Bükümler bant boyunca yatar; birden çok büküm uçtan tabana doğru, her kademe ayrı istasyonda, aşağı ya da yukarı yapılır. Ucu tabanın altına dönen kolu (C biçimi) önce zımba indirir, sonra kam kızağı ucunu içeri büker. Parçalar ayırma istasyonuna kadar tabanlarındaki köprüyle birbirine bağlı kalır.",
     inputs: [
       { k: "part", l: "Bükümlü parça", t: "part", d: PROGSAMPLE },
       sel("way", "Bu kalıpta yapılacak büküm", "auto", (v) => [
@@ -747,13 +820,16 @@ export const PROGDIES = {
           0,
         );
       const way = ways.find((w) => w.id === v.way) || ways.reduce((m, w) => (size(w) > size(m) ? w : m));
-      const { loops, F, w, h: tall } = onStrip(part, way);
+      const { loops, F, w, h: tall, stamps = [] } = onStrip(part, way);
       const [outer, ...holes] = loops;
       const tau = 0.8 * Rm;
       const P0 = points(outer, 4);
       const up = F.find((f) => f.s > 0 && !f.k); // the bends next to the base
       const dn = F.find((f) => f.s < 0 && !f.k);
-      const levels = Math.max(...F.map((f) => f.k)) + 1;
+      const lips = way.chain?.cam ? F.filter((f) => f.k) : []; // made by the slides, after the legs
+      const bends = F.filter((f) => !lips.includes(f));
+      const levels = Math.max(...bends.map((f) => f.k)) + 1;
+      const cams = camsOf({ lips, bends, S, tol: v.tol, tall });
       const { a, step, probe, side, edge, mid, B, face, y1, y0, last, N2, trim, ex } = stripOf({
         v,
         S,
@@ -764,10 +840,18 @@ export const PROGDIES = {
         up,
         dn,
       });
+      const shapes = shapesOf({
+        ...{ part, stamps, S, Rm, E, up, dn, tall, outer, holes, warn },
+        cam: cams.length > 0,
+      });
+      const Pf = shapes.reduce((s, q) => s + q.F, 0);
       // behind a bend that goes down stands a heel block, which needs its own length before the next bend
-      const heeled = F.some((f) => f.dn && f.k > 0);
+      const heeled = bends.some((f) => f.dn && f.k > 0);
       const apart = heeled ? Math.ceil((heelOf(w + 2, screwOf(B, S)) + 3) / step) : 1;
-      const { at, H, gn, late, Nb, Nc, bendAt, inner, pilots } = stationsOf({
+      const camApart = Math.ceil(
+        (heelOf(w + 2, screwOf(B, S)) + halfOf(w, screwOf(B, S)) + 4) / step - 0.5, // behind the block of the punch that bends the legs
+      );
+      const { at, H, gn, late, Nb, Nc, Ncam, bendAt, inner, pilots, kf } = stationsOf({
         v,
         S,
         warn,
@@ -780,6 +864,9 @@ export const PROGDIES = {
         N2,
         levels,
         apart,
+        cams,
+        camApart,
+        shapes,
       });
       // the block that the shoulder of the strip meets, a step behind the shoulder that the side cutter leaves
       const block = trim
@@ -798,7 +885,7 @@ export const PROGDIES = {
           "Adım yan çakının dayamasına yetmeyecek kadar kısa; adımı sağlayan olarak dayama pimini seçin",
         );
       }
-      const { Sp, Fn, Fc, Fcut, sumL, Pb, hold, Fs } = forcesOf({ S, Rm, F, tau, last, N2, H });
+      const { Sp, Fn, Fc, Fcut, sumL, Pb, hold, Fs } = forcesOf({ S, Rm, F: bends, tau, last, N2, H });
       const { legs, rm, gapW, Db, da, least, shortest, T, ds, capD, capH, h, ts, island, r, deep, high, rise } = bendOf(
         {
           v,
@@ -806,7 +893,7 @@ export const PROGDIES = {
           Rm,
           warn,
           E,
-          F,
+          F: bends,
           tall,
           P0,
           edge,
@@ -816,13 +903,17 @@ export const PROGDIES = {
           pilots,
           Fcut,
           bendAt,
+          cams,
+          shapes,
         },
       );
+      const slides = camDie({ cams, legs, st: Ncam, step, h, ds, gapW, Rm, S, island, tb: 0.02 });
       const lanes = lanesOf({ legs, step, gapW });
       const wall = toolsOf({ legs, mid, B, gapW, step, h, Db, Pb, sumL });
       // the stripper itself makes the bends that go up
       const Pu = legs.reduce((q, f) => q + (f.dn ? 0 : (Pb * f.L) / sumL), 0);
-      const need2 = Math.max(Fs, hold + 1.2 * Pu + (rise ? 6 * lifterOf(rise).F : 0));
+      const Pg = shapes.reduce((q, f) => q + (f.dn ? 0 : f.F), 0); // and presses the shapes that go up
+      const need2 = Math.max(Fs, hold + 1.2 * (Pu + Pg) + (rise ? 6 * lifterOf(rise).F : 0));
       const { xl0, stopGap, xn0, shank, cop, pad, mx } = springsOf({
         v,
         step,
@@ -855,6 +946,9 @@ export const PROGDIES = {
         T,
         ds,
         capD,
+        slides,
+        shapes,
+        kf,
       });
       const { total, need1, press, stop, hd, a1, ps, Op, l, tb, lift, t1, t2, shut, post, land, spring } = heightsOf({
         v,
@@ -881,16 +975,18 @@ export const PROGDIES = {
         pad,
         block,
         rise,
+        slides,
+        shapes,
       });
       const lifters = liftersOf({
-        ...{ rise, step, edge, lanes, legs, H, N2, last, at, gn, late, Nc, pilots, stop, block, pad, xl0 },
+        ...{ rise, step, edge, lanes, legs, H, N2, last, at, gn, late, Nc, pilots, stop, block, pad, xl0, shapes, kf },
         xr: Nc * step + boxOfPts(points(last.loop))[0], // behind the last cut lies no strip
       });
       need(shut - t1 - 6 > T + rise + high, "Kollar bu kalıp tipi için çok uzun");
       // the block behind each bending punch takes its side thrust; it meets the punch above the slim nose
       const slim = Math.max(0, ...wall.map((q) => (q.dn && q.nose?.h) || 0));
       const heelH = h + S + rm + 5 + slim;
-      const thrust = (Pb / F.length) * (heelH - 5);
+      const thrust = (Pb / bends.length) * (heelH - 5);
       const heelL = heelOf(Math.max(...wall.map((q) => q.x1 - q.x0)), ds);
       const heelAt = (t) => thrust / ((heelL * t * t) / 6);
       let th = Math.max(25, 2 * ds + 10);
@@ -969,7 +1065,12 @@ export const PROGDIES = {
         warn.push("Basınç merkezi kalıp ortasından uzak; bağlama sapı basınç merkezine kondu");
       if (island < 30)
         warn.push("Bükme adası dar olduğu için adada cıvataya yer kalmayabilir; dişi plaka geniş bölümünden bağlanır");
-      const work = (Fcut * 0.5 * S + Pb * 0.63 * Db + ((pad.F + pad.F0) / 2) * T) / 1000;
+      const work =
+        (shapes.reduce((s, q) => s + 0.5 * q.F * q.h, 0) +
+          Fcut * 0.5 * S +
+          Pb * 0.63 * Db +
+          ((pad.F + pad.F0) / 2) * T) /
+        1000;
       const shown = (q) => points(q, 6);
       const ghosts = [];
       const now = [];
@@ -987,6 +1088,7 @@ export const PROGDIES = {
         for (let g = g0 + 1; g <= Nc; g++) ghosts.push([shown(at(q.loop, g)), "n"]);
       });
       now.push([shown(at(last.loop, Nc)), "p"]);
+      shapes.forEach((q) => now.push([shown(at(q.mouth, kf)), "m"]));
       const xe = (Nc + 0.5) * step + a / 2;
       const blocks = wall.map((q) => {
         const f = legs.find((x) => x.s === q.s && x.k === q.k);
@@ -999,6 +1101,18 @@ export const PROGDIES = {
             [q.x0, y[1]],
           ],
           q.dn ? "s" : "u",
+        ];
+      });
+      const turned = slides.map((q) => {
+        const y = [q.face - q.s * q.lip, q.face + q.s * S];
+        return [
+          [
+            [q.x - q.half + 1, y[0]],
+            [q.x + q.half - 1, y[0]],
+            [q.x + q.half - 1, y[1]],
+            [q.x - q.half + 1, y[1]],
+          ],
+          "u",
         ];
       });
       const gone = legs.map((f) => {
@@ -1045,18 +1159,17 @@ export const PROGDIES = {
             ...gone,
             ...now,
             ...blocks,
+            ...turned,
             ...(block ? [[block.P, "w"]] : []),
             ...dots,
           ],
           key: [
             ["p", "Bu vuruşta kesilen"],
             ...(legs.some((q) => q.dn) ? [["s", "Bu vuruşta aşağı bükülen kol"]] : []),
-            ...(rise
-              ? [
-                  ["u", "Bu vuruşta yukarı bükülen kol"],
-                  ["d", "Bandı kaldıran pim"],
-                ]
-              : []),
+            ...(slides.length ? [["u", "Kam kızağının içeri büktüğü uç"]] : []),
+            ...(shapes.length ? [["m", "Bu vuruşta basılan kabartma"]] : []),
+            ...(legs.some((q) => !q.dn) ? [["u", "Bu vuruşta yukarı bükülen kol"]] : []),
+            ...(rise ? [["d", "Bandı kaldıran pim"]] : []),
             ["w", block ? "Yan çakı dayaması" : "Dayama pimi"],
             ...(pilots.length ? [["e", "Arama pimi"]] : []),
             ["a", "Bant"],
@@ -1101,6 +1214,9 @@ export const PROGDIES = {
           lanes,
           wall,
           levels,
+          slides,
+          shapes,
+          kf,
           rise,
           high,
           slim,
@@ -1174,7 +1290,42 @@ export const PROGDIES = {
               ? `çentik ${gn + 1}. ve ${gn + 2}., bükme ${bendList}., ayırma ${Nc + 1}. istasyonda`
               : `çentik ${gn + 1}., bükme ${bendList}., ayırma ${Nc + 1}. istasyonda`,
           ],
+          ...(slides.length
+            ? [
+                ["Kam kızağı", Ncam + 1, `. istasyonda; kolun ucunu ${f2(slides[0].way)} mm yolla içeri büker`],
+                [
+                  "Kızak başına kuvvet",
+                  Math.max(...slides.map((q) => q.P)) / 1000,
+                  `kN (kama üstten ${say(Math.max(...slides.map((q) => q.down)) / 1000)} kN ile iner)`,
+                ],
+                [
+                  "İçe dönen en kısa uç, dıştan",
+                  Math.min(...slides.map((q) => q.outer)),
+                  `mm (en az ${f2(Math.max(...slides.map((q) => q.r)) + 2 * S)})`,
+                  pass(slides.every((q) => q.outer >= q.r + 2 * S - 1e-6)),
+                ],
+                ["Uçların arasındaki kalıp gövdesi", slides[0].width, "mm (en az 6)", pass(slides[0].width >= 6)],
+                [
+                  "Kızağın üstündeki kalıp başında eğilme",
+                  Math.max(...slides.map((q) => q.bend)),
+                  "MPa (en çok 600, sertleştirilmiş çelik)",
+                  pass(slides.every((q) => q.bend <= 600)),
+                ],
+              ]
+            : []),
           ["Köprü genişliği", y1 - y0, `mm (en az ${f2(Math.max(6, 3 * S))})`, pass(y1 - y0 >= Math.max(6, 3 * S))],
+          ...(shapes.length
+            ? [
+                ["Kabartma", shapes.length, `yer, ${kf + 1}. istasyonda`],
+                ["Kabartma kuvveti", Pf / 1000, "kN"],
+                [
+                  "Kabartmada uzama",
+                  Math.max(...shapes.map((q) => q.strain)) * 100,
+                  `% (en çok ${f2(shapes[0].most * 100)}; fazlası sacı yırtar)`,
+                  pass(shapes.every((q) => q.strain <= q.most)),
+                ],
+              ]
+            : []),
           ["Kesme kuvveti", Fcut / 1000, "kN"],
           ["Bükme kuvveti", Pb / 1000, "kN"],
           [
@@ -1192,7 +1343,7 @@ export const PROGDIES = {
           ["Parçadaki iç yarıçap", r, `mm (en az ${f2(least)})`, pass(r >= least - 1e-6)],
           ...(rise
             ? [
-                ["Bandın kalkışı", rise, "mm (beslemeden önce yukarı büküm bloğunun üstünden geçer)"],
+                ["Bandın kalkışı", rise, "mm (bant beslemeden önce dişinin üstüne çıkan blok ve kabartmaları aşar)"],
                 [
                   "Bandı kaldıran pimler",
                   `${lifters.length} × Ø${spring.d}`,
@@ -1217,7 +1368,11 @@ export const PROGDIES = {
             : []),
           ["Kalıp plakaları", `${f2(2 * pad.X)}×${f2(2 * pad.Y)}`, "mm"],
           ["Kapalı kalıp yüksekliği", shut, "mm (sap hariç)"],
-          ["Pres stroku", T + S + 15 + (rise ? rise + high : 0), "mm (en az)"],
+          [
+            "Pres stroku",
+            Math.max(T + S, ...slides.map((q) => Math.max(q.way, q.hold + S))) + 15 + (rise ? rise + high : 0),
+            "mm (en az)",
+          ],
           ["1 m banttan", Math.floor(1000 / step), "parça"],
         ],
         steps: [
@@ -1228,10 +1383,17 @@ export const PROGDIES = {
             `${say(H.reduce((s, q) => s + q.F, 0) / 1000)} + ${say((Fn[0] + Fn[1]) / 1000)} + ${say(Fc / 1000)} kN`,
           ],
           ["Kesme boşluğu", "Sp = c·S·√τ, c = 0,005", `${f2(Sp)} mm`],
+          ...(shapes.length ? [["Kabartma kuvveti", "ΣL·S·Rm·cos α, α: yan eğim", `${say(Pf / 1000)} kN`]] : []),
           ["Bükme kuvveti", "Pb = 0,22·S·L·σb", `L = ${say(sumL)} mm ; ${say(Pb / 1000)} kN`],
           ["Baskı", "Sıyırma ile 0,3·Pb değerinin büyüğü", `${say(Fs / 1000)} ; ${say(hold / 1000)} kN`],
           ...(rise
-            ? [["Yukarı büküm", "0,3·Pb + 1,2·yukarı büküm + bandı kaldıran yaylar", `${say(need2 / 1000)} kN`]]
+            ? [
+                [
+                  "Yukarı iş",
+                  "0,3·Pb + 1,2·(yukarı büküm ve kabartma) + bandı kaldıran yaylar",
+                  `${say(need2 / 1000)} kN`,
+                ],
+              ]
             : []),
           ["Sıyırıcı yolu", "S + bükme zımbasının dalması + 1", `${f2(T)} mm`],
           ["Bükme zımbasının dalması", "rm + r + 2·S + 2", `${f2(Db)} mm`],

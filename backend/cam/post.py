@@ -101,8 +101,8 @@ class ISO(MillTurn, Transfer, Probing):
     second, follows, zs = None, False, 1  # the part taken over by a second spindle; whether this is that part; -1 where z is written the other way round
 
     def write(self):
-        ops = [(op, r["ops"][op["id"]], q) for s, r, q in [(self.setup, self.res, None), *self.tilted] for op in s["ops"] if not op.get("off")]
-        ops = ordered(ops, self.turn)
+        ops = [(op, r["ops"][op["id"]], q, s.get("whole")) for s, r, q in [(self.setup, self.res, None), *self.tilted] for op in s["ops"] if not op.get("off")]
+        ops = [q[:3] for q in ordered(ops, self.turn)]
         take = next((i for i, q in enumerate(ops) if q[0]["k"] == "partoff"), len(ops)) if self.second else None
         if self.second and take == len(ops):
             raise ValueError(f"{self.setup.get('name')}: parça ikinci iş miline geçerken çubuktan ayrılmalı; bu bağlamaya Parçayı kesme işlemi ekleyin")
@@ -1067,10 +1067,11 @@ def late(op):
 
 
 def ordered(ops, turn):
-    """The operations of a clamping, [(operation, its path, its plane)], as they are run. Whatever is milled comes before the part is
-    cut off; on a lathe all roughing, turned and milled, comes before the finishing (machining() in cam.js)"""
+    """The operations of a clamping, [(operation, its path, its plane, whether its direction is finished at once)], as they are run. Whatever is milled comes before the part is
+    cut off; on a lathe all roughing, turned and milled, comes before the finishing (machining() in cam.js); a direction
+    that would bend the part too far once the others have opened it is finished at once instead"""
     mixed = turn and any(q[2] and not late(q[0]) for q in ops) and any(not q[2] and late(q[0]) for q in ops)
-    return sorted(ops, key=lambda q: 2 if q[0]["k"] == "partoff" else int(mixed and late(q[0])))
+    return sorted(ops, key=lambda q: 2 if q[0]["k"] == "partoff" else int(mixed and late(q[0]) and not (q[2] and any(q[3:]))))
 
 
 def milled(tilted):
@@ -1078,6 +1079,7 @@ def milled(tilted):
 
 
 HOLDS = {"vise": "Mengene", "soft": "Bicimli yumusak cene", "nest": "Yuvali plaka", "clamp": "Tabla ve pabuc", "vblock": "V yatagi", "vac": "Vakum tablasi", "mag": "Miknatisli tabla",
+         "vise2": "Cift mengene", "side": "Tablaya yandan sikma", "angle": "Kosebent ve sikma koprusu", "frame": "Iki parcali baglama kalibi",
          "chuck": "Ayna, yumusak ayak", "pie": "Ayna, bicimli genis ayak", "arbor": "Genisleyen malafa", "collet": "Pens"}
 
 

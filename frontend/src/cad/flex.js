@@ -24,16 +24,20 @@ export function asked(doc, cam, main, sent, res) {
 }
 const down = (v, n) => Math.floor(v * 10 ** n + 1e-9) / 10 ** n;
 // Lighter cuts for an operation that bends the part by u: less depth, or less feed where the depth is given by the shape.
-// → { p: what changes, u: what is left } or null. No cut gets lighter than a third
-export function lighter(op, tool, cam, u) {
-  const may = limitOf(op.k), auto = autoValues(op, tool, cam), now = push(op, tool, cam), k = Math.max(1 / 3, (0.95 * may) / u);
+// → { p: what changes, u: what is left } or null. No cut gets lighter than a third; less depth, down to a
+// twentieth, is for what stays short with it. time: of the operation as it is, minutes
+const LONGER = 5;
+export function lighter(op, tool, cam, u, time = 0) {
+  const may = limitOf(op.k), auto = autoValues(op, tool, cam), now = push(op, tool, cam), want = (0.95 * may) / u;
   if (!(u > may) || !now || given(op)) return null; // passes the user has set stay as they are
   const drill = op.k === "drill" || op.k === "tdrill", key = !drill && !["groove", "fgroove", "tfinish", "borefin", "tback"].includes(op.k) && auto.ap !== undefined ? "ap" : "f", had = +(op[key] ?? auto[key]);
   if (!(had > 0) || op.cycle === "tap") return null;
-  const v = key === "ap" ? Math.max(0.05, down(had * k, 2)) : down(had * k ** 1.25, OPS[op.k]?.turn ? 3 : 0);
+  const k = Math.max(key === "ap" ? Math.max(0.05, Math.min(1 / 3, time / (time + LONGER))) : 1 / 3, want), v = key === "ap" ? Math.max(0.05, down(had * k, 2)) : down(had * k ** 1.25, OPS[op.k]?.turn ? 3 : 0);
   if (!(v > 0 && v < had)) return null;
   return { p: { [key]: v }, u: (u * push({ ...op, [key]: v }, tool, cam)) / now };
 }
+// Directions of a clamping whose walls are better finished at once, while the others have not opened the part yet: [id]. r: the answer of bend
+export const early = (legs, r) => legs.filter((t) => t.on && !t.whole && t.ops.some((o) => r.ops[o.id]?.soon !== undefined && r.ops[o.id].u > limitOf(o.k) * 1.001 && !o.off)).map((t) => t.id);
 // One cut along several floors of which only some give way: these get an operation of their own, the others keep their full cut.
 // by: how far the part gives way at each of op.refs → { firm, soft } (two operations, the second without id) or null
 export function parted(op, by) {

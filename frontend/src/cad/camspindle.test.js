@@ -38,6 +38,12 @@ test("the part is cut off after everything that is milled in the same clamping",
   expect(order({ ...c, setups: [t] }, t.id)).toEqual([[t.id, "tface0", "tfinish2", "partoff1"]]);
   expect([leftOut({ ...d, post: "pbq" }), leftOut({ ...d, post: "mazak" }), leftOut({ ...d, post: "pbq", setups: [t, { ...a, ops: [{ ...op("pocket"), off: 1 }] }] })]).toEqual([[a.name], [], []]);
 });
+test("a direction that is finished at once has its finishing before the others open the part", () => {
+  const c = newCam(), op = (k) => ({ ...newOp(k, { id: "t" }, {}), id: k }), t = { ...newSetup(c, "turn"), ops: ["trough", "tfinish"].map(op) }, side = (id, x) => ({ ...newTilt({ ...c, setups: [t] }, t, {}), id, ops: [op("pocket"), op("contour")], ...x });
+  const order = (x) => machining({ ...c, setups: [t, side("a", x), side("b")] }, t.id).map((q) => [q.s.id, ...q.ops.map(([o]) => o.k)]);
+  expect(order({ whole: 1 })).toEqual([[t.id, "trough"], ["a", "pocket", "contour"], ["b", "pocket"], [t.id, "tfinish"], ["b", "contour"]]);
+  expect(order({})).toEqual([[t.id, "trough"], ["a", "pocket"], ["b", "pocket"], [t.id, "tfinish"], ["a", "contour"], ["b", "contour"]]);
+});
 test("what is milled from the side shows in the turned shape", () => {
   const F = { o: [0, 0, 0], x: [1, 0, 0], n: [0, 0, 1] }, G = { o: [0, 0, 0], x: [0, 0, 1], n: [1, 0, 0] }; // the tool comes along x, over the shaft
   const T = new TurnStock({ box: [-20, -20, -100, 20, 20, 0] }), S = new MillStock({ box: [-100, -20, -20, 0, 20, 20], outline: [[-100, -20, 0, -20, 0, 20, -100, 20, -100, -20]] }), to = between(G, F), back = between(F, G);

@@ -21,7 +21,7 @@ export function push(op, tool, cam) {
   const auto = autoValues(op, tool, cam), v = (k, d) => { const x = +((k === "ap" && op.aps?.length ? Math.max(...op.aps) : op[k]) ?? auto[k]); return x > 0 ? x : d; }, mat = cam.mat, d = +tool.d || 10;
   if (op.k === "drill" || op.k === "tdrill") {
     const f = op.k === "tdrill" ? v("f", 0.1) : v("f", 100) / v("s", 1000);
-    return (chip(mat, f / 2) * f * d) / 4;
+    return (chip(mat, f / 2) * f * (op.cycle === "spot" && op.wide > 0 ? Math.min(d, op.wide) : d)) / 4; // a spot is cut by the point only
   }
   if (OPS[op.k]?.turn) {
     const f = v("f", 0.1), wide = ["groove", "fgroove", "partoff"].includes(op.k) ? +tool.w || 3 : v("ap", op.allow > 0 ? 2 : 0.4);
@@ -36,8 +36,8 @@ export const hardest = (setups, cam) => setups.flatMap((s) => s.ops).reduce((m, 
 
 // What vises, chucks, tables and studs commonly give, N; studs of class 8.8 at a third of their yield strength
 export const STUDS = [[8, 36.6], [10, 58], [12, 84.3], [16, 157], [20, 245]].map(([d, A]) => [d, Math.round((A * 640) / 3)]);
-export const GRIPS = { vise: 30000, soft: 30000, chuck: 40000, pie: 40000, arbor: 15000, collet: 25000 }, HEEL = 17;
-export const isJaw = (k) => ["vise", "soft"].includes(k), isRound = (k) => ["chuck", "pie", "arbor", "collet"].includes(k), isStrap = (k) => ["clamp", "nest", "vblock"].includes(k);
+export const GRIPS = { vise: 30000, soft: 30000, vise2: 60000, angle: 40000, chuck: 40000, pie: 40000, arbor: 15000, collet: 25000 }, HEEL = 17, SIDE = 12000; // SIDE: one clamp that presses from the side on the table
+export const isJaw = (k) => ["vise", "soft", "vise2"].includes(k), pressed = (k) => ["side", "frame"].includes(k), isRound = (k) => ["chuck", "pie", "arbor", "collet"].includes(k), isStrap = (k) => ["clamp", "nest", "vblock"].includes(k);
 // A clamp presses with this share of the pull of its stud: r is how far it reaches beyond the edge
 export const lever = (r = 8) => HEEL / (r + 14 + HEEL);
 // q: { k, h, w, H, area, n, C }, F: push, → { N: needed, have, p: pressure, tip }
@@ -50,13 +50,13 @@ export function holding(q, F, { S = SAFE, mu = MU, have, stud } = {}) {
     return { N, have: T * one * n, slip: N, tip: 0, stud: D, pull: N / n / one, n };
   }
   const slip = isRound(q.k) ? (S * F * Math.hypot(Math.max(1, (q.R || q.w / 2) / (q.w / 2)), 0.5)) / mu : (S * F) / (2 * mu), tip = q.k === "arbor" ? 0 : (S * F * over) / (grip / 2 + mu * q.w), N = Math.max(slip, tip);
-  return { N, slip, tip, have: have || GRIPS[q.k], p: q.area ? N / q.area : 0 };
+  return { N, slip, tip, have: have || (pressed(q.k) ? SIDE * (q.at?.length || 2) : GRIPS[q.k]), p: q.area ? N / q.area : 0 };
 }
 
 // ---------- the calculation ----------
 // A flange Ø60 with a hub Ø36, held by its rim
 export const FLANGESAMPLE = { name: "Örnek flanş", k: "soft", h: 8, foot: 32, t: 20, gap: 4, b: 125, box: [-30, -30, 30, 30], size: [60, 60, 30], r: 0, own: [circleLoop([0, 0], 60.1)], free: [], C: [], zero: [0, 0, 30], volume: 52000, prof: [[0, 0], [30, 0], [30, 12], [18, 12], [18, 30], [0, 30]] };
-const HOLDERS = { soft: "Biçimli yumuşak çene", nest: "Yuvalı bağlama plakası", chuck: "Ayna için yumuşak ayak", pie: "Ayna için biçimli geniş ayak" };
+const HOLDERS = { soft: "Biçimli yumuşak çene", frame: "İki parçalı bağlama kalıbı", nest: "Yuvalı bağlama plakası", chuck: "Ayna için yumuşak ayak", pie: "Ayna için biçimli geniş ayak" };
 export const JAWS = { al: ["Alüminyum 7075-T6", "EN AW-7075 T6"], st: ["C45 çelik", "C45"], pom: ["POM", "POM"] };
 const box = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
 // Places near the edge of a plate for its screws, away from the clamps and from each other
@@ -87,7 +87,7 @@ export const FIXTURES = {
       num("F", "En büyük kesme kuvveti", "N", 1000),
       num("S", "İstenen emniyet", "", SAFE),
       num("mu", "Sürtünme katsayısı", "", MU),
-      num("have", "Mengene ya da aynanın kuvveti", "kN", 30, { when: (v) => v.part.k !== "nest" }),
+      num("have", "Mengene ya da aynanın kuvveti", "kN", 30, { when: (v) => !["nest", "frame"].includes(v.part.k) }),
       sel("jaw", "Aparat malzemesi", "al", [["al", "Alüminyum 7075-T6"], ["st", "C45 çelik"], ["pom", "POM"]]),
       sel("stud", "Saplama", "0", [["0", "Kuvvete göre seç"], ...STUDS.map(([d]) => [String(d), `M${d}`])], { when: (v) => v.part.k === "nest" }),
     ],
@@ -97,7 +97,7 @@ export const FIXTURES = {
       need(v.mu > 0, "Sürtünme katsayısı sıfırdan büyük olmalı");
       const [w, l, H] = p.size, per = p.own.reduce((s, L) => { const P = points(L, 4); return s + P.reduce((a, q, i) => { const n = P[(i + 1) % P.length]; return a + Math.hypot(n[0] - q[0], n[1] - q[1]); }, 0); }, 0);
       const nest = p.k === "nest", round = isRound(p.k), area = nest ? 160 * p.C.length : per * p.h * (p.k === "chuck" ? 0.3 : 0.5);
-      const q = holding({ k: p.k, h: p.h, H, w: round ? 2 * p.r : w, R: Math.hypot(Math.max(-p.box[0], p.box[2]), Math.max(-p.box[1], p.box[3])), area, C: p.C }, v.F, { S: v.S, mu: v.mu, have: 1000 * v.have, stud: +v.stud || undefined });
+      const q = holding({ k: p.k, h: p.h, H, w: round ? 2 * p.r : w, R: Math.hypot(Math.max(-p.box[0], p.box[2]), Math.max(-p.box[1], p.box[3])), area, C: p.C }, v.F, { S: v.S, mu: v.mu, have: p.k === "frame" ? undefined : 1000 * v.have, at: p.at, stud: +v.stud || undefined });
       const press = q.N / area, most = v.Re > 0 ? v.Re / 3 : null, dig = JAWS[v.jaw], high = p.foot + p.h, out = { part: p, k: p.k, name: p.name, H, w, l, h: p.h, foot: p.foot, high, jaw: dig, N: q.N, have: q.have, stud: q.stud };
       const pocket = p.own, B = boxOfPts(pocket.flatMap((L) => points(L, 5)));
       const see = (L) => points(L, 5), rows = [];
@@ -109,6 +109,15 @@ export const FIXTURES = {
         polys = [[box(-w / 2 - p.t, -L / 2, -p.gap / 2, L / 2), "a"], [box(p.gap / 2, -L / 2, w / 2 + p.t, L / 2), "a"]];
         rows.push(["Çene", `${f2(depth)}×${f2(L)}×${f2(high)}`, "mm, iki adet"], ["Mengene açıklığı", w + 2 * p.t, "mm"]);
         if (p.h < 0.15 * H) warn.push("Tutulan yükseklik parça boyuna göre az; kaba pasoları küçük tutun");
+      } else if (p.k === "frame") {
+        const L = roundUp(Math.max(p.b, l + 50), 5), depth = +(w / 2 - p.gap / 2 + p.t).toFixed(3), side = (p.at?.length ? p.at : [-L / 4, L / 4]).filter((y) => Math.abs(y) <= L / 2 - 15), ys = side.map((y) => +(y * (1 - 20 / L)).toFixed(1));
+        Object.assign(out, { L, depth, t: p.t, gap: p.gap, ds: 12, x: +(w / 2 + p.t / 2).toFixed(3), ys, side });
+        need(p.t >= 35, "Kalıbın parça dışında kalan eti cıvata için en az 35 mm olmalı");
+        need(ys.length > 1, "Kalıpta cıvatalara yer kalmadı");
+        polys = [[box(-w / 2 - p.t, -L / 2, -p.gap / 2, L / 2), "a"], [box(p.gap / 2, -L / 2, w / 2 + p.t, L / 2), "a"], ...side.map((y) => [box(w / 2 + p.t, y - 20, w / 2 + p.t + 60, y + 20), "e"])]; key = [...key, ["e", "Yandan sıkma elemanı"]];
+        rows.push(["Kalıp yarımı", `${f2(depth)}×${f2(L)}×${f2(high)}`, "mm, iki adet"], ["Yandan sıkma elemanı", side.length, `adet, her biri en az ${f2(SIDE / 1000)} kN`]);
+        if (p.h < 0.15 * H) warn.push("Tutulan yükseklik parça boyuna göre az; kaba pasoları küçük tutun");
+        warn.push("Cıvata yerlerini tablanızın T kanallarının aralığına göre düzeltin");
       } else if (nest) {
         need(p.C.length > 1, "Parçayı bastıracak yer bulunamadı");
         const [X, Y] = [w / 2 + p.edge, l / 2 + p.edge].map((c) => roundUp(c, 5)), arm = (c, d) => [c.x + d * Math.cos((c.a * PI) / 180), c.y + d * Math.sin((c.a * PI) / 180)], arms = p.C.map((c) => [arm(c, 0), arm(c, c.r + 36)]);
@@ -132,7 +141,7 @@ export const FIXTURES = {
         figure: { title: "Üstten görünüş", label: "Bağlama aparatının üstten görünüşü", polys: [...polys, ...pocket.map((L) => [see(L), "n"]), ...(out.C || []).map((c) => { const a = (c.a * PI) / 180, u = [Math.cos(a), Math.sin(a)], s = [-u[1], u[0]], at = (d, e) => [c.x + u[0] * d + s[0] * e, c.y + u[1] * d + s[1] * e]; return [[at(-c.r, -10), at(c.r + 36, -10), at(c.r + 36, 10), at(-c.r, 10)], "e"]; })], key },
         rows: [
           ["Bağlama", HOLDERS[p.k], ""], ["Parça yuvası", `${f2(B[2] - B[0])}×${f2(B[3] - B[1])}`, `mm, derinlik ${f2(p.h)}`], ...rows,
-          ["Gereken sıkma kuvveti", q.N / 1000, "kN"], [nest ? "Pabuçların verdiği" : "Eldeki kuvvet", q.have / 1000, "kN", q.have >= q.N],
+          ["Gereken sıkma kuvveti", q.N / 1000, "kN"], [nest ? "Pabuçların verdiği" : p.k === "frame" ? "Sıkma elemanlarının verdiği" : "Eldeki kuvvet", q.have / 1000, "kN", q.have >= q.N],
           ["Yüzey basıncı", press, `MPa${most ? ` (en çok ${say(most)})` : ""}`, most ? press <= most : undefined],
         ],
         steps: [
@@ -151,5 +160,5 @@ export const orderOf = (L, F) => { const q = L.map((h, i) => { const c = holding
 export const pickOf = (L, F) => orderOf(L, F)[0] ?? -1;
 export const holdText = (o) => (o.op ? `${opName(o.op)}, ${say(o.F, 3)} N` : "");
 export const clashText = (c) => `takım bağlamaya çarpıyor (${c.name}, ${f2(c.deep)} mm). Bağlama yüksekliğini azaltın veya başka bağlama şekli seçin`;
-export const HOLD_NAMES = { vise: "Mengene", soft: "Biçimli yumuşak çene", nest: "Yuvalı bağlama plakası", clamp: "Tabla ve pabuç", vblock: "V yatağı ve pabuç", vac: "Vakum tablası", mag: "Mıknatıslı tabla", chuck: "Ayna, yumuşak ayak", pie: "Ayna, biçimli geniş ayak", arbor: "Genişleyen malafa", collet: "Pens" };
+export const HOLD_NAMES = { vise: "Mengene", soft: "Biçimli yumuşak çene", nest: "Yuvalı bağlama plakası", clamp: "Tabla ve pabuç", vblock: "V yatağı ve pabuç", vac: "Vakum tablası", mag: "Mıknatıslı tabla", vise2: "Çift mengene", side: "Tablaya yandan sıkma", angle: "Köşebent ve sıkma köprüsü", frame: "İki parçalı bağlama kalıbı", chuck: "Ayna, yumuşak ayak", pie: "Ayna, biçimli geniş ayak", arbor: "Genişleyen malafa", collet: "Pens" };
 export const holdName = (h) => (h.raw && h.k === "chuck" ? "Torna aynası" : HOLD_NAMES[h.k]);

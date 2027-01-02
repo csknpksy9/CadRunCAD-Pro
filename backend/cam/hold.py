@@ -20,9 +20,19 @@ LEAST = 3.0  # a jaw that holds less than this holds nothing
 DEEP = 6.0  # room under the openings of the part
 SPARE = 0.05  # play of a carved shape around the part
 NAMES = {"vise": "Mengene", "soft": "Biçimli yumuşak çene", "nest": "Yuvalı bağlama plakası", "clamp": "Tabla ve pabuç", "vblock": "V yatağı ve pabuç", "vac": "Vakum tablası", "mag": "Mıknatıslı tabla",
+         "vise2": "Çift mengene", "side": "Tablaya yandan sıkma", "angle": "Köşebent ve sıkma köprüsü", "frame": "İki parçalı bağlama kalıbı",
          "chuck": "Ayna, yumuşak ayak", "pie": "Ayna, biçimli geniş ayak", "arbor": "Genişleyen malafa", "collet": "Pens"}
 COLLET = 21.0  # the largest radius a collet takes
-CARVED = ("soft", "nest", "chuck", "pie")  # made for this part: with a model and a drawing
+CARVED = ("soft", "nest", "frame", "chuck", "pie")  # made for this part: with a model and a drawing
+OPEN = 200.0  # a common vise opens this far; the user can give the opening of their own
+JAW, EVERY = 125.0, 150.0  # width of the jaws of a vise; clamps at the side of a large part stand this far apart at most
+
+
+def along(L, every=EVERY, edge=30.0):
+    """Places spread evenly over a length, from its middle: two or more"""
+    n = max(2, math.ceil(L / every))
+    far = max(L / 2 - edge, L / 4)
+    return [round(-far + 2 * far * i / (n - 1), 3) for i in range(n)]
 
 
 def val(h, k, d):
@@ -37,6 +47,8 @@ def sizes(job, hold, g):
     q = {"foot": val(hold, "foot", max(28.0, 40 - h) if k == "soft" else 12.0 if k in ("chuck", "pie") else 20.0)}
     if k == "soft":
         q |= {"t": val(hold, "t", 20), "gap": max(3.0, val(hold, "gap", 4)), "b": val(hold, "b", 125)}
+    elif k == "frame":
+        q |= {"t": val(hold, "t", 45), "gap": max(3.0, val(hold, "gap", 5)), "b": val(hold, "b", 0), "foot": val(hold, "foot", 25)}
     elif k in ("chuck", "pie"):
         q |= {"t": val(hold, "t", 50), "dc": val(hold, "dc", 200)}
     else:
@@ -126,23 +138,32 @@ def solids(job, hold):
         z1 = lo + h
     (w0, w1), (l0, l1) = spans(g, u), spans(g, v)
     lm, out, D = (l0 + l1) / 2, [], sizes(job, hold, g)
-    if k == "vise":
-        L, t = max(val(hold, "b", 125), 1) / 2, 25.0
-        # what the part lies on; it stays inside the jaws
-        out = [{"name": "Sabit çene", "P": rect(u, v, w0 - t, w0, lm - L, lm + L), "z0": lo - 30, "z1": z1}, {"name": "Hareketli çene", "P": rect(u, v, w1, w1 + t, lm - L, lm + L), "z0": lo - 30, "z1": z1},
-               {"name": "Mengene gövdesi", "P": rect(u, v, w0 - t - 10, w1 + t + 10, lm - L, lm + L), "z0": lo - 60, "z1": lo - 30}]
-        p = min(10.0, (w1 - w0) * 0.2)
-        for side in (1, -1):  # as high as the part is there, and no wider than up to an opening that is drilled through
-            q = lambda b: rect(u, v, *sorted((w0 + 0.5, w0 + 0.5 + b) if side > 0 else (w1 - 0.5, w1 - 0.5 - b)), lm - L, lm + L)  # noqa: B023,E731
-            free, b = openings(job).intersection(q(p)), p
-            if not free.is_empty:
-                s = spans(free, u)
-                b = max(3.0, min(p, (s[0] - w0 if side > 0 else w1 - s[1]) - 1.5))
-            out.append({"name": "Paralel altlık", "P": q(b), "z0": lo - 30, "z1": lo if hold.get("raw") else max(lo, under(M, q(b), lo))})
-    elif k == "soft":
-        L, t, cut = max(D["b"] / 2, (l1 - l0) / 2 + 8), D["t"], D["gap"] / 2
+    if k in ("vise", "vise2"):
+        L, t = max(val(hold, "b", JAW), 1) / 2, 25.0
+        for at in (hold.get("at") or [0.0]) if k == "vise2" else [0.0]:
+            m = lm + at
+            # what the part lies on; it stays inside the jaws
+            out += [{"name": "Sabit çene", "P": rect(u, v, w0 - t, w0, m - L, m + L), "z0": lo - 30, "z1": z1}, {"name": "Hareketli çene", "P": rect(u, v, w1, w1 + t, m - L, m + L), "z0": lo - 30, "z1": z1},
+                    {"name": "Mengene gövdesi", "P": rect(u, v, w0 - t - 10, w1 + t + 10, m - L, m + L), "z0": lo - 60, "z1": lo - 30}]
+            out += parallels(job, hold, u, v, (w0, w1), (m - L, m + L), lo, 30)
+    elif k == "side":  # on the table: stops on one side, clamps that press inwards and down on the other, all lower than what is cut
+        for at in hold.get("at") or [0.0]:
+            m = lm + at
+            out += [{"name": "Dayama", "P": rect(u, v, w0 - 45, w0, m - 20, m + 20), "z0": lo - HIGH, "z1": z1}, {"name": "Yandan sıkma elemanı", "P": rect(u, v, w1, w1 + 60, m - 20, m + 20), "z0": lo - HIGH, "z1": z1}]
+        out.append({"name": "Tabla", "P": rect(u, v, w0 - 80, w1 + 80, l0 - 40, l1 + 40), "z0": lo - HIGH - 25, "z1": lo - HIGH})
+        out += parallels(job, hold, u, v, (w0, w1), (l0, l1), lo, HIGH, True)
+    elif k == "angle":  # the part stands against an upright plate, two bridges press it there
+        e = (l1 - l0) / 2 + 45
+        out = [{"name": "Köşebent", "P": rect(u, v, w0 - 30, w0, lm - e, lm + e), "z0": lo - 25, "z1": z1}, {"name": "Köşebent", "P": rect(u, v, w0 - 130, w0 - 30, lm - e, lm + e), "z0": lo - 25, "z1": lo},
+               {"name": "Tabla", "P": rect(u, v, w0 - 130, w1 + 60, lm - e, lm + e), "z0": lo - 50, "z1": lo - 25}]
+        out += parallels(job, hold, u, v, (w0, w1), (l0, l1), lo, 25, True)
+        for z in (z1 - 14, lo + max(20.0, 0.35 * h)):
+            out += [{"name": "Sıkma köprüsü", "P": rect(u, v, w1, w1 + 25, lm - e, lm + e), "z0": z - 14, "z1": z + 14}]
+            out += [{"name": "Saplama", "P": rect(u, v, w0, w1 + 45, *sorted((lm + side * (e - 8), lm + side * (e - 26)))), "z0": z - 9, "z1": z + 9} for side in (1, -1)]
+    elif k in ("soft", "frame"):
+        L, t, cut = max(D["b"] / 2, (l1 - l0) / 2 + (8 if k == "soft" else 25)), D["t"], D["gap"] / 2
         wm, own, free = (w0 + w1) / 2, pocket(g), openings(job)
-        for name, q in (("Sabit yumuşak çene", (w0 - t, wm - cut)), ("Hareketli yumuşak çene", (wm + cut, w1 + t))):
+        for name, q in zip(("Sabit yumuşak çene", "Hareketli yumuşak çene") if k == "soft" else ("Sabit yarım", "Hareketli yarım"), ((w0 - t, wm - cut), (wm + cut, w1 + t))):
             B = rect(u, v, *q, lm - L, lm + L)
             out += [{"name": name, "P": B.difference(own), "z0": lo, "z1": z1}, {"name": name, "P": B, "z0": lo - D["foot"], "z1": lo - (0 if free.is_empty else DEEP)}]
             if not free.is_empty:
@@ -170,6 +191,31 @@ def solids(job, hold):
     elif k in ("chuck", "pie"):
         out = jaws(job, hold, lo, z1, val(hold, "dc", 200) / 2)
     return [q for q in out if not q["P"].is_empty]
+
+
+HIGH = 20.0  # blocks under a part that is pressed from the side on the table
+
+
+def parallels(job, hold, u, v, W, L, lo, high, more=False):
+    """What a part lies on between jaws or stops: strips beside both of them, more where a large part would sag between them"""
+    (w0, w1), raw = W, hold.get("raw")
+    p, free, out = min(10.0 if not more else 20.0, (w1 - w0) * 0.2), openings(job), []
+
+    def strip(a, b):
+        P = rect(u, v, a, b, *L)
+        out.append({"name": "Paralel altlık", "P": P, "z0": lo - high, "z1": lo if raw else max(lo, under(job.mesh, P, lo))})
+    for side in (1, -1):  # as high as the part is there, and no wider than up to an opening that is drilled through
+        ends = lambda b: sorted((w0 + 0.5, w0 + 0.5 + b) if side > 0 else (w1 - 0.5, w1 - 0.5 - b))  # noqa: B023,E731
+        hole, b = free.intersection(rect(u, v, *ends(p), *L)), p
+        if not hole.is_empty:
+            s = spans(hole, u)
+            b = max(3.0, min(p, (s[0] - w0 if side > 0 else w1 - s[1]) - 1.5))
+        strip(*ends(b))
+    if more:
+        for c in np.linspace(w0, w1, math.ceil((w1 - w0) / EVERY) + 1)[1:-1]:
+            if not free.intersects(rect(u, v, c - 9, c + 9, *L)):
+                strip(c - 8, c + 8)
+    return out
 
 
 def jaws(job, hold, lo, z1, R0):
@@ -402,7 +448,43 @@ def cylinders(job):
     return out
 
 
-def ways(job, faces, steel=True):
+def raw(job, steel=True, wide=OPEN):
+    """Holding a block that is still to be milled, by what it has below the part. low: what has to be left there for it"""
+    x0, y0, x1, y1 = (float(v) for v in job.stock.bounds)
+    have, H0 = float(job.part_bottom - job.bottom), float(job.top - job.part_bottom)
+    fixed = (job.setup.get("stock") or {}).get("k") == "body"  # the block is drawn: nothing can be added to it
+    grip = min(15.0, max(7.0, round(0.12 * H0)))
+    (w, a), L = ((y1 - y0, 90.0), x1 - x0) if y1 - y0 <= x1 - x0 else ((x1 - x0, 0.0), y1 - y0)
+    round_, out = abs(job.stock.area - math.pi * ((x1 - x0) / 2) ** 2) < 0.02 * job.stock.area, []
+
+    def put(k, score, need, ok=True, why="", **p):
+        low = have if have >= need else None if fixed else float(math.ceil(need))
+        if low is None:
+            return
+        h = low - 1 if "area" not in p else 0.0
+        q = {"raw": 1, "h": h, "grip": h, "area": L * h, "w": w, "a": (a + val(job.setup, "rot", 0)) % 360, **p}
+        out.append({"k": k, "name": NAMES[k], "special": False, "score": score, "ok": ok, "why": "" if ok else why, "H": round(H0 + low, 3), **({"low": low} if low > have else {}),
+                    **{i: round(float(v), 3) if isinstance(v, float) else v for i, v in q.items()}})
+    need = LEAST + 1 if have >= LEAST + 1 else grip + 1
+    if round_:
+        r = (x1 - x0) / 2
+        h = max(have, math.ceil(need)) - 1
+        put("chuck", 1, need, d=2 * r, w=2 * r, area=2 * math.pi * r * h * 0.35, h=h, grip=h)
+    else:
+        put("vise", 1.0 if L <= 3 * JAW else 0.75, need, w <= wide, "Mengene bu kadar açılmaz", len=L)
+        if L >= 2 * JAW + 20:
+            put("vise2", 0.95, need, w <= wide, "Mengeneler bu kadar açılmaz", len=L, at=[round(s * (L / 2 - JAW / 2 - 5), 3) for s in (-1, 1)])
+        if min(w, L) >= 60:
+            put("side", 0.9, need, at=along(L), len=L)
+    A = float(grow(job.stock, -3).area)
+    if steel and A > 1500:
+        put("mag", 0.6, LEAST, area=A, w=0.0)
+    if A > 2500:
+        put("vac", 0.5, LEAST, area=A, w=0.0)
+    return sorted(out, key=lambda q: (not q["ok"], -q["score"]))
+
+
+def ways(job, faces, steel=True, wide=OPEN):
     """The ways this clamping can be held while the given faces are cut, the best first. Each: {k, name, ok, why, h, ..., area, w, text}
     area: what is pressed, mm²; w: how far the jaws open. The clamping force is worked out where the operations are known."""
     M, lo, H = job.mesh, float(job.mesh.lo[2]), float(job.mesh.hi[2] - job.mesh.lo[2])
@@ -446,6 +528,8 @@ def ways(job, faces, steel=True):
                 put("pie", 0.42 + 0.2 * min(1, room / max(8, 0.35 * H)), h=min(room, 40.0), area=g.length * min(room, 40.0) * 0.5, w=2 * max(np.hypot(*np.array(p.exterior.coords).T).max() for p in polys(g)), grip=min(room, 40.0))
         return best(out)
     foot, stands = ground(job)
+    ends = spans(g_all, (1, 0)), spans(g_all, (0, 1))
+    large = min(b - a for a, b in ends) > 0.8 * wide or max(b - a for a, b in ends) > 2.2 * JAW
     # flat jaws on two faces that look away from each other
     F, seen = flats(job), set()
     for p in F:
@@ -469,13 +553,23 @@ def ways(job, faces, steel=True):
                     continue  # something stands out further than the face
                 A = (z1 - z0) * (l1 - l0)
                 if pick is None or A > pick[0]:
-                    pick = (A, z1, z1 - z0, l1 - l0, q[2] + w[2], abs(w[2] - q[2]))
+                    pick = (A, z1, z1 - z0, l1 - l0, q[2] + w[2], (l0, l1))
         if pick:
-            A, z1, grip, L, w, _ = pick
+            A, z1, grip, L, w, face = pick
             least = z1 - lo - grip + min(grip, max(8.0, 0.5 * grip))  # the faces may begin above something narrower: the jaws reach up to them
             h = min(z1 - lo, max(10.0, 0.5 * H, z1 - lo - 25 if grip > 25 else 0, least))
-            ok = stands > 0.15 and w <= 200
-            put("vise", 0.6 + 0.2 * min(1, grip / max(8, 0.35 * H)) + 0.1 * min(1, L / w) + 0.1 * stands - (0 if ok else 0.5), h=min(z1 - lo, max(45.0, least)) if H > 60 else h, a=a, area=A, w=w, grip=grip, len=L, ok=ok, why="" if ok else "Alt yüz düz değil, parça altlıkta oynar" if stands <= 0.15 else "Mengene bu kadar açılmaz")
+            ok = stands > 0.15 and w <= wide
+            why = "" if ok else "Alt yüz düz değil, parça altlıkta oynar" if stands <= 0.15 else "Mengene bu kadar açılmaz"
+            good, tall = 0.6 + 0.2 * min(1, grip / max(8, 0.35 * H)) + 0.1 * min(1, L / w) + 0.1 * stands, min(z1 - lo, max(45.0, least)) if H > 60 else h
+            put("vise", good - (0 if ok else 0.5) - (0.1 if L > 3 * JAW else 0), h=tall, a=a, area=A, w=w, grip=grip, len=L, ok=ok, why=why)
+            (l0, l1), mid = spans(outline(job, tall), (-u[1], u[0])), (l0 + l1) / 2  # where the two faces stand opposite each other
+            off = (face[0] + face[1]) / 2 - mid
+            if L >= 2 * JAW + 20:
+                put("vise2", good - (0.02 if ok else 0.5), h=tall, a=a, area=A, w=w, grip=grip, len=L, ok=ok, why=why, at=[round(off + s * (L / 2 - JAW / 2 - 5), 3) for s in (-1, 1)])
+            if (large or not ok) and stands > 0.15 and L >= 60 and w >= 40:
+                put("side", good - 0.05, h=tall, a=a, area=A, w=w, grip=grip, len=L, at=[round(off + q, 3) for q in along(L)])
+            if H > max(100.0, 1.5 * w) and grip > 0.4 * H and stands > 0.15:
+                put("angle", good - 0.1 + (0.12 if H > 2.5 * w else 0), h=z1 - lo, a=a, area=A, w=w, grip=grip, len=L)
     # standing round part in a chuck on the table
     for d, o, r, hollow, a, b, part in C:
         if hollow or abs(d[2]) < 1 - 1e-6 or part < 0.7:
@@ -514,7 +608,9 @@ def ways(job, faces, steel=True):
             e0, e1 = E[1] - E[0], E[2] - E[1]
             s = e0 if np.hypot(*e0) <= np.hypot(*e1) + 1e-6 else e1  # the jaws close over the shorter side
             w = float(np.hypot(*s))
-            put("soft", 0.52 + 0.15 * min(1, h / max(8, 0.35 * H)) - (0.4 if w > 200 else 0), h=h, a=math.degrees(math.atan2(s[1], s[0])) % 180, area=g.length * h * 0.35, w=w, grip=h, ok=w <= 200, why="" if w <= 200 else "Mengene bu kadar açılmaz")
+            put("soft", 0.52 + 0.15 * min(1, h / max(8, 0.35 * H)) - (0.4 if w > wide else 0), h=h, a=math.degrees(math.atan2(s[1], s[0])) % 180, area=g.length * h * 0.35, w=w, grip=h, ok=w <= wide, why="" if w <= wide else "Mengene bu kadar açılmaz")
+            if w > 0.8 * wide:  # too large for the jaws of a vise: two halves on the table, one of them pressed from the side
+                put("frame", 0.5 + 0.15 * min(1, h / max(8, 0.35 * H)), h=h, a=math.degrees(math.atan2(s[1], s[0])) % 180, area=g.length * h * 0.35, w=w, grip=h, at=along(float(np.hypot(*(e1 if s is e0 else e0))) + 50))
             deep = min(h, 20.0, min((q["z"] - 8 for q in K), default=0))  # the clamps stand on the plate
             if len(K) >= 2 and deep >= LEAST:
                 put("nest", 0.48 + 0.1 * min(1, len(K) / 4), h=deep, a=0.0, C=K, area=160.0 * len(K), w=w, grip=deep)
@@ -605,7 +701,7 @@ def fixture(job, hold):
          for q, w in zip(hold.get("C") or [], strap_places(job, hold)) for p in [M[:2, :2] @ (w - c)]]
     zero = M @ (-np.array((*c, lo)))  # where the program has its zero
     return {"k": k, "h": round(h, 3), "size": [round(float(v), 3) for v in (x1 - x0, y1 - y0, job.mesh.hi[2] - lo)], "box": [round(float(v), 3) for v in (x0, y0, x1, y1)], "r": round(r, 3),
-            **sizes(job, hold, g), "own": curves(g if k == "chuck" else pocket(g)), "free": curves(free), "C": C, "zero": [round(float(v), 3) + 0.0 for v in zero], "T": T}
+            **sizes(job, hold, g), "own": curves(g if k == "chuck" else pocket(g)), "free": curves(free), "C": C, **({"at": hold["at"]} if k == "frame" and hold.get("at") else {}), "zero": [round(float(v), 3) + 0.0 for v in zero], "T": T}
 
 
 def curves(g):
@@ -640,4 +736,4 @@ def curves(g):
     return out
 
 
-__all__ = ["CARVED", "NAMES", "clash", "curves", "fixture", "limit", "outline", "over", "shown", "solids", "ways"]
+__all__ = ["CARVED", "NAMES", "clash", "curves", "fixture", "limit", "outline", "over", "raw", "shown", "solids", "ways"]

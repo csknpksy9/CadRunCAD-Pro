@@ -160,8 +160,9 @@ def test_standard_holding_needs_no_drawing():
 
 
 def test_a_first_clamping_needs_material_below_the_part():
-    assert remain.holding(BOX, FIRST)[0]["h"] == 7
-    assert not remain.holding(BOX, {**FIRST, "stock": {"k": "box", "low": 0}})
+    assert remain.holding(BOX, FIRST)[0]["h"] == 7 and "low" not in remain.holding(BOX, FIRST)[0]
+    bare = remain.holding(BOX, {**FIRST, "stock": {"k": "box", "low": 0}})  # the way of holding says what has to be left below for it
+    assert bare[0]["k"] == "vise" and bare[0]["low"] == 8 and bare[0]["h"] == 7 and all(q["low"] >= 3 for q in bare)
     assert remain.holding(SHAFT, TURNED)[0]["k"] == "chuck"
     assert BY
 
@@ -260,3 +261,67 @@ def test_jaws_reach_the_plate_above_a_hub_and_nothing_stands_under_its_bore():
     rests = [q for q in L if q["name"] == "Paralel altlık"]
     assert len(rests) == 2 and all(q["z1"] == pytest.approx(-15, abs=0.01) for q in rests)  # under the plate, 20 above the hub
     assert all(shapely.distance(q["P"], shapely.Point(0, 0)) > 15 + 5 for q in rests)
+
+
+PLATE = [  # a large plate with a pocket, bores through it and a round corner cut out
+    sketch("s1", {"std": "XY"}, rect(0, 0, 420, 310)), F("e1", "extrude", sketch="s1", h=36, op="new"),
+    sketch("s2", {"f": "e1/end"}, rect(90, 70, 330, 240, "p")), F("e2", "extrude", sketch="s2", h=14, op="cut"),
+    sketch("s3", {"f": "e1/end"}, [*circle(45, 45, 9, "a"), *circle(375, 265, 9, "b")]), F("e3", "extrude", sketch="s3", h=40, op="cut"),
+]
+BLOCK = {"kind": "mill", "stock": {"k": "box", "side": 2, "top": 1, "low": 0}, "org": {"x": 0, "y": 0, "z": "part"}}
+
+
+def apart(L):
+    """No part of what holds it stands inside another one"""
+    for i, a in enumerate(L):
+        for b in L[i + 1:]:
+            if {a["name"], b["name"]} not in ({"Köşebent", "Saplama"}, {"Sıkma köprüsü", "Saplama"}) and min(a["z1"], b["z1"]) > max(a["z0"], b["z0"]) + 1e-6:
+                assert a["P"].intersection(b["P"]).area < 0.1, (a["name"], b["name"])
+
+
+def test_a_large_block_has_more_ways_than_a_vise():
+    L = remain.holding(PLATE, BLOCK)
+    h = {q["k"]: q for q in L}
+    assert not h["vise"]["ok"] and not h["vise2"]["ok"] and L[0]["k"] == "side" and h["mag"]["ok"] and h["vac"]["ok"]
+    assert "mag" not in {q["k"] for q in remain.holding(PLATE, BLOCK, steel=False)}
+    wide = {q["k"]: q for q in remain.holding(PLATE, BLOCK, wide=400)}  # a vise that opens further
+    assert wide["vise"]["ok"] and wide["vise2"]["ok"]
+    top = [r["refs"][0] for r in J.recognise(PLATE, BLOCK)["features"] if r["k"] == "pocket"]
+    for k in ("side", "vise2", "mag", "vac"):
+        q = wide[k]
+        s = {**BLOCK, "stock": {**BLOCK["stock"], "low": q["low"]}, "hold": q}
+        job = J.job_of(PLATE, s)[1]
+        apart(job.held)
+        for w in job.held:  # it holds the block below the part and nowhere else
+            assert w["z1"] <= job.part_bottom - 0.9 and (w["z1"] <= job.bottom + 1e-6 or w["P"].intersection(job.stock).area < 0.1), w["name"]
+        r = J.compute(PLATE, s, [op("a", "contour", "e10", ap=5), op("b", "pocket", "e10", refs=top, ap=4, ae=5)], TOOLS)["ops"]
+        assert not any("error" in w or "clash" in w for w in r.values()), (k, r)
+
+
+def test_a_large_part_turned_over_is_pressed_from_the_side_or_lies_in_two_halves():
+    s = {**BLOCK, "flip": 1, "stock": {"k": "box", "side": 0, "top": 1, "low": 0}}
+    faces = [{"f": "e1/start", "i": 0}]
+    h = {q["k"]: q for q in remain.holding(PLATE, s, faces)}
+    assert h["side"]["ok"] and len(h["side"]["at"]) == 3 and h["frame"]["ok"] and not h["vise"]["ok"]
+    for k in ("side", "frame"):
+        for rot in (0, 90):
+            job = J.job_of(PLATE, {**s, "rot": rot, "hold": h[k]})[1]
+            P = job.mesh.shadow(job.mesh.lo[2] - 1)
+            apart(job.held)
+            beside = [q for q in job.held if q["z1"] > job.mesh.lo[2] + 1]
+            assert beside and all(q["P"].intersection(P).area < 0.1 and q["P"].distance(P) < 0.1 for q in beside)
+            assert all(q["P"].intersection(hold.openings(job)).area < 0.1 for q in job.held if q["z1"] == pytest.approx(job.mesh.lo[2], abs=0.01))  # a drill comes out into room
+    q = remain.fixture(PLATE, {**s, "hold": h["frame"]})
+    assert q["k"] == "frame" and q["at"] == h["frame"]["at"] and cad_engine._brep_from_text(q["brep"]).isValid()
+
+
+def test_a_tall_thin_part_stands_against_an_angle_plate():
+    part = [sketch("s1", {"std": "XY"}, rect(0, 0, 130, 45)), F("e1", "extrude", sketch="s1", h=170, op="new")]
+    s = {**BLOCK, "stock": {"k": "box", "side": 0, "top": 1, "low": 0}}
+    L = remain.holding(part, s, [{"f": "e1/end", "i": 0}])
+    h = {q["k"]: q for q in L}
+    assert h["angle"]["ok"] and h["angle"]["score"] > h["vise"]["score"]
+    job = J.job_of(part, {**s, "hold": h["angle"]})[1]
+    P = job.mesh.shadow(job.mesh.lo[2] - 1)
+    assert all(q["P"].intersection(P).area < 0.1 for q in job.held if q["z1"] > job.mesh.lo[2] + 1)
+    apart(job.held)

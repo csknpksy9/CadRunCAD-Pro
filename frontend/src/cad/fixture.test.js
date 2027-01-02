@@ -4,7 +4,7 @@ import { fresh, solve } from "./machcalc";
 import { projectFor, withProject } from "./machproj";
 import { material } from "./materials";
 import { newDoc } from "./store";
-import { holding, lever, push } from "./fixture";
+import { holding, lever, pickOf, push } from "./fixture";
 import { holders, workpieces } from "./cam";
 import { chain, onlyLeft, told, windowed } from "./camleft";
 
@@ -17,6 +17,8 @@ test("cutting force: steel pushes harder than aluminium, deeper cuts harder than
   expect(F).toBeCloseTo(1500 * 0.08 ** -0.22 * 0.08 * 5, 3);
   expect(push(op(5), tool, cam("Alüminyum"))).toBeLessThan(0.6 * F);
   expect(push(op(10), tool, cam("Çelik"))).toBeCloseTo(2 * F, 3);
+  const spot = { k: "drill", cycle: "spot", s: 900, f: 80 }, point = { k: "spot", d: 10, z: 2 };
+  expect(push({ ...spot, wide: 2.5 }, point, cam("Çelik"))).toBeCloseTo(push(spot, point, cam("Çelik")) / 4, 6);
   expect(push({ ...op(5), off: 1 }, tool, cam("Çelik"))).toBe(0);
 });
 test("clamping force: slipping, tipping and clamps", () => {
@@ -27,7 +29,7 @@ test("clamping force: slipping, tipping and clamps", () => {
   expect(c.have).toBeGreaterThanOrEqual(c.N); expect(c.pull * lever(8) * 2).toBeCloseTo(c.N, 6);
   expect(holding({ k: "vac", h: 0, H: 10, area: 3000 }, 1000).have).toBe(240);
 });
-test.each([["soft", ["Sabit yumuşak çene", "Hareketli yumuşak çene"]], ["nest", ["Yuvalı plaka"]], ["pie", ["Geniş ayak 1", "Geniş ayak 2", "Geniş ayak 3", "Ayna ayağı (tezgahın)", "Torna aynası Ø200 (tezgahın)"]]])("the fixture %s is built with its part and its sheets", (k, names) => {
+test.each([["soft", ["Sabit yumuşak çene", "Hareketli yumuşak çene"]], ["nest", ["Yuvalı plaka"]], ["frame", ["Sabit yarım", "Hareketli yarım", "Yandan sıkma elemanı 60×40"]], ["pie", ["Geniş ayak 1", "Geniş ayak 2", "Geniş ayak 3", "Ayna ayağı (tezgahın)", "Torna aynası Ø200 (tezgahın)"]]])("the fixture %s is built with its part and its sheets", (k, names) => {
   const { v, r } = made(PARTS[k]);
   expect(r.error).toBeFalsy();
   const e = { id: "h1", kind: "fixture", name: "Aparat", v, at: [0, 0, 0] }, q = projectFor(doc, e); let n = 0;
@@ -35,6 +37,11 @@ test.each([["soft", ["Sabit yumuşak çene", "Hareketli yumuşak çene"]], ["nes
   expect(q.parts.some((p) => p.name === PARTS[k].name)).toBe(true);
   const w = withProject({ ...doc, mech: [e] }, e, q, (p) => `${p}${++n}`);
   expect(w.doc.features.length).toBeGreaterThan(names.length);
+});
+test("clamps at the side of a large part: each adds its force, and the way of holding that is strong enough comes first", () => {
+  const at = [-150, 0, 150], side = { k: "side", h: 7, H: 40, w: 320, area: 2000, at, ok: true }, vac = { k: "vac", h: 0, H: 40, area: 30000, ok: true };
+  expect(holding(side, 1000).have).toBe(36000); expect(holding({ ...side, at: at.slice(1) }, 1000).have).toBe(24000);
+  expect(pickOf([vac, { ...side, ok: false }, side], 1000)).toBe(2);
 });
 test("a weak vise is reported", () => {
   const { r } = made(PARTS.soft, { have: 1 });

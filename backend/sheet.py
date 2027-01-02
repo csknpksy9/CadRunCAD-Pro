@@ -358,9 +358,10 @@ def _normal_at(face, p):
     return cq.Face(face).normalAt(p)
 
 
-def unfold(body, face, k=0.44, drawn=()):
+def unfold(body, face, k=0.44, drawn=(), told=None):
     """→ (flat faces in the XY plane, thickness, bends [{p1, p2, angle, r, up}], marks)
-    drawn: lines on flat faces that go along, [(from, to, normal, what is said of them)]; they come with the bends."""
+    drawn: lines on flat faces that go along, [(from, to, normal, what is said of them)]; they come with the bends.
+    told: a list that gets the sizes of each shape pressed into the sheet, None for one that is not understood"""
     t, fr = start(body, face)
     if is_flat(face):
         first = Lay(face, fr.o, fr.x, fr.n.cross(fr.x), (0, 0), (1, 0), (0, 1), t, k)
@@ -380,6 +381,9 @@ def unfold(body, face, k=0.44, drawn=()):
         if len(two) == 2:
             for a, b in (two, two[::-1]):
                 by.setdefault(a, []).append((j, b))
+    shapes = stamps.find(t, rows, near, by, faces)
+    for _, _, seen in shapes:
+        pressed |= seen
     while queue:
         lay = queue.pop(0)
         me = body.map.FindIndex(lay.face)
@@ -424,6 +428,9 @@ def unfold(body, face, k=0.44, drawn=()):
             E = w.Edges()
             if all(any(i in pressed for i in near.get(j, [])) for e in E for j, (x, *_) in enumerate(rows) if e.wrapped.IsSame(x)):
                 marks.append(lay.patch(w))
+    if told is not None:
+        mine = [(q, lays[q[0]]) for q in shapes if q[0] in lays]
+        told += [stamps.sizes(q, t, rows, by, faces, lay) for q, lay in mine] + [None] * max(0, len(marks) - len(mine))
     return [q.flat() for q in lays.values()] + marks, t, bends, marks
 
 
@@ -502,12 +509,12 @@ def largest(st, bid):
     return bid, max(F, key=lambda f: f.Area()).wrapped
 
 
-def pattern(st, p):
+def pattern(st, p, told=None):
     bid, face = largest(st, p["body"]) if p.get("body") else find_face(st.bodies, p.get("face") or {"f": None})
     body = mended(st, bid)
     if body is not st.bodies[bid] and p.get("face"):
         face = find_face({bid: body}, p["face"])[1]
-    faces, t, bends, marks = unfold(body, face, features.num(p, "k", 0.44), st.creases.get(bid, ()))
+    faces, t, bends, marks = unfold(body, face, features.num(p, "k", 0.44), st.creases.get(bid, ()), told)
     f = whole(faces)
     if abs(f.Area() - sum(q.Area() for q in faces)) > 1e-4 * f.Area():
         raise ValueError("Açınım kendi üstüne biniyor; bu parça tek sacdan bükülemez")
@@ -516,11 +523,12 @@ def pattern(st, p):
 
 def drawing(st, p):
     """The flat pattern as 2D curves: {curves, bends, t, w, h}"""
-    bid, f, t, bends, marks = pattern(st, p)
+    told = [] if p.get("sheet") else None
+    bid, f, t, bends, marks = pattern(st, p, told)
     if p.get("sheet") and abs(st.bodies[bid].cq().Volume() / (f.Area() * t) - 1) > 0.1:
         raise ValueError("Bu parça her yerde aynı kalınlıkta bir sac değil")
     bb = f.BoundingBox()
-    return {"curves": [c for c in (drawing2d.flat(e.wrapped) for e in f.Edges()) if c], "bends": bends, "forms": [c for m in marks for c in (drawing2d.flat(e.wrapped) for e in m.Edges()) if c], "t": round(t, 6), "w": round(bb.xlen, 4), "h": round(bb.ylen, 4)}
+    return {"curves": [c for c in (drawing2d.flat(e.wrapped) for e in f.Edges()) if c], "bends": bends, "forms": [c for m in marks for c in (drawing2d.flat(e.wrapped) for e in m.Edges()) if c], **({"stamps": told} if told else {}), "t": round(t, 6), "w": round(bb.xlen, 4), "h": round(bb.ylen, 4)}
 
 
 def make_flat(st, fid, p):
@@ -533,4 +541,5 @@ def make_flat(st, fid, p):
     st.gone[fid] = bid
 
 
+import stamps  # noqa: E402
 import forming  # noqa: E402  (it needs this module first)
