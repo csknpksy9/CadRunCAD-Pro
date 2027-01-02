@@ -18,6 +18,7 @@ from .passes import depths, listed
 from .path import Path, arc_points
 
 FAR = 400.0
+HAIR = 1e-5  # a pass at the allowance itself runs this far outside of the line that it follows, or cutting it at that line would take the pass away
 
 
 # ---------- the part as a turned shape ----------
@@ -588,7 +589,7 @@ class Turn:
         self.rapid(r=self.R + 2)
         for d in depths(zt - ze, ap, listed(self.op)):
             z = zt - d
-            free = [q for q in lines(LineString([(z + self.rn, self.R + 2 + self.rn), (z + self.rn, 0)]).difference(bad)) if q.bounds[3] > self.R + self.rn]
+            free = [q for q in lines(LineString([(z + self.rn + HAIR, self.R + 2 + self.rn), (z + self.rn + HAIR, 0)]).difference(bad)) if q.bounds[3] > self.R + self.rn]
             if not free or free[0].bounds[1] - self.rn > self.R - 0.05:
                 continue
             r = free[0].bounds[1] - self.rn
@@ -618,7 +619,7 @@ class Turn:
         self.rapid(r=-max(rn, self.pilot - 0.5))
         for d in depths(top - self.zend() - self.allow, ap, listed(self.op)):
             z = top - d
-            free = [q for q in lines(LineString([(z + rn, -self.R - 5), (z + rn, rn)]).difference(bad)) if q.bounds[3] > rn - 1e-3 and q.length > 0.02]
+            free = [q for q in lines(LineString([(z + rn + HAIR, -self.R - 5), (z + rn + HAIR, rn)]).difference(bad)) if q.bounds[3] > rn - 1e-3 and q.length > 0.02]
             if not free:
                 continue
             a, drilled = free[0].bounds[1] - rn, min(self.pilot, max(0.0, (z - tip) * DRILL_TIP))
@@ -669,7 +670,7 @@ class Turn:
         if zs is not None:
             zf = zs + 1.0 + self.rn
         for r, last in layers:
-            free = LineString([(ze + self.rn, r + self.rn), (zf + 1, r + self.rn)]).difference(bad)
+            free = LineString([(ze + self.rn, r + self.rn + HAIR), (zf + 1, r + self.rn + HAIR)]).difference(bad)
             for k, q in enumerate(sorted(lines(free), key=lambda q: -q.bounds[2])):
                 a, b = q.bounds[2], q.bounds[0]
                 if a - b < 0.05 or not LineString([(a - self.rn, r), (b - self.rn, r)]).buffer(0.05).intersects(cut):
@@ -739,6 +740,9 @@ class Turn:
         bad = self.grown(self.insert(), self.allow)
         edge = max(lines(shapely.boundary(bad)), key=lambda q: q.length)
         ze, zt = self.zend(), self.job.part_top if self.first() is None else self.first()
+        spare = self.job.part_bottom - self.job.bottom  # bar behind the part: the nose goes past the end, or its rounding stays there
+        if self.op["k"] == "tfinish" and self.s > 0 and self.op.get("bot") in (None, "") and spare > self.rn + 0.5:
+            ze -= self.rn + 0.1
         C = np.array(edge.coords)
         if C[C[:, 0] > zt - 50][:, 1].size == 0:
             raise ValueError("Bu takım burada talaş kaldıramıyor")

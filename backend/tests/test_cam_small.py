@@ -112,3 +112,16 @@ def test_the_parting_blade_turns_the_chamfer_behind_which_no_insert_gets():
     assert any(abs(z + 24.5) < 0.25 and abs(x - 9) < 0.25 for z, x in way)
     at = way.index(min(way, key=lambda q: abs(q[1] - 7.5) + 10 * abs(q[0] + 26)))
     assert at < len(way) - 1 and way[-1][1] < 0  # the chamfer first, then off
+
+
+@pytest.mark.parametrize("side", [1.5, 2, 3])
+def test_the_last_roughing_pass_runs_the_whole_length(side):
+    """The pass at the allowance lies on the line the insert may not cross; it ended after the nose radius there and left all to the finishing cut"""
+    feats, rc = turned((0, 0), (11, 0), (11, 47), (0, 47)), 0.4
+    tool = {"id": "a", "k": "tod", "rc": 0.8, "ang": 80, "lead": 5, "ins": "C", "le": 12}
+    fine = {"id": "v", "k": "tod", "rc": rc, "ang": 35, "lead": 3, "ins": "V", "le": 16}
+    r = J.compute(feats, {**SETUP, "stock": {**SETUP["stock"], "side": side}}, [op("1", "trough", "a", allow=0.4), op("2", "tfinish", "v")], [tool, fine])["ops"]
+    long = [b[1] for a, b in zip(r["1"]["moves"], r["1"]["moves"][1:]) if b[0] == 1 and a[1] == b[1] and a[3] > 0 and b[3] < -46]
+    assert min(long) == pytest.approx(11.4)
+    last = min(m[3] for m in r["2"]["moves"] if m[0] == 1)
+    assert -47 - rc - 0.5 < last <= -47 - rc  # past the end, where the bar goes on: no rounding of the nose is left at the cut

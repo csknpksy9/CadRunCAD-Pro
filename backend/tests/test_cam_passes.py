@@ -34,7 +34,7 @@ def test_turning_takes_the_passes_of_the_user():
     r = J.compute(BAR, SETUP, ops, [TOD])["ops"]
     assert all("error" not in q for q in r.values()), r
     got = cuts(r["1"]["moves"], -20)  # from radius 12 down to 6.4
-    assert got == pytest.approx([11.9, 9.9, 7.9, 6.9]) and min(m[1] for m in r["1"]["moves"] if m[0] == 1) == pytest.approx(6.4, abs=0.01)
+    assert got == pytest.approx([11.9, 9.9, 7.9, 6.9, 6.4])  # the last one too, along the whole length
     assert cuts(r["2"]["moves"], -20) == pytest.approx([6.1, 6.0], abs=2e-3)
     assert not r["1"].get("cycle")
 

@@ -9307,7 +9307,7 @@
   "{0} işlemde parça hâlâ fazla esniyor, en çok {1} ({2}). Parçayı punta ya da sabit yatakla destekleyin, daha uzun tutun veya bu yeri başka bağlamada işleyin": "Das Teil biegt sich in {0} Bearbeitungen noch zu stark, höchstens {1} ({2}). Stützen Sie es mit Reitstock oder Lünette, spannen Sie es länger oder bearbeiten Sie diese Stelle in einer anderen Aufspannung",
   "{0} işlemde takım bağlamaya çarpıyor. Bağlama Şekli ile yüksekliği azaltın ya da başka bağlama seçin": "In {0} Operationen trifft das Werkzeug die Spannung. Mit Spannart niedriger spannen oder eine andere wählen",
   "{0} işlemde takımın bağlamaya çarpması denetlenmez (5 eksen, döner eksen, tornada canlı takım); simülasyonda gözle bakın": "In {0} Operationen wird nicht geprüft, ob das Werkzeug die Spannung trifft (5 Achsen, Drehachse, angetriebene Werkzeuge auf der Drehmaschine); in der Simulation ansehen",
-  "{0} işleminde {1} parçaya {2} değiyor ve bunu önleyecek boyda bir takım çapına göre fazla ince kalıyor. Bu yeri başka yönden ya da ikinci bağlamada işleyin": "bei {0}: {1} berührt das Teil um {2}, und ein ausreichend langes Werkzeug wäre zu dünn. Bearbeiten Sie die Stelle aus einer anderen Richtung oder in der zweiten Aufspannung",
+  "{0} işleminde {1} parçaya {2} değiyor ve bunu önleyecek boyda bir takım çapına göre fazla ince kalıyor. İşlem kapatıldı; bu yeri başka yönden ya da ikinci bağlamada işleyin": "bei {0} berührt {1} das Teil um {2}, und ein ausreichend langes Werkzeug wäre zu schlank. Die Operation wurde abgeschaltet; die Stelle aus einer anderen Richtung oder in der zweiten Aufspannung bearbeiten",
   "{0} kN (kilit takozlarından)": "{0} kN (von den Schließkeilen)",
   "{0} kN ({1} adet)": "{0} kN ({1} Stück)",
   "{0} kN / {1} m/dk": "{0} kN / {1} m/min",

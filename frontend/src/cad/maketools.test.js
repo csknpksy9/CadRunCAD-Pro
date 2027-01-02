@@ -35,3 +35,9 @@ test("a pocket or hole narrower than every cutter of the library gets one ground
   expect(a.ops.map((q) => q.k)).toContain("pocket"); expect(made.length).toBeGreaterThan(0); made.forEach((t) => { expect(t.d).toBeLessThan(0.9); expect(t.l).toBeGreaterThan(3); expect(isMade(t)).toBe(true); });
   const b = pocket(40); expect(b.ops).toEqual([]); expect(b.notes.join()).toMatch(/yapılamaz/);
 });
+test("a counterbore deep inside of the part is plunged with a tool of its own size, a shallow one is milled", () => {
+  const cam = { setups: [], tools: [] }, s = newSetup(cam, "mill"), ref = (i) => [{ f: `a/${i}`, i: 0 }], ask = (out) => plan([{ k: "hole", d: 13, depth: 12, top: -44, bot: -56, through: true, refs: ref(1), bore: { d: 19, depth: 7, refs: ref(2), floors: ref(3) }, fit: { drill: { d: 13, l: 44, ds: 20, out, hd: 34, hl: 42, ld: 12 } } }], s, cam, {});
+  const a = ask(210), o = a.ops.find((q) => /havşa/.test(q.name)), t = a.tools.find((q) => q.id === o.tool);
+  expect(o).toMatchObject({ k: "drill", depth: 7 }); expect(t).toMatchObject({ k: "cbore", d: 19, out: 210, made: 1 }); expect(caution(t)).toMatch(/katı/);
+  expect(ask(50).ops.find((q) => /havşa/.test(q.name)).k).toBe("helix");
+});
