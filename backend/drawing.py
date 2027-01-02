@@ -3,8 +3,10 @@ import math
 
 import cadquery as cq
 import numpy as np
+from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepLib import BRepLib
+from OCP.GeomAbs import GeomAbs_C0, GeomAbs_CN
 from OCP.HLRAlgo import HLRAlgo_Projector
 from OCP.HLRBRep import HLRBRep_Algo, HLRBRep_HLRToShape
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
@@ -189,8 +191,22 @@ def _uncovered(items, over, tol=5e-3):
     return out
 
 
-def _axes(shape, n, x, y):
-    """Centre marks and axis lines of the round faces, from faces covering at least half a turn."""
+def _seamless(shape):
+    """Where a round face closes on itself there is no edge to be seen. Cut and joined shapes do not always say so."""
+    done, b = set(), BRep_Builder()
+    for f in shape.Faces():
+        if f.geomType() not in ("CYLINDER", "CONE", "SPHERE", "TORUS"):
+            continue
+        for e in f.Edges():
+            if e.hashCode() not in done and BRep_Tool.IsClosed_s(e.wrapped, f.wrapped) and BRep_Tool.Continuity_s(e.wrapped, f.wrapped, f.wrapped) == GeomAbs_C0:
+                done.add(e.hashCode())
+                b.Continuity(e.wrapped, f.wrapped, f.wrapped, GeomAbs_CN)
+    return shape
+
+
+def _axes(shape, n, x, y, cut=None, areas=()):
+    """Centre marks and axis lines of the round faces, from faces covering at least half a turn.
+    cut: depth of the cutting plane, areas: what it cuts; an axis behind a cut area is not drawn on it."""
     marks, lines = {}, {}
     for f in shape.Faces():
         if f.geomType() not in ("CYLINDER", "CONE"):
@@ -216,6 +232,10 @@ def _axes(shape, n, x, y):
             off = -c2[0] * u[1] + c2[1] * u[0]
             ts = [v.dot(x) * u[0] + v.dot(y) * u[1] for v in ends]
             k = (round(u[0], 4), round(u[1], 4), round(off, 3))
+            if cut is not None and abs(c.dot(n) - cut) > 1e-3:
+                m = sum(ts) / len(ts)
+                if any(sum(Polygon(l).contains(Point(u[0] * m - u[1] * off, u[1] * m + u[0] * off)) for l in L if len(l) > 2) % 2 for L in areas):
+                    continue
             lo, hi = lines.get(k, (math.inf, -math.inf))
             lines[k] = (min(lo, *ts), max(hi, *ts))
     out = [{"t": "mark", "c": list(k), "r": _r(r)} for k, r in marks.items()]
@@ -312,7 +332,7 @@ def project(shapes, n, x, hidden=True, cut=None, smooth=False, whole=(), thin=Fa
         back |= set(range(len(shapes))) - set(at[count > 2].tolist())
     for i, s in enumerate(shapes):
         if i not in back:
-            algo.Add(s.wrapped)
+            algo.Add(_seamless(s).wrapped)
     algo.Projector(HLRAlgo_Projector(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(n.x, n.y, n.z), gp_Dir(x.x, x.y, x.z))))
     algo.Update()
     algo.Hide()
@@ -336,7 +356,7 @@ def project(shapes, n, x, hidden=True, cut=None, smooth=False, whole=(), thin=Fa
         xs += [a for a, _ in q]
         ys += [b for _, b in q]
     spots = {"spots": _spots(grid, names)} if names else {}
-    axes = [a for i, s in enumerate(shapes) if i not in back for a in _axes(s, n, x, y)]
+    axes = [a for i, s in enumerate(shapes) if i not in back for a in _axes(s, n, x, y, *((cq.Vector(*map(float, cut["o"])).dot(n), hatches) if sect and cut["kind"] in ("full", "slice") and cut.get("o") else ()))]
     said = {"threads": _threads(screwed, shapes, n, x, y, sect, hidden, solids)} if screwed else {}
     return {**spots, **said, "visible": vis, "hidden": hid, "smooth": soft, "axes": axes, "hatches": hatches, **({"breaks": breaks} if breaks else {}), "bbox": [min(xs), min(ys), max(xs), max(ys)] if xs else [0, 0, 0, 0],
             "x": [x.x, x.y, x.z], "y": [y.x, y.y, y.z], "n": [n.x, n.y, n.z]}

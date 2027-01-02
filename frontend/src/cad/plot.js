@@ -83,6 +83,20 @@ export async function plotPages(pages, name) {
   log(`${pages.length} pafta tek PDF'e yazıldı`, "result");
 }
 
+// One PDF for every [sheet, layout, drawing, name of the file], together in a ZIP
+export async function plotSeparate(pages, name) {
+  const { zipSync } = await import("three/examples/jsm/libs/fflate.module.js"), font = await fontData(), more = {}, files = {};
+  for (const f of new Set(pages.flatMap((p) => fontsOf(p[2])))) more[f] = await fontData(f);
+  await picturesReady(pages.flatMap((p) => p[1].entities || []));
+  await loaded(pages.map((p) => p[0].logo?.src));
+  for (const [s, l, d, called] of pages) {
+    const base = called.replace(/[\\/:*?"<>|\s]+/g, "_") || "pafta"; let n = base; for (let i = 2; files[`${n}.pdf`]; i++) n = `${base}_${i}`;
+    files[`${n}.pdf`] = new Uint8Array((await sheetPDF(d, s, font, [[s, l, d]], more)).output("arraybuffer"));
+  }
+  if ((await download(new Blob([zipSync(files, { level: 0 })], { type: "application/zip" }), `${name.replace(/\s+/g, "_")}.zip`)) === false) return;
+  log(`${pages.length} pafta ayrı PDF dosyaları olarak tek ZIP'e yazıldı`, "result");
+}
+
 export async function plot(format = "PDF", all = false) {
   const { doc } = getState(), sheet = layoutSheet(doc), { W, H } = sheetGeom(sheet), pages = all ? layoutsOf(doc).map((l) => [layoutSheet(doc, l), l]) : undefined;
   const name = `${((all ? doc.name : shownName(doc)) || "cizim").replace(/\s+/g, "_")}_${all ? "tum-paftalar" : paperName(sheet)}`;
